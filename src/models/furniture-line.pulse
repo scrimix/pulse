@@ -1,0 +1,310 @@
+system FurnitureLine {
+  topology Line {
+    station mll: Source;
+    station rackFeed: ConveyorSection;
+    station rack1: ShelfRack;
+    station rack2: ShelfRack;
+    station rack3: ShelfRack;
+    station rack4: ShelfRack;
+    station cncUpper: Cnc;
+    station cncLower: Cnc;
+    station central: ConveyorSection;
+    station zone1: PalletizingZone;
+    station zone2: PalletizingZone;
+    station zone3: PalletizingZone;
+    station zone4: PalletizingZone;
+    station upperLane: ConveyorSection;
+    station lowerLane: ConveyorSection;
+    station chariot: Chariot;
+    station shieldPickup: RailStop;
+    station ShieldStack1: ShieldStack;
+    station ShieldStack2: ShieldStack;
+    station ShieldStack3: ShieldStack;
+    station ShieldStack4: ShieldStack;
+    station shieldGantry: Gantry;
+    station output: Sink;
+
+    handoff warehouseFeed: "A warehouse robot picks a part from the MLL and places it on rackFeed.";
+    link rack1Feed: rackFeed, rack1;
+    link rack2Feed: rackFeed, rack2;
+    link rack3Feed: rackFeed, rack3;
+    link rack4Feed: rackFeed, rack4;
+    route machining: "Two parallel conveyor lines run between the rack storage and the palletizing areas, each with its own CNC.";
+    handoff palletizing: "Palletizing robots pick parts directly off central and place them in their zones.";
+    link upperOutfeed: upperLane, central;
+    link lowerOutfeed: lowerLane, central;
+    handoff chariotLoading: "The chariot docks beside the stationary palletizing zone. Its deck transfers the pallet.";
+    handoff shieldLoading: "The gantry picks a shield from a stack, moves to the chariot and places it on the deck. The deck slides it into the zone when the chariot docks.";
+    rail chariotStops: zone1, shieldPickup, output;
+    link palletOutput: chariot, output;
+
+    shared warehouse: rack1, rack2, rack3, rack4;
+    robots warehouse: WarehouseRobot1, WarehouseRobot2;
+    robots zone1: PalletRobot1;
+    robots zone2: PalletRobot1;
+    robots zone3: PalletRobot2;
+    robots zone4: PalletRobot2;
+  }
+
+  type BlankKey {
+    field type: PartType;
+    field color: Color;
+    field size: Dimensions;
+    field lining: Lining;
+  }
+  type Lining {
+    field plastic: Material;
+    field side: LocalFace;
+    description: "Optional glued plastic lining, specified in the part's coordinates.";
+  }
+  type RobotPhase {
+    choices: Preparing, Moving, Picking, Placing;
+    description: "Initial phases. Transitions depend on the robot job.";
+  }
+  type RequiredComponent {
+    field blank: BlankKey;
+    field millingLayout: MillingLayout;
+  }
+  type PartLocation {
+    choices: AtSource, ShelfSlot, RobotGrip, CncFixture, OnSection, InsidePackage;
+  }
+  type PackageLocation {
+    choices: SectionEntry, OnSection, SectionEnd, PalletizingZone, ChariotDeck, Output;
+  }
+
+  entity Part {
+    field id: PartId;
+    field blank: BlankKey;
+    field shape: PartShape;
+    state location: PartLocation;
+    state arrivedAt: OptionalTime;
+    state actualMilling: OptionalMillingLayout;
+    state carry: OptionalRobotCarry;
+    derived pose: "From the part's location and placement within its slot, grip, fixture, or package.";
+  }
+  entity ShelfRack {
+    field id: RackId;
+    field slots: SlotIds;
+  }
+  entity ShelfSlot {
+    field id: SlotId;
+    field rack: RackId;
+    derived occupants: "Parts whose location equals this slot.";
+    derived taken: "At least one part occupies this slot.";
+  }
+  entity Robot {
+    field id: RobotId;
+    field body: RobotGeometry;
+    field reach: Distance;
+    state phase: RobotPhase;
+    state pose: Pose;
+    state motion: OptionalMotion;
+  }
+  entity ConveyorSection {
+    field id: SectionId;
+    field next: OptionalSectionId;
+    state enabled: Boolean;
+    field path: Polyline;
+    derived occupants: "Packages located on this section, including at its entry or end.";
+  }
+  entity Cnc {
+    field id: MachineId;
+    state operation: OptionalMillingOperation;
+  }
+  entity FurnitureSet {
+    field id: SetSpecId;
+    field requiredComponents: ComponentList;
+    field packingOrder: OptionalComponentOrder;
+  }
+  entity PackingPlan {
+    field package: PackageId;
+    field shield: ShieldId;
+    state set: SetSpecId;
+  }
+  entity Shield {
+    field id: ShieldId;
+    state location: ShieldLocation;
+    state arrivedAt: OptionalTime;
+  }
+  entity ShieldStack { field id: ShieldStackId; }
+  entity Gantry { field id: DeviceId; }
+  entity Package {
+    field id: PackageId;
+    field carrier: CarrierType;
+    state location: PackageLocation;
+    derived contents: "Parts located inside this package.";
+    state packingHistory: PartIds;
+    state completion: PackageCompletion;
+  }
+  entity Chariot {
+    field id: ChariotId;
+    state location: ChariotLocation;
+    state motion: OptionalMotion;
+    state enabled: Boolean;
+    state deckEnabled: Boolean;
+    state loading: OptionalPackageId;
+    derived load: "Packages located on the chariot deck.";
+  }
+
+  message PartArrived { field part: PartId; field blank: BlankKey; }
+  message RequestComponent { field set: SetSpecId; field component: ComponentId; field request: RetrievalId; }
+  message ComponentSpec { field set: SetSpecId; field component: ComponentId; field request: RetrievalId; field blank: BlankKey; field millingLayout: MillingLayout; }
+  message NeedComponent { field request: RetrievalId; field blank: BlankKey; }
+  message StorePart { field part: PartId; field slot: SlotId; }
+  message FeedWarehouse { field part: PartId; field section: SectionId; }
+  message PartOnWarehouseFeed { field part: PartId; }
+  message WarehouseFeedReady { field part: PartId; }
+  message PickShield { field shield: ShieldId; field chariot: ChariotId; }
+  message ShieldLoaded { field shield: ShieldId; field chariot: ChariotId; }
+  message SlideShieldToZone { field shield: ShieldId; field zone: ZoneId; }
+  message ShieldArrived { field shield: ShieldId; field zone: ZoneId; }
+  message PartStored { field part: PartId; field slot: SlotId; }
+  message PartAllocated { field request: RetrievalId; field part: PartId; }
+  message BeginPallet { field package: PackageId; }
+  message PalletStarted { field package: PackageId; }
+  message StageForCnc { field part: PartId; field lane: SectionId; }
+  message FeedCnc { field part: PartId; field lane: SectionId; }
+  message PartOnCncFeed { field part: PartId; }
+  message AtCnc { field part: PartId; }
+  message RunOutfeed { field part: PartId; }
+  message OutfeedReady { field part: PartId; }
+  message MovePart { field part: PartId; field to: SectionId; }
+  message StartTransferredPart { field part: PartId; }
+  message PartAtPickup { field part: PartId; }
+  message PlaceOnPallet { field part: PartId; field package: PackageId; }
+  message PartPacked { field part: PartId; field package: PackageId; }
+  message PalletReady { field package: PackageId; field zone: ZoneId; }
+  message EnableChariot { field stop: RailStopId; }
+  message ChariotArrived { field stop: RailStopId; }
+  message LoadPallet { field package: PackageId; field zone: ZoneId; }
+  message PalletLoaded { field package: PackageId; field chariot: ChariotId; }
+  message RunRobot { field robot: RobotId; field part: PartId; field target: PartLocation; }
+  message RobotResult { field robot: RobotId; field part: PartId; field outcome: RobotOutcome; }
+  message SetEnabled { field section: SectionId; field enabled: Boolean; }
+  message AtSectionEnd { field package: PackageId; }
+  message Move { field package: PackageId; }
+  message TransferResult { field package: PackageId; field to: SectionId; }
+  message Mill { field part: PartId; field layout: MillingLayout; }
+  message Milled { field part: PartId; field actualLayout: MillingLayout; }
+  message CompletePackage { field package: PackageId; }
+  message PackageCompleted { field package: PackageId; }
+
+  world PhysicalLine {
+    owns: Part, Shield, ShieldStack, Gantry, ShelfRack, ShelfSlot, Robot, ConveyorSection, Cnc, Package, Chariot;
+    rule arrivals: "Parts arrive from MLL in an order supplied by the scenario.";
+    rule sectionTravel: "An enabled section advances a package to its end. It waits there for Move.";
+    rule transfer: "Move transfers the waiting package into the next section even if it already has a package. Both locations remain recorded.";
+    rule milling: "CNC execution records the actual layout on the part and reports that result.";
+  }
+
+  device Source { publishes: PartArrived; }
+  device ConveyorSection { receives: Move, SetEnabled, PartOnWarehouseFeed, PartOnCncFeed, RunOutfeed, MovePart, StartTransferredPart; publishes: AtSectionEnd, TransferResult, PartAtPickup, WarehouseFeedReady, AtCnc, OutfeedReady, StartTransferredPart; }
+  device Cnc { receives: Mill; publishes: Milled; }
+  device PalletizingZone { receives: BeginPallet, CompletePackage; publishes: PalletStarted, PackageCompleted; }
+  device Gantry { receives: PickShield; publishes: ShieldLoaded; }
+  device Chariot { receives: EnableChariot, SlideShieldToZone, LoadPallet; publishes: ChariotArrived, ShieldArrived, PalletLoaded; }
+  device Robot { receives: RunRobot, FeedWarehouse, StorePart, FeedCnc, PlaceOnPallet; publishes: RobotResult, PartOnWarehouseFeed, PartStored, PartOnCncFeed, PartPacked; }
+
+  // These are candidate boundaries. Ownership and message access still need review.
+  module SetCatalog {
+    owns: FurnitureSet;
+    receives: RequestComponent;
+    sends: ComponentSpec;
+    responsibility: "Defines the component specifications and any packing order.";
+  }
+  module Warehouse {
+    receives: PartArrived, WarehouseFeedReady, NeedComponent, PartStored, StageForCnc, RobotResult;
+    sends: RunRobot, FeedWarehouse, StorePart, FeedCnc, PartAllocated;
+    responsibility: "Coordinate all four racks as one shared warehouse. Choose slots and assign matching parts to request IDs.";
+  }
+  module Conveyors {
+    receives: AtSectionEnd, TransferResult, OutfeedReady;
+    sends: SetEnabled, Move, MovePart;
+    responsibility: "Decide when to advance packages and coordinate section handoffs.";
+  }
+  module Machining {
+    receives: AtCnc, Milled;
+    sends: Mill, RunOutfeed;
+    responsibility: "Request the required layout for a retrieved part and track the machining result.";
+  }
+  module Palletization {
+    owns: PackingPlan;
+    receives: ComponentSpec, PartAllocated, ShieldArrived, PalletStarted, PartAtPickup, PartPacked, RobotResult, PackageCompleted;
+    sends: RequestComponent, NeedComponent, RunRobot, BeginPallet, StageForCnc, PlaceOnPallet, CompletePackage, PalletReady;
+    responsibility: "Choose the next component for each set and coordinate the four palletizing zones.";
+  }
+  module Shipping {
+    receives: ShieldLoaded, PalletReady, ChariotArrived, PalletLoaded;
+    sends: PickShield, EnableChariot, SlideShieldToZone, LoadPallet;
+    responsibility: "Coordinate gantry loading, rail movement, deck transfer, and pallet collection.";
+  }
+
+  knowledge PhysicalStock {
+    facts: Part.blank, Part.location, ShelfSlot.occupants;
+    authority: PhysicalLine;
+    neededBy: Warehouse;
+  }
+  knowledge WarehouseAssignments {
+    authority: Warehouse;
+    neededBy: Palletization;
+    reports: PartAllocated;
+  }
+  knowledge TransferPosition {
+    facts: Package.location, ConveyorSection.occupants;
+    authority: PhysicalLine;
+    neededBy: Conveyors;
+    reports: AtSectionEnd, TransferResult;
+  }
+  knowledge RequiredSet {
+    facts: FurnitureSet.requiredComponents, FurnitureSet.packingOrder;
+    authority: SetCatalog;
+    protects: SetSpecId, RequiredComponent, ComponentList, OptionalComponentOrder, FurnitureSet;
+    visibleTo: Palletization;
+  }
+  knowledge MachiningResult {
+    facts: Part.actualMilling;
+    authority: PhysicalLine;
+    neededBy: Machining, Palletization;
+    reports: Milled;
+  }
+  constraint NoPartOverlap {
+    kind: physical;
+    observes: Part.location, Part.pose, Part.shape, ShelfSlot.occupants;
+    rule: "Distinct parts cannot occupy overlapping interiors. In the slot abstraction two parts at one slot overlap.";
+  }
+  constraint NoMaterialTeleport {
+    kind: physical;
+    observes: Part.location, Package.location, Shield.location, ConveyorSection.path;
+    rule: "Every position change has a modeled carrier or physical transfer. A conveyor handoff must leave the end of a connected conveyor and enter its successor at the same point. A CNC changes machining while the part stays on its lane.";
+  }
+  constraint RobotReach {
+    kind: physical;
+    observes: Part.carry, Robot.reach;
+    rule: "A robot can pick and place only within its reach from its base.";
+  }
+  constraint NoRobotOverlapAboveConveyor {
+    kind: physical;
+    observes: Robot.body, Robot.pose, Robot.motion;
+    rule: "Distinct robot bodies cannot intersect within the space above the conveyor during motion.";
+  }
+  constraint OnePackagePerSection {
+    kind: resource;
+    observes: ConveyorSection.occupants;
+    rule: "Each conveyor section contains at most one package. Move into an occupied section exposes this breach.";
+  }
+  constraint CorrectFurnitureSet {
+    kind: quality;
+    observes: PackingPlan.set, Package.contents, Package.completion, Package.packingHistory, Part.blank, Part.actualMilling, FurnitureSet.requiredComponents, FurnitureSet.packingOrder;
+    rule: "A completed package has the required components with their actual matching CNC layouts and follows any specified packing order.";
+  }
+  constraint FullSetBeforePalletizing {
+    kind: obligation;
+    observes: PackingPlan.set, Package.completion, Part.location;
+    rule: "All of the assigned set's required blanks are stored before this pallet starts.";
+  }
+  constraint ShieldBeforeParts {
+    kind: obligation;
+    observes: PackingPlan.shield, Shield.arrivedAt, Part.arrivedAt;
+    rule: "The assigned shield arrives at the palletizing zone before the first furniture part in the set arrives.";
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "pulse",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:22-bookworm",
+  "features": {
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "node",
+  "mounts": [
+    "source=pulse-claude-config,target=/home/node/.claude,type=volume",
+    "source=pulse-pnpm-store,target=/home/node/.local/share/pnpm,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    "PNPM_HOME": "/home/node/.local/share/pnpm"
+  },
+  "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.local/share/pnpm && mkdir -p ~/.codex && npm install -g pnpm@latest && pnpm --version && node --version",
+  "forwardPorts": [4317],
+  "portsAttributes": {
+    "4317": { "label": "player (vite)", "onAutoForward": "notify" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "vitest.explorer"
+      ]
+    }
+  }
+}

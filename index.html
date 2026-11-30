@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pulse</title>
+    <link rel="stylesheet" href="/src/player/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">Pulse</div>
+    </header>
+    <section class="scenario-replay card" aria-labelledby="scenario-heading">
+      <div class="scenario-header">
+        <div><h1 id="scenario-heading">Furniture line shift</h1><span>Scenario replay</span></div>
+      </div>
+      <div class="scenario-controls controls">
+        <button id="scenario-play" type="button">Play</button>
+        <button id="scenario-prev" type="button" aria-label="Previous event">◀</button>
+        <button id="scenario-next" type="button" aria-label="Next event">▶</button>
+        <input id="scenario-time" type="range" min="0" step="0.001" value="0" aria-label="Scenario time" />
+        <output id="scenario-clock" for="scenario-time"></output>
+        <select id="scenario-speed" aria-label="Playback speed">
+          <option value="0.25" selected>0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option>
+        </select>
+      </div>
+      <div class="replay-layout-scroll" tabindex="0" role="region" aria-label="Synchronized system and world layouts">
+        <div class="replay-layouts">
+          <figure class="replay-layout">
+            <figcaption>System Layout</figcaption>
+            <div class="replay-pane system-canvas">
+              <svg id="scenario-system" viewBox="0 0 1080 526" role="img" aria-labelledby="system-layout-title"></svg>
+            </div>
+          </figure>
+          <figure class="replay-layout">
+            <figcaption>World Layout</figcaption>
+            <div class="replay-pane">
+              <svg id="scenario-world" viewBox="0 0 978 697" role="img" aria-labelledby="factory-map-title">
+                <g id="scenario-world-map"></g>
+                <g id="scenario-world-state"></g>
+              </svg>
+            </div>
+          </figure>
+        </div>
+      </div>
+      <div class="scenario-status"><span id="scenario-pallet"></span><span id="scenario-errors"></span></div>
+      <aside class="scenario-trace" aria-labelledby="scenario-trace-heading">
+        <h2 id="scenario-trace-heading">Message trace <span id="scenario-count"></span></h2>
+        <div id="scenario-events" aria-label="Recorded messages"></div>
+        <div id="scenario-detail"></div>
+      </aside>
+    </section>
+    <details id="experiment" class="prototype-replay">
+    <summary>Two-robot experiment</summary>
+    <div class="replay-heading">
+      <h2>Simulation · two-robot experiment</h2>
+      <nav id="steps"></nav>
+      <label class="seed">seed <input id="seed" type="number" value="7" min="1" /></label>
+    </div>
+    <p id="rationale"></p>
+    <div class="definitions">
+      <section class="card" aria-labelledby="system-heading">
+        <h2 id="system-heading">System definition</h2>
+        <p id="system-summary"></p>
+        <div id="system-definition"></div>
+      </section>
+      <section class="card" aria-labelledby="world-heading">
+        <h2 id="world-heading">World model</h2>
+        <div id="world-definition"></div>
+      </section>
+    </div>
+    <main>
+      <section class="left">
+        <div class="card stage">
+          <div class="map-heading">
+            <h2>Palletizing cell</h2>
+            <span>Top-down floor plan</span>
+          </div>
+          <div class="map-viewport" tabindex="0" role="region" aria-label="Palletizing cell floor plan">
+            <svg id="space" role="img" aria-labelledby="map-title"></svg>
+          </div>
+        </div>
+        <div class="card clock">
+          <div class="controls">
+            <button id="reset" title="Reset (Home)">⏮</button>
+            <button id="prev" title="Previous change (←)">◀</button>
+            <button id="play" title="Play / pause (space)">▶</button>
+            <button id="next" title="Next change (→)">▶|</button>
+            <select id="speed">
+              <option value="1">1×</option>
+              <option value="4" selected>4×</option>
+              <option value="16">16×</option>
+              <option value="64">64×</option>
+            </select>
+            <span id="time"></span>
+          </div>
+          <div id="timeline"></div>
+        </div>
+        <div class="card"><h2>Trace <small>changes and messages up to now</small></h2><div id="trace"></div></div>
+      </section>
+      <section class="right">
+        <div class="card"><h2>Constraints <small>checked, never enforced</small></h2><div id="constraints"></div></div>
+        <div class="card"><h2>Inspector</h2><div id="inspector"><p class="muted">Click a violation or trace event to see its causal chain.</p></div></div>
+        <div class="card"><h2>Architecture during the run</h2><svg id="graph"></svg></div>
+        <div class="card"><h2>Coherence <small>measured from this run</small></h2><div id="coherence"></div></div>
+        <div class="card"><h2>Assumptions</h2><div id="assumptions"></div></div>
+      </section>
+    </main>
+    </details>
+    <script type="module" src="/src/player/main.ts"></script>
+  </body>
+</html>

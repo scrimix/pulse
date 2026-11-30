@@ -1,0 +1,80 @@
+scenarios for "furniture-line.pulse" {
+  data: "furniture-line.seed.json";
+
+  scenario FurnitureLineShift {
+    start: ShiftInProgress;
+    run until 8s;
+
+    at 0s Shipping -> PickShield(shield: Shield01, chariot: chariot) -> shieldGantry;
+    on shieldGantry -> ShieldLoaded(shield: Shield01, chariot: chariot) -> Shipping
+      after 50ms: Shipping -> EnableChariot(stop: zone1) -> chariot;
+    on chariot -> ChariotArrived(stop: zone1) -> Shipping
+      after 50ms: Shipping -> SlideShieldToZone(shield: Shield01, zone: zone1) -> chariot;
+
+    at 1.2s arrivals CabinetBlanks seed 7 every 450ms;
+
+    at 0s Palletization -> RequestComponent(set: Cabinet600, component: left, request: PickLeft) -> SetCatalog;
+    at 0s Palletization -> RequestComponent(set: Cabinet600, component: right, request: PickRight) -> SetCatalog;
+    at 0s Palletization -> RequestComponent(set: Cabinet600, component: top, request: PickTop) -> SetCatalog;
+
+    on SetCatalog -> ComponentSpec(request: $request, blank: $blank) -> Palletization
+      after 100ms: Palletization -> NeedComponent(request: $request, blank: $blank) -> Warehouse;
+
+    on mll -> PartArrived(part: $part) -> Warehouse
+      after 30ms: Warehouse -> FeedWarehouse(part: $part, section: rackFeed) -> WarehouseRobot1;
+    on rackFeed -> WarehouseFeedReady(part: Left01) -> Warehouse
+      after 40ms: Warehouse -> StorePart(part: Left01, slot: R2S1) -> WarehouseRobot1;
+    on rackFeed -> WarehouseFeedReady(part: Right01) -> Warehouse
+      after 40ms: Warehouse -> StorePart(part: Right01, slot: R1S2) -> WarehouseRobot1;
+    on rackFeed -> WarehouseFeedReady(part: Top01) -> Warehouse
+      after 40ms: Warehouse -> StorePart(part: Top01, slot: R3S1) -> WarehouseRobot2;
+    on WarehouseRobot1 -> PartStored(part: Left01) -> Warehouse
+      after 0s: Warehouse -> PartAllocated(request: PickLeft, part: Left01) -> Palletization;
+    on WarehouseRobot1 -> PartStored(part: Right01) -> Warehouse
+      after 0s: Warehouse -> PartAllocated(request: PickRight, part: Right01) -> Palletization;
+    on WarehouseRobot2 -> PartStored(part: Top01) -> Warehouse
+      after 0s: Warehouse -> PartAllocated(request: PickTop, part: Top01) -> Palletization;
+
+    on all {
+      chariot -> ShieldArrived(shield: Shield01, zone: zone1) -> Palletization;
+      Warehouse -> PartAllocated(request: PickLeft, part: Left01) -> Palletization;
+      Warehouse -> PartAllocated(request: PickRight, part: Right01) -> Palletization;
+      Warehouse -> PartAllocated(request: PickTop, part: Top01) -> Palletization;
+    } after 80ms: Palletization -> BeginPallet(package: CabinetPallet) -> zone1;
+
+    on zone1 -> PalletStarted(package: CabinetPallet) -> Palletization
+      after 50ms: Palletization -> StageForCnc(part: Left01, lane: upperLane) -> Warehouse;
+    on PalletRobot1 -> PartPacked(part: Left01, package: CabinetPallet) -> Palletization
+      after 50ms: Palletization -> StageForCnc(part: Right01, lane: lowerLane) -> Warehouse;
+    on PalletRobot1 -> PartPacked(part: Right01, package: CabinetPallet) -> Palletization
+      after 50ms: Palletization -> StageForCnc(part: Top01, lane: upperLane) -> Warehouse;
+    on Palletization -> StageForCnc(part: $part, lane: $lane) -> Warehouse
+      after 30ms: Warehouse -> FeedCnc(part: $part, lane: $lane) -> WarehouseRobot1;
+
+    on upperLane -> AtCnc(part: Left01) -> Machining
+      after 0s: Machining -> Mill(part: Left01, layout: Cabinet600Left) -> cncUpper;
+    on lowerLane -> AtCnc(part: Right01) -> Machining
+      after 0s: Machining -> Mill(part: Right01, layout: Cabinet600Right) -> cncLower;
+    on upperLane -> AtCnc(part: Top01) -> Machining
+      after 0s: Machining -> Mill(part: Top01, layout: Cabinet600Top) -> cncUpper;
+    on cncUpper -> Milled(part: $part) -> Machining
+      after 0s: Machining -> RunOutfeed(part: $part) -> upperLane;
+    on cncLower -> Milled(part: $part) -> Machining
+      after 0s: Machining -> RunOutfeed(part: $part) -> lowerLane;
+    on upperLane -> OutfeedReady(part: $part) -> Conveyors
+      after 0s: Conveyors -> MovePart(part: $part, to: central) -> upperLane;
+    on lowerLane -> OutfeedReady(part: $part) -> Conveyors
+      after 0s: Conveyors -> MovePart(part: $part, to: central) -> lowerLane;
+    on central -> PartAtPickup(part: $part) -> Palletization
+      after 50ms: Palletization -> PlaceOnPallet(part: $part, package: CabinetPallet) -> PalletRobot1;
+
+    on PalletRobot1 -> PartPacked(part: Top01, package: CabinetPallet) -> Palletization
+      after 100ms: Palletization -> CompletePackage(package: CabinetPallet) -> zone1;
+    on zone1 -> PackageCompleted(package: $pallet) -> Palletization
+      after 0s: Palletization -> PalletReady(package: $pallet, zone: zone1) -> Shipping;
+    on Palletization -> PalletReady(package: $pallet, zone: zone1) -> Shipping
+      after 50ms: Shipping -> LoadPallet(package: $pallet, zone: zone1) -> chariot;
+    on chariot -> PalletLoaded(package: $pallet) -> Shipping
+      after 80ms: Shipping -> EnableChariot(stop: output) -> chariot;
+  }
+}
