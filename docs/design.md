@@ -1,122 +1,93 @@
 # Pulse design notes
 
-## Furniture line source
-
-[The furniture line definition](../src/models/furniture-line.pulse) describes the route from MLL through the four racks, CNC, the four palletizing zones, and chariot output. It includes part identity and structured matching, physical state, candidate system modules, their messages, and constraints. The design notes below record assumptions and open questions.
-
-### Parser and syntax
-
-Run `pnpm parse src/models/furniture-line.pulse` to get the parsed source tree. The first grammar accepts a named `system` containing named declarations such as `entity Part`, `world PhysicalLine`, `module Warehouse`, `device ConveyorSection`, and `constraint NoPartOverlap`. Declarations contain entries such as `state location: PartLocation;` and `owns: Part, Package;`. Entry values can be names, dotted references, strings, or numbers. The parser reports syntax errors with a file, line, and column.
-
-The parser builds a source tree. Rules expressed as prose remain design text. The furniture scenario runner checks scripted message interfaces and uses the TypeScript runtime to record physical effects. General reference validation and executable rules remain open.
-
-### Scenario scripts and clock
-
-The [scenario file](../src/models/furniture-line.scenario.pulse) references the system definition and the [JSON seed](../src/models/furniture-line.seed.json). Run `pnpm scenario src/models/furniture-line.scenario.pulse FurnitureLineShift` to see gantry loading, rail movement, the MLL robot handoff, storage, CNC, packing, and shipment on one clock.
-
-```text
-on mll -> PartArrived(part: $part) -> Warehouse
-  after 30ms: Warehouse -> FeedWarehouse(part: $part, section: rackFeed) -> WarehouseRobot1;
-```
-
-`on` reacts to every matching delivery. `$pkg` binds that message's package ID and passes it to the response. The response delay is relative to the triggering delivery, which remains its cause in the trace. `at` is available for timed external inputs. `run until` caps the virtual clock. The simulator orders equal-time events by scheduling order. A seeded batch shuffles a named list of parts and supplies arrivals at the scripted interval.
-
-Each seed device ID uses the declared interface for its device kind. A warehouse robot takes a part from MLL, holds it during transfer, and places it on `rackFeed`. The warehouse conveyor reports when the part reaches its end. Both warehouse robots can store in the shared racks. At palletization, a machined part rides `central` to its pickup point. The palletizing robot takes it from the conveyor, holds it while placing, and reports when it is on the pallet. `PhysicalLine` owns the physical state.
-
-Four stacks supply shields. The scenario exercises one gantry, which takes a shield from a stack and places it on the chariot at `shieldPickup`. `EnableChariot` sets the rail drive running until the chariot reaches a named stop on its rail. The deck is enabled separately while the chariot is stopped at zone 1, sliding the shield into that zone. In this example the same chariot waits there for `PalletReady`. Zone 1 is a stationary pallet position next to the dock. The chariot's own deck pulls in the finished pallet while stopped, then carries it on the rail to the output stop.
-
-The warehouse robot carries a blank from its shelf to the infeed of the selected CNC lane. The lane moves it to the work point. `Mill` changes the recorded machining result while the part stays at that point. The outfeed moves the milled part along the remaining lane path to the junction with `central`, where the next conveyor takes it at a matching entry point.
-
-`NoMaterialTeleport` checks each recorded material location write. It checks motion endpoints within one belt, adjacency and coincident ports between belts, recorded robot or gantry carries, and the chariot deck's reach at a stopped dock. `RobotReach` checks the distance from the robot base to both the actual pickup and the intended placement. The fixtures use circular reach envelopes and schematic positions. The checks record violations against the event and preserve the attempted transfer in the trace.
-
-`on all` waits for one delivery of each listed message, in any order, and fires once. The scenario uses three `PartAllocated` messages to begin the cabinet pallet. The seed assigns the actual part IDs to the set instance. The scenario chooses slots, allocations, milling jobs, and packing actions explicitly. The world records their effects, and constraints check that every assigned part was stored before the start, that the actual cuts and packing sequence match, and that conveyor and shelf occupancy stay valid. The controller search, reservation and scheduling algorithms remain open.
-
-The start also waits for `ShieldArrived` at the assigned palletizing zone. `ShieldBeforeParts` checks that the shield was staged before the first assigned furniture part arrived from MLL. How the shield is handled after staging is open.
-
-The CLI renders a violation as `PulseRuntime -> SystemError(...) -> Trace` immediately after the event that revealed it. This diagnostic appears in the trace output and does not enter the system's message queue. Regression assertions are in the Vitest suite.
-
-`pnpm dev` opens the furniture shift replay with **System Layout** and **World Layout** side by side. System Layout displays the system modules and animates messages between them. World Layout draws the physical equipment and projects recorded package and part locations onto the floor plan. Both share one clock and a message trace below the layouts. The trace also includes device messages. Selecting a delivery shows its payload, cause, and recorded writes. Exact robot paths and factory geometry are outside this sketch's detail.
-
-### Knowledge boundaries
-
-A boundary names a fact or decision, its authority, the modules that need it, and how they obtain it. The physical world is authoritative for actual part and package locations and CNC results. The `RequiredSet` boundary declares protected payload types and gives `SetCatalog` and `Palletization` visibility. The checker follows fields of declared compound types and rejects a module's `receives` entry if it would expose a protected type. A scenario capture retains the declared payload type when forwarded.
-
-`SetCatalog` shares the set identity, required blank, and milling layout with `Palletization` through `ComponentSpec`. `Palletization` decides the set instance and packing order and sends `Warehouse` a `NeedComponent` message with a request ID and `BlankKey`. Both warehouse robots report stored part IDs and slots to one `Warehouse` module. Warehouse is the proposed authority for allocations across the shared racks. It returns the request ID and the allocated part ID to `Palletization`. The scenario scripts those allocations. It leaves the live inventory interface and how concurrent requests are reserved open.
-
-`Machining` receives a part ID and the required milling layout. `Palletization` learns that the part has physically reached central pickup from the recorded `PartAtPickup` report. The boundary checks declared message types. The runtime records actual reads, writes, and deliveries for coherence analysis.
-
-### Furniture line design notes
-
-The factory has four robots. The current scenario assigns two to the shared warehouse and two to palletizing, with one palletizing robot per pair of zones. The split and exact reach are sketch assumptions.
-
-- The floor plan follows the supplied layout's cyan rack storage, MLL above it, two yellow CNC lines, and two orange palletizing areas. It shows a single straight chariot rail through the three stops exercised by this scenario. The exact rail geometry and gantry count and reach are open.
-- Rack slot counts, part fit, robot reach, and how the two warehouse robots divide their work are open.
-- The behavior of `Move` into a disabled receiving section is open.
-- Identical blank keys might be interchangeable. The model still needs a way to associate parts with a specific set instance where that matters.
-- The seed has an example cabinet set and a small arrival batch. Production arrival mixes, rates, batch patterns, and catalog data are open. Chariot priorities when several zones call for pickup are open.
-
 ## What Pulse is
-A system design language used as a **process**: sketch a system the way you would on a whiteboard, then make the parts you are unsure about executable. Running the sketch gives bottom-up feedback. Constraints break, decisions turn out to rest on stale or duplicated knowledge, and work deadlocks. You revise the sketch and run it again. The sketch history (step 1, step 2, …) records what each run taught you and what changed.
+A system design language used as a **process**: sketch a system the way you would on a whiteboard, make the uncertain parts executable, run it, and let the results tell you where the design is wrong. Constraints break, decisions turn out to rest on knowledge a module should not have, and work stalls. Revise the sketch and run it again.
 
-The goal is a **correct and coherent** design: every constraint holds under realistic scenarios, every piece of knowledge has one owner, and modules depend on each other only through what they are told.
+The system is **defined from the outside, not implemented**. A module is a black box: what it decides (in words), the knowledge it owns and needs, the messages crossing its boundary, and the devices it may command. Scenarios play example decisions on each module's behalf. A run checks every decision twice: is the physical result valid (constraints), and could the module have made it with what it knows (knowledge). Writing the decision algorithms (slot picking, scheduling) is a non-goal: if the system has to be implemented, the sketch has no point.
+
+The goal is a **correct and coherent** design: constraints hold under realistic scenarios, each piece of knowledge has one owner, and knowledge is shared between modules asymmetrically and narrowly.
 
 ## Core complexity
-Architectural problems come from **interactions**, not from any single module. A design is wrong when locally reasonable decisions, made on partial or shared knowledge over time and contending for shared resources, add up to a global state that breaks a constraint. In the palletizer, each robot controller is correct on its own, but the two together deadlock.
+Architectural problems come from **interactions**. A design is wrong when locally reasonable decisions, made on partial knowledge over time and contending for shared resources, add up to a global state that breaks a constraint. In the furniture line, Machining picks a CNC lane without knowing where the warehouse stores the part; the robot that serves that rack cannot reach the lane. Neither decision is wrong on its own.
 
-So Pulse has to do four things, in order of difficulty:
-1. **Attribute.** Trace a violation back to the knowledge and decision split that caused it, not just to the event that triggered it. This is the hardest part and the most valuable one.
-2. **Measure coherence.** Show who actually reads and writes which state, find duplicated knowledge and missing owners, and connect those findings to the violations they cause.
-3. **Execute deterministically**, with time, durations, contention, and messages that really change what the receiver does.
-4. **Stay cheap.** Mixed fidelity: a part can be a box with bullets, a stub, a rough rule or detailed logic. Modeling must stay cheaper than building. When the world is complex (markets, physics), modeling it can cost more than the system itself.
+## Files
+A model is three files:
+- [`furniture-line.pulse`](../src/models/furniture/furniture-line.pulse): kinds, devices, knowledge, modules, messages, constraints. No coordinates.
+- [`furniture-line.layout.pulse`](../src/models/furniture/furniture-line.layout.pulse): equipment instances with points, paths, reach and durations, grouped into areas.
+- [`furniture-line.scenario.pulse`](../src/models/furniture/furniture-line.scenario.pulse): initial state, world inputs, example decisions, horizon, and variations (`extends` / `without`).
 
-Note on scale: sometimes the world is complex (a balancing market with many participants), sometimes the system is (sequencing parts across tracks), and sometimes the state is complex while the architecture is simple. Pulse treats world and system with the same primitives. A module boundary marks what is being designed.
+Commands: `pnpm scenario src/models/furniture/furniture-line.scenario.pulse [Name | --all] [--brief]` prints the trace, violations and knowledge usage; `pnpm parse <scenario file>` prints static findings; `pnpm format` formats every `.pulse` file (a test fails on unformatted files); `pnpm dev` opens the player.
 
-## Primitives (current, in TypeScript)
-- **Entity**: domain thing with state; exactly one owning module.
-- **Module**: architectural boundary that holds logic. A module marked `world` models the environment (physics, market, other actors). All other modules are the system being designed.
-- **Logic**: `see` / `set` state, `after` / `every` timers, `send` / `on` messages. Every read and write is recorded.
-- **Constraint**: a check over state. Kinds: physical, resource, obligation (deadline or progress), quality. **Checked after every event, never enforced.** If the system lets one break, that is the design's fault.
-- **Assumption**: stated per model, either `assumed` or `hole` (deliberately undecided; the simulation does something minimal and says so).
-- **View**: a separate projection of recorded state (spatial, architecture graph). Never part of the model.
+## Language
 
-## Runtime semantics
-- Virtual time. Events are ordered by (time, scheduling order), so simultaneous events run first-scheduled-first.
-- A periodic timer's ticks are caused by the event that started the timer, which keeps causal chains short.
-- Each read records which event last wrote the field. That gives state-level causality on top of the scheduling-level causality.
-- A run is fully reproducible from (model, seed, horizon).
-- The player only replays a finished run. The runtime does not know the player exists.
+### World
+- **material**: things that move (`Part`, `Shield`, `Pallet`). Every material has a `place`. A material declared `holds …` is also a place: its contents move with it.
+- **place**: where material can be (`ShelfSlot`, `PalletBed`, `RailStop`). Devices also declare sub-places (`place grip at tool;`, `place entry at first(path);`); a sub-place's point can move with the device.
+- **device**: equipment with fields, state, timed **actions** and **physics** (`when` lines). Action steps:
+  - `move field to point over d` and `move material to place [along path] over d` are **simulated transitions** (durations come from the layout: `cycle / 3` per arm stroke, `pathLength(path) / speed` on a belt, `distance / speed` on the rail): the value interpolates linearly; a moving material is in a transit place owned by the device.
+  - `x.place = p`, `field = v` are instant transitions; `wait d`; `forall … : step`.
+- Devices **do what they are told**: actions have no guards. A robot told to reach too far reaches too far; the constraint reports it.
+- Positions are derived: `point(m)` is the point of `m.place`. We do not track a part in the air; we record device state transitions and interpolate between them.
 
-## Hidden assumptions in Pulse itself (to challenge)
-1. **One run is representative.** It isn't: palletizer step 2 is clean on seed 7 and overflows on seed 3. Findings need seed sweeps and stress scenarios.
-2. **Coherence is what the run exercised.** Code paths a scenario never reaches are invisible to the analysis.
-3. **Sensing is instant and exact.** This is the digital-twin default. It hides staleness, which is often what breaks real systems. Reads need an opt-in delay or sampling rate.
-4. **FIFO tie-break.** A fixed order for simultaneous events can hide races that a real system would hit. Exploring permutations is not implemented.
-5. **Constraints are checked only at event boundaries.** Continuous behavior (a robot passing through a zone, a battery's state of charge drifting) is approximated: a move occupies its origin and destination zones for its whole duration.
-6. **Modules never fail.** No crash, restart, partial failure or lost message yet.
-7. **Ownership is per entity.** Real ownership may be per field (a robot's command vs. its position). The palletizer works around this by letting the world execute commands.
-8. **The duplicated-knowledge heuristic is crude.** "Two modules read the same world facts" can be legitimate (both need to sense), and duplicated *derived* knowledge stays invisible.
-9. **Logic is ordinary TypeScript.** That is cheap to start with, but it pushes sketches toward full-fidelity code. The right sketch syntax is still open.
+### Knowledge and modules
+- `knowledge Name { owner: Module | world; facts: Kind.field [within area], Kind, …; }` names a piece of knowledge. The world owns physical facts; modules own what they decide and remember. Facts can be restricted to an **area** of the layout (`Material.place within storage`).
+- `module Name { owns: …; needs: …; receives: …; sends: …; commands: Kind.action [within area], …; }`. The comment above a module states what it decides.
+- Needed world knowledge is sensed instantly (staleness is a later opt-in). Knowledge owned by another module reaches a module only by message.
+
+### Scenario steps
+`Module[label]: at t | on Message(field: pattern…) | when condition [after d] => decision;`. A decision sends messages, commands devices, or writes the module's own state. `$x` binds a message field or, in `when`, ranges over all material. A `when` step fires each time its condition becomes true for a binding.
+
+### Expressions
+Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`, `=>`, `is Type`, `in`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `a is prefix of b`, `~=` (tolerance 0.001), and time: `φ at t`, `first time φ`, `became(φ)`, `continuous(e)`, `entryOrder(place, Kind)`, `actions(Kind.action)`, `running(a)`, `start(a)`.
+
+## Semantics
+- Virtual time; events ordered by (time, scheduling order). Each event is one transition instant: an arrival, a decision, a message delivery, an action step, a physics reaction. The state after every event is kept, so constraints can look back.
+- **Constraints are checked after every event and never enforced.** A top-level `forall` reports one violation per failing item; a violation opens when the item fails and closes at the first event where it holds again.
+- `continuous(e)` compares `e` just before and just after the event at the same instant: a place change between two places that do not coincide is a jump. Motion between events is linear, so checking at transition instants is exact for continuity. **Bounds on moving values (reach) are checked at transition instants only**: a tool path that leaves the reach circle mid-move is reported when the move ends, and the violation closes at the next event, which is when the check next runs.
+- **Knowledge checks run when a step fires**: every fact its trigger and decision read must be covered by the module's owned or needed items (including the area restriction); every instance it names must be of a kind the module knows, and every place it names must lie in an area it knows; sends, commands and writes must be declared (`sends`, `commands … within`, owned knowledge). A failure is a **knowledge violation**; the decision still executes.
+- **Static checks**: knowledge owners and facts exist; a message field whose type the receiver has no knowledge about is a **leak**; a field the sender has no knowledge about is an **unknowable send**.
+- **Usage**: the run records which facts each module actually used per knowledge item. Declared but unused knowledge (over-knowledge) and knowledge shared by several modules are reported. This is the knowledge split derived from the task, next to the declared one.
+- Deterministic: (model, scenario) gives the same trace. Arrivals are shuffled by their own seed (mulberry32, Fisher–Yates).
+
+## What the furniture line shows
+- **Geometry** is traced from the plant layout drawing at 1 px = 1 cm; plant codes are in layout comments (K2 rack feed, R1_x warehouse robots in rack rings N1_x, K5/K6 infeeds, F2/F1 CNC lines, K4/K3 stacked central belts, R2_x pallet robots, P zones, V1 chariot, H1_x shield gantries over S stacks). Not modeled yet: Z1_1, B1_1, K1, G1, G2, V2, I1, Q1/Q2, K7, M1, N2 and the A/B/C marks.
+- **Timing** (layout file): a robot transfer is a 20 s cycle (known). Belts 0.2 m/s, CNC lines 8 cm/s with 30 s setup, chariot 0.3 m/s, deck 8 s, gantry 0.4 m/s with a 3 s lift are assumptions until measured. One blank arrives every 30 s; decisions take 1–2 s. A cabinet set takes about 7.5 minutes.
+- **CNC lines are through-feed**: a robot sets the part on the infeed (K5/K6); Machining loads a program and releases the part into the CNC line, which mills it while carrying it to the pickup end.
+- **Gantries ride rails**: the carriage moves along the rail and the lift goes down and up; `GantryOnRail` checks that it never leaves the rail.
+- **CabinetShift**: the cabinet set is stored, milled on the upper line, packed in order and shipped. Two design findings, kept visible:
+  - `OneActionPerDevice` for WarehouseRobot1 at 106.7 s: Warehouse commands it to deliver Left01 while it is still returning from storing it. Warehouse has no knowledge of robot state, so its decisions cannot wait for a free robot. Should Warehouse need an arm-state knowledge item?
+  - `ArmReach` 259 > 180 for WarehouseRobot2 delivering Top01 to the upper infeed: Machining chooses lines without knowing where a part is stored, and only robot 2 serves rack 3.
+- **TopToLowerLane**: Top01 on the lower line. Robot 2 reaches the lower infeed, but the lower pallet robot cannot reach zone 1 (209 > 180): the reach problem moves to the pallet side.
+- **PalletizationWatchesStorage**: Palletization starts by looking at shelf slots: a knowledge violation (it reads storage positions and names slots).
+- **StartBeforeFullSet**, **PartsBeforeShield**, **WrongPackingOrder**, **Teleport**: each breaks one obligation, quality or physical constraint. In Teleport a robot then grips where a moving part was, a second jump that follows from the first bad decision.
+- Usage in CabinetShift: Warehouse declares `Blanks` and `Allocation` but never uses them: its example decisions pair requests with parts by literal id without looking at a blank. Either the scenario should match blanks, or the boundary is wider than the task needs.
 
 ## Decisions
-- **Build the parser upfront.** The furniture line is the first `.pulse` source model. The prototype TypeScript runtime preceded this work.
-- **Constraints are reported, never repaired.** The physical world does what it is told. The palletizer's `cell` happily drives two robots into the overlap.
-- **Modules command the world through messages.** System modules don't write world state directly, which keeps decision ownership measurable.
-- **Coherence is measured from recorded access**, not from declared read/write lists, so the analysis can't drift from the code.
-- **A sketch history replaces "competing architectures".** Steps are revisions with a rationale, not alternatives to pick from.
+- **Modules are defined from the outside.** Decisions live in scenarios as examples, permanently. Rejected: module rules (`when … do`, `choose … by`), which would turn the sketch into an implementation.
+- **Knowledge items are the primary design artifact**, owned once, needed explicitly, restricted by area. Rejected: per-module `senses:` lists (transport, not design); knowledge blocks that list messages (they restated the send/receive lists); free reads measured afterwards (boundaries invisible in the model).
+- **Timed state transitions with simulated motion** instead of transfer witnesses. The old `TransferWitness`, its four modes, and history-only fields (`arrivedAt`, `storedAtStart`, `packingHistory`, `carry`) are gone: history is queryable, and continuity replaces transfer validation.
+- **Physics is in the model**, as short device actions; the runtime is generic and has no furniture code.
+- **`Arm` for robots, `Gantry` for the shield gantries, `CncLine` for through-feed machines.** The chariot's deck transfers are a separate action checked by `DeckReach` over recorded actions.
+- **Geometry and timing live once**, in the layout file, and the player draws from it: belts with rollers, CNC portals, rack arcs, rails, robots as two fixed-length links (they bend, never stretch), gantries as bridges on their rails. Knowledge areas are an optional overlay. The system view is a **sequence diagram** (module lifelines; messages as arrows, commands and own-state writes on the deciding module, alerts in red; newest at the bottom), drawn in screen pixels. Rejected: modules as boxes on a circle with channels, which hid the messages and shrank the text.
+- **Violations are alerts, not panels.** The player shows them as timeline markers, toasts over the floor while they last, and red rings on the equipment; the full lists live in tabs with the trace, knowledge and static findings.
+- **Formatting is a tool, not a convention**: `pnpm format`, enforced by a test. The formatter shares the lexer and lays out expressions without a grammar (quantifier headers, `let … in`, `=>` / `or` / `and`, brackets).
+- **Rewrite from scratch (2026-12-03).** The previous furniture pipeline, palletizer example, `core/sim.ts`, coherence analysis and player were removed; their uncommitted state is in git stash `pre-rewrite snapshot`. The palletizer deadlock example is to be ported to `.pulse`.
 
-## Palletizer example
+## Hidden assumptions (to challenge)
+1. **One run is representative.** It is not; variations and seed sweeps are needed.
+2. **Usage is what the scenario exercised.** Knowledge a scenario never needs looks unused.
+3. **Sensing is instant and exact.** Staleness, often what breaks real systems, needs an opt-in delay.
+4. **FIFO tie-break** for simultaneous events can hide races.
+5. **Bounds are checked at transition instants** (see Semantics).
+6. **Free variables in `when` range over material only.**
+7. **Unknown names are symbols.** A typo in a symbol is not reported.
+8. **Areas are flat lists**; a place inside a material (a pallet) is in whatever area that material is in.
 
-- [`world.ts`](../src/models/palletizer/world.ts) defines the tracks, robot and pallet state, physical responses to pick and place commands, and the constraints. The cell reports the part moved, an empty operation, or a rejected command.
-- [`system.ts`](../src/models/palletizer/system.ts) defines both control designs and the state they own. [`palletizer.ts`](../src/models/palletizer.ts) pairs each design with the same world and records the rationale for the revision. The player shows these definitions before the replay. Composition uses the existing TypeScript model primitives. A language-level split remains open.
-- The floor plan uses the world's pickup and pallet coordinates and the recorded robot bases. Queued parts sit at schematic FIFO positions along the conveyors. Robot occupancy comes from recorded zone state. The player draws arm joints schematically and interpolates the gripper along the recorded motion segment.
-- The full factory sketch in [`factoryLayout.ts`](../src/models/factoryLayout.ts) lays out the shared warehouse, central conveyor, and palletizing zones. Robot IDs and roles come from the furniture-line seed. The earlier two-robot experiment is still available under its own heading.
-- The progress clock starts when a track first has a queued part, resets on placement, and clears when all track queues are empty. The cell schedules a check at 60 seconds so the result does not depend on controller polling or the next arrival. Events at the deadline follow the runtime's FIFO order.
-- **Step 1. Independent controllers.** Both controllers decide from the pallet and reachable tracks. At seed 7 they enter the overlap together and stall after both prefetch a `B` while the pallet needs an `A`. Buffers overflow, and coherence points to shared decision inputs.
-- **Step 2. Sequencer.** One module assigns slots, reserves the overlap, and advances the plan from confirmed results. It records unexpected results and stops dispatching. Recovery remains a hole. Across seeds 1–8, tests found zero overlap, progress, or pattern violations and zero coherence findings. Track 2 still overflows at seed 3, and full-buffer behavior remains a hole.
+## Holes in the furniture model
+Shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, concurrent reservations, `release` onto a section that is not free, what the two central belts K4 and K3 carry and K3's direction (no scenario uses them yet), the second chariot V2, the split of work between the two warehouse robots, and measured belt, CNC and chariot timings.
 
 ## Open questions
-- Sketch syntax for logic and how much of it stays TypeScript.
-- How stubs (canned or replayed inputs) and mixed fidelity look in practice.
-- Opt-in read delay and staleness for sensing.
-- Seed sweeps and summary statistics in the player.
-- Second example: balancing market with several participants, imbalance and activations, plus delivery obligations.
+- Is area the right grain for position knowledge, or should it follow what the scenarios actually use (see Usage)?
+- Opt-in read delay and staleness.
+- Seed sweeps and a summary across variations.
+- Second example: the palletizer deadlock; later a balancing market with several participants.

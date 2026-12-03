@@ -1,0 +1,49 @@
+{
+  "name": "pulse-language",
+  "displayName": "Pulse Language",
+  "description": "Syntax highlighting and formatting for Pulse system and scenario files",
+  "version": "0.3.0",
+  "publisher": "pulse-local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pulse",
+        "aliases": [
+          "Pulse",
+          "pulse"
+        ],
+        "extensions": [
+          ".pulse"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pulse",
+        "scopeName": "source.pulse",
+        "path": "./syntaxes/pulse.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[pulse]": {
+        "editor.defaultFormatter": "pulse-local.pulse-language"
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:pulse"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "vscode:prepublish": "node build.mjs"
+  }
+}

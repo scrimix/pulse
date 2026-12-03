@@ -1,324 +1,719 @@
-const declarationKinds = [
-  'type', 'entity', 'topology', 'world', 'module', 'device', 'message',
-  'knowledge', 'constraint', 'recipe',
-] as const;
+// Recursive-descent parser for .pulse model, layout and scenario files.
 
-type DeclarationKind = typeof declarationKinds[number];
-const allowedKinds: ReadonlySet<string> = new Set(declarationKinds);
+import type {
+  ActionDecl, Arrival, BinaryOp, CommandRight, Decl, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
+  PlaceDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Trigger, TypeRef,
+} from './ast.ts';
+import { lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 
-export interface SourceLocation {
-  line: number;
-  column: number;
+export { PulseSyntaxError } from './lexer.ts';
+
+export function parseSystem(source: string, sourceName = '<input>'): SystemFile {
+  return new Parser(source, sourceName).system();
 }
 
-export type PulseValue =
-  | { kind: 'reference'; path: string[]; at: SourceLocation }
-  | { kind: 'string'; value: string; at: SourceLocation }
-  | { kind: 'number'; value: number; at: SourceLocation };
-
-export interface PulseEntry {
-  key: string;
-  name?: string;
-  values: PulseValue[];
-  at: SourceLocation;
+export function parseLayout(source: string, sourceName = '<input>'): LayoutFile {
+  return new Parser(source, sourceName).layout();
 }
 
-export interface PulseDeclaration {
-  kind: DeclarationKind;
-  name: string;
-  entries: PulseEntry[];
-  at: SourceLocation;
+export function parseScenarios(source: string, sourceName = '<input>'): ScenarioFile {
+  return new Parser(source, sourceName).scenarioFile();
 }
 
-export type RouteValue = PulseValue | { kind: 'binding'; name: string; at: SourceLocation };
-
-export interface MessageRoute {
-  from: string;
-  to: string;
-  message: string;
-  fields: { name: string; value: RouteValue }[];
+export function parseExpression(source: string, sourceName = '<input>'): Expr {
+  const parser = new Parser(source, sourceName);
+  const expr = parser.expr();
+  parser.end();
+  return expr;
 }
 
-export type ScenarioStatement = (
-  | { kind: 'until'; time: number }
-  | { kind: 'send'; time: number; route: MessageRoute }
-  | { kind: 'on'; match: MessageRoute; delay: number; route: MessageRoute }
-  | { kind: 'join'; matches: MessageRoute[]; delay: number; route: MessageRoute }
-  | { kind: 'arrivals'; time: number; batch: string; seed: number; every: number }
-) & { at: SourceLocation };
+const units: Record<string, number> = { s: 1, ms: 0.001 };
+const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', '~=']);
 
-export interface PulseScenario {
-  name: string;
-  entries: PulseEntry[];
-  script: ScenarioStatement[];
-}
+class Parser {
+  private readonly tokens: Token[];
+  private readonly comments: Map<number, string[]> = new Map();
+  private i = 0;
+  private readonly name: string;
 
-export interface PulseScenarioFile {
-  system: string;
-  data: string;
-  scenarios: PulseScenario[];
-}
-
-export interface PulseSystem {
-  name: string;
-  declarations: PulseDeclaration[];
-}
-
-export class PulseSyntaxError extends SyntaxError {
-  readonly at: SourceLocation;
-  readonly sourceName: string;
-
-  constructor(message: string, at: SourceLocation, sourceName: string) {
-    super(`${sourceName}:${at.line}:${at.column}: ${message}`);
-    this.name = 'PulseSyntaxError';
-    this.at = at;
-    this.sourceName = sourceName;
-  }
-}
-
-type TokenKind = 'name' | 'string' | 'number' | '{' | '}' | '(' | ')' | ':' | ',' | ';' | '.' | '->' | '$' | 'end';
-interface Token {
-  kind: TokenKind;
-  text: string;
-  at: SourceLocation;
-}
-
-export function parsePulse(source: string, sourceName = '<input>'): PulseSystem {
-  return parseDocument(source, sourceName, 'system');
-}
-
-export function parseScenarios(source: string, sourceName = '<input>'): PulseScenarioFile {
-  return parseDocument(source, sourceName, 'scenarios');
-}
-
-function parseDocument(source: string, sourceName: string, root: 'system'): PulseSystem;
-function parseDocument(source: string, sourceName: string, root: 'scenarios'): PulseScenarioFile;
-function parseDocument(source: string, sourceName: string, root: 'system' | 'scenarios'): PulseSystem | PulseScenarioFile {
-  let offset = 0;
-  let line = 1;
-  let column = 1;
-  const lexical = /\s+|\/\/[^\r\n]*|"(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z0-9_]*|-?\d+(?:\.\d+)?|->|[{}():,;.$]/y;
-
-  function scan(): Token {
-    while (offset < source.length) {
-      const at = { line, column };
-      lexical.lastIndex = offset;
-      const match = lexical.exec(source);
-      if (!match) throw new PulseSyntaxError(`unexpected character ${JSON.stringify(source[offset])}`, at, sourceName);
-      const [text] = match;
-      offset += text.length;
-      const lines = text.split(/\r\n|\r|\n/);
-      line += lines.length - 1;
-      column = lines.length > 1 ? lines[lines.length - 1].length + 1 : column + text.length;
-      if (/^\s|^\/\//.test(text)) continue;
-      if (text.startsWith('"')) return { kind: 'string', text, at };
-      if (/^-?\d/.test(text)) return { kind: 'number', text, at };
-      if (/^[A-Za-z_]/.test(text)) return { kind: 'name', text, at };
-      return { kind: text as TokenKind, text, at };
+  constructor(source: string, sourceName: string) {
+    this.name = sourceName;
+    this.tokens = [];
+    let pending: string[] = [];
+    for (const token of lex(source, sourceName)) {
+      if (token.kind === 'comment') {
+        if (token.newlines > 0 || this.tokens.length === 0) pending.push(token.text.replace(/^\/\/\s?/, ''));
+        continue;
+      }
+      if (pending.length) this.comments.set(this.tokens.length, pending);
+      pending = [];
+      this.tokens.push(token);
     }
-    return { kind: 'end', text: '', at: { line, column } };
   }
 
-  let current = scan();
+  // ------------------------------------------------------------ token helpers
 
-  function take(kind: TokenKind): Token {
-    const token = current;
-    if (token.kind !== kind) {
-      const expected = kind === 'name' ? 'a name' : kind === 'end' ? 'end of input' : JSON.stringify(kind);
-      const actual = token.kind === 'end' ? 'end of input' : JSON.stringify(token.text);
-      throw new PulseSyntaxError(`expected ${expected}, found ${actual}`, token.at, sourceName);
+  private get current(): Token | undefined { return this.tokens[this.i]; }
+  private peek(offset = 1): Token | undefined { return this.tokens[this.i + offset]; }
+  private loc(): SourceLocation {
+    const token = this.current ?? this.tokens[this.tokens.length - 1];
+    return token ? { line: token.line, column: token.column } : { line: 1, column: 1 };
+  }
+  private fail(message: string): never {
+    throw new PulseSyntaxError(message, this.loc(), this.name);
+  }
+  private isP(text: string, offset = 0): boolean {
+    const token = this.tokens[this.i + offset];
+    return token?.kind === 'punct' && token.text === text;
+  }
+  private isW(text: string, offset = 0): boolean {
+    const token = this.tokens[this.i + offset];
+    return token?.kind === 'name' && token.text === text;
+  }
+  private punct(text: string): void {
+    if (!this.isP(text)) this.fail(`expected "${text}", found ${this.describe()}`);
+    this.i++;
+  }
+  private word(text: string): void {
+    if (!this.isW(text)) this.fail(`expected "${text}", found ${this.describe()}`);
+    this.i++;
+  }
+  private ident(): string {
+    const token = this.current;
+    if (token?.kind !== 'name') this.fail(`expected a name, found ${this.describe()}`);
+    this.i++;
+    return token.text;
+  }
+  private optP(text: string): boolean {
+    if (!this.isP(text)) return false;
+    this.i++;
+    return true;
+  }
+  private optW(text: string): boolean {
+    if (!this.isW(text)) return false;
+    this.i++;
+    return true;
+  }
+  private describe(): string {
+    return this.current ? JSON.stringify(this.current.text) : 'end of input';
+  }
+  private doc(): string {
+    return (this.comments.get(this.i) ?? []).join(' ').trim();
+  }
+  end(): void {
+    if (this.current) this.fail(`unexpected ${this.describe()}`);
+  }
+  private src(start: number): string {
+    let out = '';
+    for (let k = start; k < this.i; k++) {
+      const token = this.tokens[k];
+      const previous = this.tokens[k - 1];
+      const tight = k === start
+        || (token.kind === 'punct' && ['.', ',', ')', ']', ';', ':'].includes(token.text))
+        || (token.kind === 'punct' && ['(', '['].includes(token.text) && previous?.kind === 'name')
+        || (previous?.kind === 'punct' && ['(', '[', '.', '$'].includes(previous.text))
+        || (token.kind === 'name' && previous?.kind === 'number' && token.text in units);
+      out += (tight ? '' : ' ') + token.text;
     }
-    current = scan();
-    return token;
+    return out;
+  }
+  private list<T>(item: () => T, separator = ','): T[] {
+    const items = [item()];
+    while (this.optP(separator)) items.push(item());
+    return items;
+  }
+  private names(): string[] {
+    return this.list(() => this.ident());
   }
 
-  function value(): PulseValue {
-    const token = current;
-    if (token.kind === 'string') {
-      return { kind: 'string', value: string(), at: token.at };
-    }
-    if (token.kind === 'number') {
-      return { kind: 'number', value: number(), at: token.at };
-    }
-    const path = [take('name').text];
-    while (current.kind === '.') {
-      take('.');
-      path.push(take('name').text);
-    }
-    return { kind: 'reference', path, at: token.at };
+  // ------------------------------------------------------------ system file
+
+  system(): SystemFile {
+    this.word('system');
+    const name = this.ident();
+    this.punct('{');
+    const decls: Decl[] = [];
+    while (!this.isP('}')) decls.push(this.decl());
+    this.punct('}');
+    this.end();
+    return { name, decls };
   }
 
-  function string(): string {
-    const token = take('string');
+  private decl(): Decl {
+    const doc = this.doc();
+    const at = this.loc();
+    const keyword = this.ident();
+    const name = this.ident();
+    const base = { name, doc, at };
+    switch (keyword) {
+      case 'type': {
+        if (this.optP('=')) {
+          const alias = this.type();
+          this.punct(';');
+          return { ...base, d: 'type', alias };
+        }
+        return { ...base, d: 'type', fields: this.fieldBlock() };
+      }
+      case 'enum': {
+        this.punct('{');
+        const values = this.names();
+        this.punct('}');
+        return { ...base, d: 'enum', values };
+      }
+      case 'material': case 'place': case 'device': case 'entity':
+        return this.kindDecl(keyword, base);
+      case 'knowledge': {
+        let owner = '';
+        let facts: Fact[] = [];
+        this.entries({
+          owner: () => { owner = this.ident(); },
+          facts: () => { facts = this.list(() => this.fact()); },
+        });
+        if (!owner) this.fail(`knowledge ${name} needs an owner`);
+        return { ...base, d: 'knowledge', owner, facts };
+      }
+      case 'module': {
+        const module = { owns: [] as string[], needs: [] as string[], receives: [] as string[], sends: [] as string[], commands: [] as CommandRight[] };
+        this.entries({
+          owns: () => { module.owns = this.names(); },
+          needs: () => { module.needs = this.names(); },
+          receives: () => { module.receives = this.names(); },
+          sends: () => { module.sends = this.names(); },
+          commands: () => { module.commands = this.list(() => this.commandRight()); },
+        });
+        return { ...base, d: 'module', ...module };
+      }
+      case 'message':
+        return { ...base, d: 'message', fields: this.fieldBlock() };
+      case 'constraint': {
+        let kind = '';
+        let formula: Expr | undefined;
+        this.punct('{');
+        while (!this.isP('}')) {
+          const key = this.ident();
+          if (key === 'kind') { this.punct(':'); kind = this.ident(); this.punct(';'); continue; }
+          if (key === 'formula') { this.punct('{'); formula = this.expr(); this.punct('}'); continue; }
+          this.fail(`unknown constraint entry "${key}"`);
+        }
+        this.punct('}');
+        if (!formula) this.fail(`constraint ${name} needs a formula`);
+        return { ...base, d: 'constraint', kind, formula };
+      }
+      default:
+        this.i -= 2;
+        return this.fail(`unknown declaration "${keyword}"`);
+    }
+  }
+
+  private entries(handlers: Record<string, () => void>): void {
+    this.punct('{');
+    while (!this.isP('}')) {
+      const key = this.ident();
+      const handler = handlers[key];
+      if (!handler) { this.i--; this.fail(`unknown entry "${key}"`); }
+      this.punct(':');
+      handler();
+      this.punct(';');
+    }
+    this.punct('}');
+  }
+
+  private fact(): Fact {
+    const start = this.i;
+    const kind = this.ident();
+    const field = this.optP('.') ? this.ident() : undefined;
+    const area = this.optW('within') ? this.ident() : undefined;
+    return { kind, field, area, src: this.src(start) };
+  }
+
+  private commandRight(): CommandRight {
+    const kind = this.ident();
+    this.punct('.');
+    const action = this.ident();
+    const area = this.optW('within') ? this.ident() : undefined;
+    return { kind, action, area };
+  }
+
+  private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
+    let holds: string[] | 'many' | undefined;
+    if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
+    const decl = { ...base, d: tag, holds, fields: [] as FieldDecl[], places: [] as PlaceDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
+    if (this.optP(';')) return decl;
+    this.punct('{');
+    while (!this.isP('}')) {
+      if (this.isW('place') && this.peek()?.kind === 'name') {
+        this.i++;
+        const place: PlaceDecl = { name: this.ident() };
+        if (this.optW('at')) place.at = this.expr();
+        if (this.optW('along')) place.along = this.expr();
+        this.punct(';');
+        decl.places.push(place);
+      } else if (this.isW('action')) {
+        this.i++;
+        const name = this.ident();
+        this.punct('(');
+        const params = this.isP(')') ? [] : this.list(() => {
+          const param = this.ident();
+          this.punct(':');
+          return { name: param, type: this.type() };
+        });
+        this.punct(')');
+        decl.actions.push({ name, params, body: this.block() });
+      } else if (this.isW('when')) {
+        decl.rules.push(this.rule(undefined, undefined, this.i));
+      } else {
+        decl.fields.push(this.field());
+      }
+    }
+    this.punct('}');
+    return decl;
+  }
+
+  private fieldBlock(): FieldDecl[] {
+    if (this.optP(';')) return [];
+    this.punct('{');
+    const fields: FieldDecl[] = [];
+    while (!this.isP('}')) fields.push(this.field());
+    this.punct('}');
+    return fields;
+  }
+
+  private field(): FieldDecl {
+    const at = this.loc();
+    const state = this.optW('state');
+    const name = this.ident();
+    this.punct(':');
+    const type = this.type();
+    const init = this.optP('=') ? this.expr() : undefined;
+    this.punct(';');
+    return { name, type, state, init, at };
+  }
+
+  private type(): TypeRef {
+    let type: TypeRef;
+    if (this.optW('list')) type = { t: 'list', of: this.type() };
+    else if (this.optW('map')) {
+      const key = this.type();
+      this.word('to');
+      type = { t: 'map', key, value: this.type() };
+    } else if (this.optW('symbol')) type = { t: 'symbol' };
+    else if (this.optP('(')) {
+      const items = this.list(() => this.type());
+      this.punct(')');
+      type = { t: 'tuple', items };
+    } else type = { t: 'named', name: this.ident() };
+    while (this.optP('?')) type = { t: 'optional', of: type };
+    return type;
+  }
+
+  // ------------------------------------------------------------ steps and rules
+
+  private block(): Step[] {
+    this.punct('{');
+    const steps: Step[] = [];
+    while (!this.isP('}')) steps.push(...this.step(true));
+    this.punct('}');
+    return steps;
+  }
+
+  private step(terminated: boolean): Step[] {
+    const start = this.i;
+    const at = this.loc();
+    const finish = <T extends object>(step: T): Step[] => {
+      if (terminated) this.punct(';');
+      return [{ ...step, at, src: this.src(start).replace(/;$/, '') } as unknown as Step];
+    };
+    if (this.optW('move')) {
+      const target = this.expr();
+      this.word('to');
+      const to = this.expr();
+      const along = this.optW('along') ? this.expr() : undefined;
+      this.word('over');
+      return finish({ s: 'move', target, to, along, over: this.expr() });
+    }
+    if (this.optW('wait')) return finish({ s: 'wait', over: this.expr() });
+    if (this.optW('send')) {
+      const module = this.ident();
+      this.punct('.');
+      const message = this.ident();
+      return finish({ s: 'send', module, message, args: this.namedArgs() });
+    }
+    if (this.optW('forall')) {
+      const name = this.ident();
+      this.word('in');
+      const source = this.additive();
+      const where = this.optW('where') ? this.expr() : undefined;
+      this.punct(':');
+      const body = this.isP('{') ? this.block() : this.step(terminated);
+      return [{ s: 'forall', name, source, where, body, at, src: this.src(start) }];
+    }
+    const target = this.postfix();
+    if (this.isP('(')) {
+      if (target.k !== 'member') this.fail('a command needs the form device.action(…)');
+      this.punct('(');
+      const args = this.isP(')') ? [] : this.list(() => this.expr());
+      this.punct(')');
+      return finish({ s: 'command', device: target.target, action: target.field, args });
+    }
+    this.punct('=');
+    return finish({ s: 'assign', target, value: this.expr() });
+  }
+
+  private namedArgs(): { name: string; value: Expr }[] {
+    this.punct('(');
+    const args = this.isP(')') ? [] : this.list(() => {
+      const name = this.ident();
+      this.punct(':');
+      return { name, value: this.expr() };
+    });
+    this.punct(')');
+    return args;
+  }
+
+  /** `[Module[label]:] trigger [after d] => body` */
+  private rule(module: string | undefined, label: string | undefined, start: number): Rule {
+    const at = this.loc();
+    let trigger: Trigger;
+    this.noImplies++;
+    if (this.optW('at')) trigger = { t: 'at', time: this.expr() };
+    else if (this.optW('on')) {
+      const message = this.ident();
+      const fields = this.isP('(')
+        ? this.namedArgs().map(({ name, value }) => ({ name, pattern: value }))
+        : [];
+      trigger = { t: 'on', message, fields };
+    } else {
+      this.word('when');
+      trigger = { t: 'when', cond: this.expr() };
+    }
+    const delay = this.optW('after') ? this.expr() : undefined;
+    this.noImplies--;
+    this.punct('=>');
+    const body = this.isP('{') ? this.block() : this.step(false);
+    this.optP(';');
+    return { module, label, trigger, delay, body, at, src: this.src(start) };
+  }
+
+  // ------------------------------------------------------------ layout and scenario files
+
+  layout(): LayoutFile {
+    this.word('layout');
+    const name = this.ident();
+    this.punct('{');
+    const instances: Instance[] = [];
+    const areas: LayoutFile['areas'] = [];
+    while (!this.isP('}')) {
+      if (this.isW('area') && this.peek()?.kind === 'name' && this.isP(':', 2)) {
+        this.i++;
+        const area = this.ident();
+        this.punct(':');
+        areas.push({ name: area, members: this.list(() => this.postfix()) });
+        this.punct(';');
+      } else instances.push(this.instance());
+    }
+    this.punct('}');
+    this.end();
+    return { name, instances, areas };
+  }
+
+  private instance(): Instance {
+    const loc = this.loc();
+    const kind = this.ident();
+    const name = this.ident();
+    const instance: Instance = { kind, name, fields: [], loc };
+    if (this.optW('at')) instance.at = this.additive();
+    if (this.optW('in')) instance.in = this.postfix();
+    if (this.optP(';')) return instance;
+    instance.fields = this.recordFields();
+    return instance;
+  }
+
+  private recordFields(): { name: string; value: Expr }[] {
+    this.punct('{');
+    const fields: { name: string; value: Expr }[] = [];
+    while (!this.isP('}')) {
+      const name = this.ident();
+      this.punct(':');
+      fields.push({ name, value: this.expr() });
+      if (!this.optP(';')) break;
+    }
+    this.punct('}');
+    return fields;
+  }
+
+  scenarioFile(): ScenarioFile {
+    this.word('scenarios');
+    this.word('for');
+    const system = this.string();
+    this.word('layout');
+    const layout = this.string();
+    this.punct('{');
+    const scenarios: Scenario[] = [];
+    while (!this.isP('}')) scenarios.push(this.scenario());
+    this.punct('}');
+    this.end();
+    return { system, layout, scenarios };
+  }
+
+  private string(): string {
+    const token = this.current;
+    if (token?.kind !== 'string') this.fail(`expected a string, found ${this.describe()}`);
+    this.i++;
+    return JSON.parse(token.text) as string;
+  }
+
+  private scenario(): Scenario {
+    const doc = this.doc();
+    this.word('scenario');
+    const scenario: Scenario = { name: this.ident(), doc, instances: [], arrivals: [], rules: [], without: [] };
+    if (this.optW('extends')) scenario.extends = this.ident();
+    this.punct('{');
+    while (!this.isP('}')) {
+      const start = this.i;
+      if (this.isW('run') && this.isW('until', 1)) {
+        this.i += 2;
+        scenario.until = this.expr();
+        this.punct(';');
+      } else if (this.optW('arrivals')) {
+        scenario.arrivals.push(this.arrival());
+      } else if (this.optW('without')) {
+        scenario.without.push(...this.names());
+        this.punct(';');
+      } else if (this.current?.kind === 'name' && (this.isP(':', 1) || this.isP('[', 1))) {
+        const module = this.ident();
+        let label: string | undefined;
+        if (this.optP('[')) { label = this.ident(); this.punct(']'); }
+        this.punct(':');
+        scenario.rules.push(this.rule(module, label, start));
+      } else scenario.instances.push(this.instance());
+    }
+    this.punct('}');
+    return scenario;
+  }
+
+  private arrival(): Arrival {
+    const parts = this.names();
+    this.word('at');
+    const place = this.postfix();
+    this.word('from');
+    const from = this.additive();
+    this.word('every');
+    const every = this.additive();
+    this.word('seed');
+    const token = this.current;
+    if (token?.kind !== 'number') this.fail('expected a seed number');
+    this.i++;
+    this.punct(';');
+    return { parts, place, from, every, seed: Number(token.text) };
+  }
+
+  // ------------------------------------------------------------ expressions
+
+  expr(): Expr {
+    const start = this.i;
+    const left = this.atExpr();
+    if (!this.noImplies && this.optP('=>')) return this.node(start, { k: 'binary', op: '=>', left, right: this.expr() });
+    return left;
+  }
+
+  /** Brackets reset the `in` / `=>` restrictions of the surrounding context. */
+  private nested<T>(parse: () => T): T {
+    const saved = [this.noIn, this.noImplies];
+    this.noIn = 0;
+    this.noImplies = 0;
     try {
-      return JSON.parse(token.text) as string;
-    } catch {
-      throw new PulseSyntaxError('invalid string escape', token.at, sourceName);
+      return parse();
+    } finally {
+      [this.noIn, this.noImplies] = saved;
     }
   }
 
-  function number(): number {
-    const token = take('number');
-    const result = Number(token.text);
-    if (!Number.isFinite(result)) throw new PulseSyntaxError('number is out of range', token.at, sourceName);
-    return result;
+  private node<T extends object>(start: number, value: T): Expr {
+    return { ...value, src: this.src(start) } as unknown as Expr;
   }
 
-  function keyword(word: string): Token {
-    const token = take('name');
-    if (token.text !== word) throw new PulseSyntaxError(`expected "${word}"`, token.at, sourceName);
-    return token;
+  private atExpr(): Expr {
+    const start = this.i;
+    const e = this.or();
+    if (this.optW('at')) return this.node(start, { k: 'at', e, when: this.or() });
+    return e;
   }
 
-  function duration(): number {
-    const amount = number();
-    const unit = take('name');
-    if (amount < 0) throw new PulseSyntaxError('time must be nonnegative', unit.at, sourceName);
-    if (unit.text === 's') return amount;
-    if (unit.text === 'ms') return amount / 1000;
-    throw new PulseSyntaxError('expected time unit "s" or "ms"', unit.at, sourceName);
+  private or(): Expr {
+    const start = this.i;
+    let left = this.and();
+    while (this.optW('or')) left = this.node(start, { k: 'binary', op: 'or', left, right: this.and() });
+    return left;
   }
 
-  function messageRoute(from: string): MessageRoute {
-    take('->');
-    const message = take('name').text;
-    take('(');
-    const fields: MessageRoute['fields'] = [];
-    if (current.kind !== ')') {
-      while (true) {
-        const name = take('name');
-        if (fields.some((field) => field.name === name.text)) {
-          throw new PulseSyntaxError(`duplicate payload field "${name.text}"`, name.at, sourceName);
-        }
-        take(':');
-        fields.push({ name: name.text, value: routeValue() });
-        if (current.kind !== ',') break;
-        take(',');
+  private and(): Expr {
+    const start = this.i;
+    let left = this.not();
+    while (this.optW('and')) left = this.node(start, { k: 'binary', op: 'and', left, right: this.not() });
+    return left;
+  }
+
+  private not(): Expr {
+    const start = this.i;
+    if (this.optW('not')) return this.node(start, { k: 'unary', op: 'not', e: this.not() });
+    return this.comparison();
+  }
+
+  private noIn = 0;
+  private noImplies = 0;
+
+  private comparison(): Expr {
+    const start = this.i;
+    const left = this.additive();
+    const token = this.current;
+    if (token?.kind === 'punct' && comparisons.has(token.text)) {
+      this.i++;
+      return this.node(start, { k: 'binary', op: token.text as BinaryOp, left, right: this.additive() });
+    }
+    if (this.optW('is')) {
+      if (this.optW('prefix')) {
+        this.word('of');
+        return this.node(start, { k: 'prefix', left, right: this.additive() });
       }
+      return this.node(start, { k: 'is', e: left, type: this.ident() });
     }
-    take(')');
-    take('->');
-    return { from, to: take('name').text, message, fields };
+    if (!this.noIn && this.optW('in')) return this.node(start, { k: 'binary', op: 'in', left, right: this.additive() });
+    return left;
   }
 
-  function routeValue(): RouteValue {
-    if (current.kind !== '$') return value();
-    const { at } = take('$');
-    return { kind: 'binding', name: take('name').text, at };
+  private additive(): Expr {
+    const start = this.i;
+    let left = this.multiplicative();
+    while (this.isP('+') || this.isP('-')) {
+      const op = this.current!.text as BinaryOp;
+      this.i++;
+      left = this.node(start, { k: 'binary', op, left, right: this.multiplicative() });
+    }
+    return left;
   }
 
-  function scenarioStatement(): ScenarioStatement {
-    const start = take('name');
-    const at = start.at;
-    if (start.text === 'run') {
-      keyword('until');
-      const time = duration();
-      take(';');
-      return { kind: 'until', time, at };
+  private multiplicative(): Expr {
+    const start = this.i;
+    let left = this.unary();
+    while (this.isP('*') || this.isP('/')) {
+      const op = this.current!.text as BinaryOp;
+      this.i++;
+      left = this.node(start, { k: 'binary', op, left, right: this.unary() });
     }
-    if (start.text === 'on') {
-      const from = take('name').text;
-      if (from === 'all') {
-        take('{');
-        const matches = [messageRoute(take('name').text)];
-        take(';');
-        while (current.kind !== '}') {
-          matches.push(messageRoute(take('name').text));
-          take(';');
-        }
-        take('}');
-        keyword('after');
-        const delay = duration();
-        take(':');
-        const route = messageRoute(take('name').text);
-        take(';');
-        return { kind: 'join', matches, delay, route, at };
+    return left;
+  }
+
+  private unary(): Expr {
+    const start = this.i;
+    if (this.optP('-')) return this.node(start, { k: 'unary', op: '-', e: this.unary() });
+    return this.postfix();
+  }
+
+  postfix(): Expr {
+    const start = this.i;
+    let e = this.primary();
+    while (true) {
+      if (this.isP('.') && this.peek()?.kind === 'name') {
+        this.i++;
+        e = this.node(start, { k: 'member', target: e, field: this.ident() });
+      } else if (this.optP('[')) {
+        const index = this.nested(() => this.expr());
+        this.punct(']');
+        e = this.node(start, { k: 'index', target: e, index });
+      } else return e;
+    }
+  }
+
+  private binder(): { name: string; source: Expr } {
+    const name = this.ident();
+    this.word('in');
+    return { name, source: this.additive() };
+  }
+
+  private primary(): Expr {
+    const start = this.i;
+    const token = this.current;
+    if (!token) this.fail('expected an expression');
+    if (token.kind === 'number') {
+      this.i++;
+      let value = Number(token.text);
+      const unit = this.current;
+      if (unit?.kind === 'name' && unit.text in units && unit.newlines === 0) {
+        this.i++;
+        value *= units[unit.text];
       }
-      const match = messageRoute(from);
-      keyword('after');
-      const delay = duration();
-      take(':');
-      const route = messageRoute(take('name').text);
-      take(';');
-      return { kind: 'on', match, delay, route, at };
+      return this.node(start, { k: 'num', value });
     }
-    if (start.text !== 'at') throw new PulseSyntaxError('expected a scenario statement', at, sourceName);
-    const time = duration();
-    const from = take('name').text;
-    if (from === 'arrivals') {
-      const batch = take('name').text;
-      keyword('seed');
-      const seed = number();
-      keyword('every');
-      const every = duration();
-      take(';');
-      return { kind: 'arrivals', time, batch, seed, every, at };
+    if (token.kind === 'string') {
+      this.i++;
+      return this.node(start, { k: 'str', value: JSON.parse(token.text) as string });
     }
-    const route = messageRoute(from);
-    take(';');
-    return { kind: 'send', time, route, at };
-  }
-
-  function entry(): PulseEntry {
-    const key = take('name');
-    const name = current.kind === 'name' ? take('name').text : undefined;
-    take(':');
-    const values = [value()];
-    while (current.kind === ',') {
-      take(',');
-      values.push(value());
+    if (this.optP('$')) return this.node(start, { k: 'var', name: this.ident() });
+    if (this.optP('(')) {
+      const items = this.nested(() => this.list(() => this.expr()));
+      this.punct(')');
+      return items.length === 1 ? items[0] : this.node(start, { k: 'tuple', items });
     }
-    take(';');
-    return { key: key.text, name, values, at: key.at };
-  }
-
-  function declaration(): PulseDeclaration {
-    const kind = take('name');
-    if (!allowedKinds.has(kind.text)) {
-      throw new PulseSyntaxError(`unknown declaration ${JSON.stringify(kind.text)}`, kind.at, sourceName);
+    if (this.optP('[')) {
+      const items = this.isP(']') ? [] : this.nested(() => this.list(() => this.expr()));
+      this.punct(']');
+      return this.node(start, { k: 'list', items });
     }
-    const name = take('name').text;
-    take('{');
-    const entries: PulseEntry[] = [];
-    while (current.kind !== '}') entries.push(entry());
-    take('}');
-    return { kind: kind.text as DeclarationKind, name, entries, at: kind.at };
-  }
-
-  function scenario(): PulseScenario {
-    keyword('scenario');
-    const name = take('name').text;
-    take('{');
-    const entries: PulseEntry[] = [];
-    const script: ScenarioStatement[] = [];
-    while (current.kind !== '}') {
-      if (current.kind === 'name' && current.text === 'start') entries.push(entry());
-      else script.push(scenarioStatement());
+    if (this.isP('{')) return this.node(start, { k: 'record', fields: this.nested(() => this.recordFields()) });
+    if (token.kind !== 'name') this.fail(`unexpected ${this.describe()}`);
+    switch (token.text) {
+      case 'none': this.i++; return this.node(start, { k: 'none' });
+      case 'true': case 'false': this.i++; return this.node(start, { k: 'bool', value: token.text === 'true' });
+      case 'forall': case 'exists': {
+        this.i++;
+        const { name, source } = this.binder();
+        let where = this.optW('where') ? this.expr() : undefined;
+        let body: Expr;
+        if (this.optP(':')) body = this.expr();
+        else if (where) { body = where; where = undefined; } // `exists x in S where c`
+        else this.fail('expected ":" or "where"');
+        return this.node(start, { k: 'quant', q: token.text, name, source, where, body });
+      }
+      case 'let': {
+        this.i++;
+        const name = this.ident();
+        this.punct('=');
+        this.noIn++;
+        const value = this.expr();
+        this.noIn--;
+        this.word('in');
+        return this.node(start, { k: 'let', name, value, body: this.expr() });
+      }
+      case 'first':
+        if (this.isW('time', 1)) {
+          this.i += 2;
+          return this.node(start, { k: 'firstTime', e: this.not() });
+        }
+        break;
+      case 'count': case 'map':
+        if (this.isP('(', 1) && this.isW('in', 3)) {
+          this.i += 2;
+          const { name, source } = this.binder();
+          let result: Expr;
+          if (token.text === 'count') {
+            const where = this.optW('where') ? this.expr() : undefined;
+            result = this.node(start, { k: 'count', name, source, where });
+          } else {
+            this.punct(':');
+            result = this.node(start, { k: 'map', name, source, body: this.expr() });
+          }
+          this.punct(')');
+          return { ...result, src: this.src(start) };
+        }
+        break;
     }
-    take('}');
-    return { name, entries, script };
+    this.i++;
+    if (this.isP('(')) {
+      this.i++;
+      const args = this.isP(')') ? [] : this.nested(() => this.list(() => this.expr()));
+      this.punct(')');
+      return this.node(start, { k: 'call', fn: token.text, args });
+    }
+    return this.node(start, { k: 'name', name: token.text });
   }
-
-  keyword(root);
-  if (root === 'scenarios') {
-    keyword('for');
-    const system = string();
-    take('{');
-    keyword('data');
-    take(':');
-    const data = string();
-    take(';');
-    const scenarios: PulseScenario[] = [];
-    while (current.kind !== '}') scenarios.push(scenario());
-    take('}');
-    take('end');
-    return { system, data, scenarios };
-  }
-  const name = take('name').text;
-  take('{');
-  const declarations: PulseDeclaration[] = [];
-  while (current.kind !== '}') declarations.push(declaration());
-  take('}');
-  take('end');
-  return { name, declarations };
 }

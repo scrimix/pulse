@@ -7,7 +7,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 
 ## Concepts
 - **Entity**: a domain thing with state, with exactly one owning module.
-- **Module**: an architectural boundary ("div") that holds logic. `world` modules model the environment (physics, market, other actors). The rest is the system being designed. Both use the same primitives, and detail goes wherever the complexity is.
+- **Module**: an architectural boundary, defined from the outside: what it decides (in words), the knowledge it owns and needs, its messages and commands. Its decisions are played by scenarios, never implemented. The world (materials, places, and devices with timed actions) models the environment; modules are the system being designed. Detail goes wherever the complexity is.
 - **Constraint**: central to the system. Kinds: physical, resource, obligation, quality. **The simulation checks constraints and never enforces them.** The system's logic must prevent violations. The runtime never repairs state.
 - **Assumption / hole**: every model states its assumptions explicitly and marks undecided behavior as a hole. Do not silently invent domain policy.
 - **View**: a separate projection of recorded state. Visuals should look good (animated icons, motion, message flow) but show only real state, messages and violations.
@@ -22,12 +22,14 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - Prefer general primitives over domain-specific keywords. Syntax is deferred: models are TypeScript until examples justify a `.pulse` syntax.
 
 ## Layout
-- `src/core`: runtime (`sim.ts`) and coherence analysis.
-- `src/models`: example models (palletizer).
+- `src/language`: lexer, parser, formatter for `.pulse` files.
+- `src/core`: model building and static checks (`model.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
+- `src/models/furniture`: the furniture line (system, layout, scenarios).
 - `src/player`: browser player (Vite, plain TS and SVG).
 - `test`: vitest.
+- `editors/vscode-pulse`: VS Code highlighting and formatting.
 
-`pnpm dev` runs the player, `pnpm test` runs the tests, `pnpm check` runs the type check.
+`pnpm dev` runs the player, `pnpm test` runs the tests, `pnpm check` runs the type check, `pnpm scenario <scenario file> [Name | --all]` prints a run. `pnpm format` formats `.pulse` files. Run it after editing them, since the tests fail on unformatted models.
 
 ## Agent workflow
 - Work in small vertical slices. Read existing code before adding abstractions.

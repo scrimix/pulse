@@ -1,0 +1,111 @@
+// Equipment instances and geometry for furniture-line.pulse, traced from the plant layout drawing.
+// Plant codes are given in comments. Areas group places and devices; knowledge items and command
+// rights refer to them.
+//
+// Units: 1 floor unit = 1 cm (the drawing at 1 px per cm), durations in seconds.
+// Known: a robot transfer is a 20 s cycle. Assumed until measured: belts 0.2 m/s, CNC lines mill
+// at 8 cm/s (about 65 s per part) with 30 s program setup, chariot 0.3 m/s, deck push or pull 8 s,
+// gantry 0.4 m/s with a 3 s lift, MLL robot reach 2 m, all other robots 1.8 m, deck reach 1.5 m.
+
+layout FurnitureLine {
+  // ---------------------------------------------------------------- storage
+  // The MLL delivers at B1_2; the rack feed K2 runs down past both warehouse robots (R1_1, R1_2),
+  // each in the middle of its rack ring (N1_2 above, N1_1 below).
+
+  Source mll at (1797, 400);
+  Arm MllRobot { base: (1725, 290); reach: 200; cycle: 20s; }
+  Conveyor rackFeed12 { path: [(1797, 470), (1797, 690)]; speed: 20; next: rackFeed34; }
+  Conveyor rackFeed34 { path: [(1797, 690), (1797, 910)]; speed: 20; }
+
+  Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; }
+  Arm WarehouseRobot2 { base: (1745, 790); reach: 180; cycle: 20s; }
+  Rack rack1 {
+    outline: [(1604, 459), (1645, 427), (1693, 407), (1745, 400), (1797, 407), (1845, 427)];
+  }
+  Rack rack2 {
+    outline: [(1845, 427), (1886, 459), (1918, 500), (1938, 548), (1945, 600), (1938, 652)];
+  }
+  Rack rack3 {
+    outline: [(1845, 963), (1797, 983), (1745, 990), (1693, 983), (1645, 963), (1604, 931)];
+  }
+  Rack rack4 {
+    outline: [(1938, 738), (1945, 790), (1938, 842), (1918, 890), (1886, 931), (1845, 963)];
+  }
+  ShelfSlot R1S1 at (1673, 446) { rack: rack1; }
+  ShelfSlot R1S2 at (1775, 433) { rack: rack1; }
+  ShelfSlot R2S1 at (1875, 491) { rack: rack2; }
+  ShelfSlot R2S2 at (1915, 600) { rack: rack2; }
+  ShelfSlot R3S1 at (1673, 944) { rack: rack3; }
+  ShelfSlot R3S2 at (1775, 957) { rack: rack3; }
+  ShelfSlot R4S1 at (1875, 899) { rack: rack4; }
+  ShelfSlot R4S2 at (1915, 790) { rack: rack4; }
+
+  area storage: mll, MllRobot, rackFeed12, rackFeed34, R1S1, R1S2, R2S1, R2S2, R3S1, R3S2, R4S1,
+    R4S2, WarehouseRobot1, WarehouseRobot2;
+
+  // ---------------------------------------------------------------- lanes
+  // Three lanes run from the warehouse to the palletizing side. Upper: infeed K5, CNC line F2.
+  // Middle: the central belts K4 (on top, towards the pallets) and K3 (underneath, towards the
+  // warehouse; direction assumed). Lower: infeed K6, CNC line F1. A robot sets a part on the infeed;
+  // Machining releases it into the CNC line, which mills it while carrying it to the pickup end.
+
+  Conveyor upperFeed { path: [(1690, 537), (1540, 537)]; speed: 20; next: upperCnc; }
+  CncLine upperCnc { path: [(1540, 537), (1025, 537)]; speed: 8; setup: 30s; }
+
+  Conveyor centralReturn { path: [(730, 700), (1650, 700)]; speed: 20; }
+  Conveyor central { path: [(1650, 700), (1000, 700)]; speed: 20; }
+
+  Conveyor lowerFeed { path: [(1690, 862), (1540, 862)]; speed: 20; next: lowerCnc; }
+  CncLine lowerCnc { path: [(1540, 862), (1025, 862)]; speed: 8; setup: 30s; }
+
+  area machining: upperFeed, upperCnc, centralReturn, central, lowerFeed, lowerCnc;
+
+  // ---------------------------------------------------------------- packing
+  // Pallet zones P2_2, P2_1 (upper) and P1_2, P1_1 (lower), robots R2_1 and R2_2.
+
+  RailStop zone1Dock at (792, 615);
+  RailStop zone2Dock at (792, 537);
+  RailStop zone3Dock at (792, 785);
+  RailStop zone4Dock at (792, 862);
+  PalletBed zone1 at (912, 615) { dock: zone1Dock; } // P2_1
+  PalletBed zone2 at (935, 537) { dock: zone2Dock; } // P2_2
+  PalletBed zone3 at (912, 785) { dock: zone3Dock; } // P1_2
+  PalletBed zone4 at (935, 862) { dock: zone4Dock; } // P1_1
+
+  Arm PalletRobot1 { base: (1013, 615); reach: 180; cycle: 20s; } // R2_1
+  Arm PalletRobot2 { base: (1018, 795); reach: 180; cycle: 20s; } // R2_2
+
+  // The pickup points are the lane ends.
+  area packing: zone1, zone2, zone3, zone4, PalletRobot1, PalletRobot2, upperCnc.end, central.end,
+    lowerCnc.end;
+
+  // ---------------------------------------------------------------- shipping
+  // The chariot (V1) runs on the rail pair west of the pallet zones. Two shield gantries (H1_1,
+  // H1_2) ride rails across it, each over two shield stacks (S1_x, S2_x).
+
+  ShieldStack ShieldStack1 at (915, 1027); // S1_1
+  ShieldStack ShieldStack2 at (655, 1027); // S1_2
+  ShieldStack ShieldStack3 at (915, 940); // S2_1
+  ShieldStack ShieldStack4 at (655, 940); // S2_2
+  Gantry gantry1 {
+    rail: [(600, 1027), (990, 1027)];
+    speed: 40;
+    liftTime: 3s;
+    carriage: (792, 1027);
+  }
+  Gantry gantry2 { rail: [(600, 940), (990, 940)]; speed: 40; liftTime: 3s; carriage: (792, 940); }
+  RailStop shieldPickup1 at (792, 1027);
+  RailStop shieldPickup2 at (792, 940);
+  RailStop output at (792, 1300);
+  Chariot chariot {
+    pos: point(shieldPickup1);
+    stop: shieldPickup1;
+    speed: 30;
+    deckReach: 150;
+    deckTime: 8s;
+  }
+
+  area shipping: ShieldStack1, ShieldStack2, ShieldStack3, ShieldStack4, gantry1, gantry2,
+    shieldPickup1, shieldPickup2, output, zone1Dock, zone2Dock, zone3Dock, zone4Dock, chariot,
+    zone1, zone2, zone3, zone4;
+}

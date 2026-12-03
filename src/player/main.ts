@@ -1,280 +1,184 @@
-// Player: replays a finished run. The runtime has no knowledge of the player.
+// Player: replays a finished run. The runtime does not know the player exists.
 
-import { causalChain, simulate, stateAt, type Run, type TraceEntry, type Violation } from '../core/sim';
-import { coherence, type Coherence } from '../core/coherence';
-import { palletizerSteps, type VIEW } from '../models/palletizer';
-import { renderCell } from './palletView';
-import { mountScenarioReplay } from './scenarioReplay';
-import { indexGraph, renderGraph, type GraphIndex } from './graph';
+import { compile, scenarioNames, type Sources } from '../core/compile';
+import { knowledgeMatrix } from '../core/report';
+import { simulate, type Run } from '../core/runtime';
+import layout from '../models/furniture/furniture-line.layout.pulse?raw';
+import system from '../models/furniture/furniture-line.pulse?raw';
+import scenarios from '../models/furniture/furniture-line.scenario.pulse?raw';
+import { renderSystem } from './system';
+import { areaColors, renderLive, renderStatic } from './world';
 
-const UNTIL = 900;
-const steps = palletizerSteps();
-
-const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
-const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const fmt = (t: number) => `${t.toFixed(1)}s`;
-const short = (v: unknown) => {
-  const s = JSON.stringify(v);
-  return s && s.length > 90 ? s.slice(0, 87) + '…' : s;
+const sources: Sources = {
+  scenarioFile: 'furniture-line.scenario.pulse',
+  files: { 'furniture-line.scenario.pulse': scenarios, 'furniture-line.pulse': system, 'furniture-line.layout.pulse': layout },
 };
 
-let stepIndex = 0;
-let seed = 7;
+/** How long a knowledge violation stays up as an alert (simulated seconds). */
+const KNOWLEDGE_ALERT = 30;
+
+const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fmt = (t: number) => `${t.toFixed(1)}s`;
+
 let run!: Run;
-let coh!: Coherence;
-let graph!: GraphIndex;
-let changeTimes: number[] = [];
 let t = 0;
 let playing = false;
-let speed = 4;
-let selected: { kind: 'event'; id: number } | { kind: 'violation'; index: number } | null = null;
-let lastPanels = -1;
+let last = 0;
 
-function load() {
-  run = simulate(steps[stepIndex].model, { until: UNTIL, seed });
-  coh = coherence(run);
-  graph = indexGraph(run);
-  changeTimes = [...new Set(run.snapshots.map((s) => s.time))];
-  selected = null;
-  t = Math.min(t, UNTIL);
-  $('steps').innerHTML = steps
-    .map((s, i) => `<button data-step="${i}" class="${i === stepIndex ? 'on' : ''}">${esc(s.model.title)}</button>`)
-    .join('');
-  $('rationale').textContent = steps[stepIndex].rationale;
-  renderStatic();
-  lastPanels = -1;
+function load(name: string) {
+  run = simulate(compile(sources, name));
+  t = 0;
+  $('scenario-doc').textContent = run.model.scenario.doc;
+  ($('time') as HTMLInputElement).max = String(run.until);
+  renderStatic(run, $<SVGSVGElement>('world'));
+  $('world').classList.toggle('areas', ($('show-areas') as HTMLInputElement).checked);
+  $('legend').innerHTML = [...areaColors(run)].map(([area, color]) => `<span><i style="background:${color}"></i>${esc(area)}</span>`).join('');
+  renderMarkers();
+  renderKnowledge();
+  renderAlertList();
+  renderFindings();
+  renderTrace();
   frame();
 }
 
-const activeAt = (time: number) => run.violations.filter((v) => v.start <= time && (v.end === null || time < v.end));
-
-function renderStatic() {
-  const { model } = run;
-  const definition = (world: boolean) => model.modules.filter((m) => Boolean(m.world) === world)
-    .map((m) => {
-      const owned = model.entities.filter((e) => e.owner === m.id).map((e) => e.id);
-      const state = owned.length ? `<p class="muted">Owns ${esc(owned.join(', '))}</p>` : '';
-      const rules = m.notes?.length ? `<ul>${m.notes.map((note) => `<li>${esc(note)}</li>`).join('')}</ul>` : '';
-      return `<div class="definition"><h3>${esc(m.label)}</h3>${state}${rules}</div>`;
-    })
-    .join('');
-  $('system-summary').textContent = model.summary;
-  $('system-definition').innerHTML = definition(false);
-  $('world-definition').innerHTML = definition(true);
-
-  // Timeline: one row per constraint, red bands where it was violated.
-  const pct = (x: number) => `${(x / UNTIL) * 100}%`;
-  $('timeline').innerHTML =
-    run.model.constraints
-      .map((c) => {
-        const bands = run.violations
-          .filter((v) => v.constraint === c.id)
-          .map((v) => `<div class="tl-band" style="left:${pct(v.start)};width:${pct((v.end ?? UNTIL) - v.start)}"></div>`)
-          .join('');
-        return `<div class="tl-row"><span title="${esc(c.label)}">${esc(c.label)}</span><div class="tl-track">${bands}</div></div>`;
-      })
-      .join('') + `<div class="tl-row"><span></span><div class="tl-track" id="tl-time" style="background:none"><div class="tl-head" id="tl-head"></div></div></div>`;
-
-  // Coherence: findings + matrix of measured access.
-  const findings = coh.findings.length
-    ? coh.findings
-        .map((f) => `<div class="finding ${f.severity}"><span class="badge">${f.kind}</span>${esc(f.text)}</div>`)
-        .join('')
-    : `<p class="muted">No shared writers, foreign writes, hidden coupling or duplicated decision inputs observed.</p>`;
-  const sys = coh.modules;
-  const worldIds = new Set(run.model.modules.filter((m) => m.world).map((m) => m.id));
-  const shown = coh.fields.filter((f) => sys.some((m) => !worldIds.has(m) && (coh.cell(m, f).r || coh.cell(m, f).w)));
-  const hidden = coh.fields.length - shown.length;
-  const matrix = `<table class="matrix"><tr><th>state</th>${sys.map((m) => `<th>${esc(m)}</th>`).join('')}</tr>${shown
-    .map(
-      (f) =>
-        `<tr><td>${esc(f)}</td>${sys
-          .map((m) => {
-            const c = coh.cell(m, f);
-            return `<td class="${c.own ? 'own' : ''}">${c.w ? '<span class="w">W</span>' : ''}${c.r ? '<span class="r">R</span>' : ''}</td>`;
-          })
-          .join('')}</tr>`,
-    )
-    .join('')}</table><p class="muted">Green cell = owner. R = read, W = write, as observed in this run. ${hidden} fields touched only by world modules are hidden.</p>`;
-  $('coherence').innerHTML = findings + matrix;
-
-  $('assumptions').innerHTML = run.model.assumptions
-    .map((a) => `<div class="assume"><span class="badge ${a.status === 'hole' ? 'hole' : ''}">${a.status === 'hole' ? 'hole' : a.kind}</span><span>${esc(a.text)}</span></div>`)
-    .join('');
+function renderMarkers() {
+  const pct = (time: number) => `${(time / run.until) * 100}%`;
+  $('markers').innerHTML = [
+    ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
+    ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+  ].join('');
 }
 
-function renderPanels() {
-  const active = activeAt(t);
-  $('constraints').innerHTML = `<div class="list">${run.model.constraints
-    .map((c) => {
-      const vs = run.violations.map((v, i) => ({ v, i })).filter(({ v }) => v.constraint === c.id);
-      const bad = active.some((v) => v.constraint === c.id);
-      const chips = vs
-        .slice(0, 40)
-        .map(
-          ({ v, i }) =>
-            `<span class="vchip ${active.includes(v) ? 'open' : ''}" data-violation="${i}" title="${esc(v.detail)}">${fmt(v.start)}</span>`,
-        )
-        .join('');
-      return `<div class="item"><div class="c-head"><span class="dot ${bad ? 'bad' : ''}"></span>${esc(c.label)}
-        <span class="badge">${c.kind}</span><span class="count">${vs.length ? `${vs.length}×` : 'ok'}</span></div>
-        ${vs.length ? `<div class="vlist">${chips}${vs.length > 40 ? `<span class="muted">+${vs.length - 40}</span>` : ''}</div>` : ''}</div>`;
-    })
-    .join('')}</div>`;
-
-  const recent: TraceEntry[] = [];
-  for (let i = run.trace.length - 1; i >= 0 && recent.length < 60; i--) {
-    const e = run.trace[i];
-    if (e.time > t) continue;
-    if (e.writes.length || e.message) recent.push(e);
-  }
-  $('trace').innerHTML = recent
-    .map((e) => {
-      const sel = selected?.kind === 'event' && selected.id === e.id ? 'sel' : '';
-      const what = e.message
-        ? `<span class="msg">${esc(e.message.from)} → ${esc(e.message.type)} ${esc(short(e.message.payload))}</span>`
-        : `${esc(e.label)} <span class="w">${esc(e.writes.map((w) => `${w.entity}.${w.field}`).join(', '))}</span>`;
-      return `<div class="ev ${sel}" data-event="${e.id}"><span class="t">${fmt(e.time)}</span><span class="m">${esc(e.module)}</span><span>${what}</span></div>`;
-    })
-    .join('');
-
-  renderInspector();
+function renderKnowledge() {
+  const rows = knowledgeMatrix(run);
+  const items = [...run.model.knowledge.values()];
+  const modules = [...run.model.modules.keys()];
+  const shared = new Set(items.filter((item) => rows.filter((r) => r.item === item.name).length > 1).map((item) => item.name));
+  const head = items.map((item) => `<th title="${esc(item.facts.map((f) => f.src).join(', '))}">${esc(item.name)}<br><small>${esc(item.owner)}</small></th>`).join('');
+  const body = modules.map((module) => {
+    const cells = items.map((item) => {
+      const row = rows.find((r) => r.module === module && r.item === item.name);
+      const cls = [shared.has(item.name) ? 'shared' : ''];
+      if (!row) return `<td class="${cls.join(' ')}"></td>`;
+      cls.push(row.relation);
+      if (!row.used.length) cls.push('unused');
+      const title = row.used.length ? row.used.join('\n') : 'declared but not used in this run';
+      return `<td class="${cls.join(' ')}" title="${esc(title)}">${row.relation === 'owns' ? '■' : '□'}</td>`;
+    }).join('');
+    return `<tr><th class="row" title="${esc(run.model.modules.get(module)!.doc)}">${esc(module)}</th>${cells}</tr>`;
+  }).join('');
+  $('knowledge-matrix').innerHTML = `<table><tr><th class="row"></th>${head}</tr>${body}</table>`;
+  $('knowledge-usage').innerHTML = `<div class="usage">${modules.map((module) => {
+    const lines = rows.filter((r) => r.module === module).map((r) => r.used.length
+      ? `<p><b>${esc(r.item)}</b>: ${esc(r.used.join(', '))}</p>`
+      : `<p class="unused"><b>${esc(r.item)}</b>: declared, not used</p>`).join('');
+    return `<h3>${esc(module)}</h3>${lines}`;
+  }).join('')}</div>`;
 }
 
-function describe(e: TraceEntry): string {
-  const head = e.message
-    ? `<b>${esc(e.module)}</b> receives <span class="msg">${esc(e.message.type)}</span> from ${esc(e.message.from)}`
-    : `<b>${esc(e.module)}</b> ${esc(e.label)}`;
-  const reads = e.reads.length
-    ? `reads ${e.reads
-        .map((r) => `<span class="f">${esc(r.field)}</span>${r.writtenBy !== null ? ` <a data-event="${r.writtenBy}">(set @${fmt(run.trace[r.writtenBy].time)})</a>` : ''}`)
-        .join(', ')}\n`
-    : '';
-  const writes = e.writes.map((w) => `<span class="f">${esc(w.entity)}.${esc(w.field)}</span> := ${esc(short(w.after))}`).join('\n');
-  const payload = e.message ? `payload ${esc(short(e.message.payload))}\n` : '';
-  return `<div class="link">${fmt(e.time)} · ${head}<div class="kv">${payload}${reads}${writes}</div></div>`;
+function renderAlertList() {
+  const count = run.violations.length + run.knowledgeViolations.length;
+  $('alert-count').textContent = count ? String(count) : '';
+  const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
+    <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
+  const knowledge = run.knowledgeViolations.map((v) => `<div class="item knowledge" data-t="${v.time}">
+    <b>${esc(v.module)}</b> <small>knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
+  $('tab-alerts').innerHTML = [...constraint, ...knowledge].join('') || '<p class="muted">No alerts in this run.</p>';
 }
 
-function renderInspector() {
-  const el = $('inspector');
-  if (!selected) {
-    el.innerHTML = '<p class="muted">Click a violation or trace event to see its causal chain.</p>';
-    return;
-  }
-  if (selected.kind === 'violation') {
-    const v = run.violations[selected.index];
-    const c = run.model.constraints.find((c) => c.id === v.constraint)!;
-    el.innerHTML = `<p><span class="dot bad" style="display:inline-block"></span> <b>${esc(c.label)}</b><br>${esc(v.detail)}<br>
-      <span class="muted">${fmt(v.start)} → ${v.end === null ? 'still violated at end of run' : fmt(v.end)}</span></p>
-      <p class="muted">Causal chain (newest first): the event that broke it, and what scheduled or sent each step.</p>
-      <div class="chain">${causalChain(run, v.startEvent).map(describe).join('')}</div>`;
-  } else {
-    el.innerHTML = `<p class="muted">Event and its causal chain (newest first).</p><div class="chain">${causalChain(run, selected.id).map(describe).join('')}</div>`;
-  }
+function renderFindings() {
+  $('finding-count').textContent = run.model.findings.length ? String(run.model.findings.length) : '';
+  $('tab-findings').innerHTML = run.model.findings.length
+    ? run.model.findings.map((f) => `<div class="item knowledge"><b>${esc(f.kind)}</b> ${esc(f.subject)}: ${esc(f.detail)}</div>`).join('')
+    : '<p class="muted">No static findings.</p>';
+}
+
+function renderTrace() {
+  $('count').textContent = String(run.events.length);
+  $('tab-trace').innerHTML = run.events.map((e) => {
+    const flags = [
+      ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
+      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ knowledge ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
+    ].join('');
+    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${esc(e.module ?? e.device ?? '')}</span><span>${esc(e.label)}${flags}</span></div>`;
+  }).join('');
+}
+
+/** Alerts on the floor: constraint violations while they last, knowledge violations for a while. */
+function renderAlerts() {
+  const active = run.violations.filter((v) => v.start.time <= t && (!v.end || v.end.time > t));
+  const recent = run.knowledgeViolations.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
+  $('alerts').innerHTML = [
+    ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
+    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on knowledge it lacks<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+  ].join('');
 }
 
 function frame() {
-  const snap = stateAt(run, t);
-  const active = activeAt(t);
-  const view = run.model.view as typeof VIEW;
-  const space = $<SVGSVGElement>('space');
-  space.setAttribute('viewBox', `0 0 ${view.width} ${view.height}`);
-  space.innerHTML = renderCell(view, snap.state, t, active);
-
-  const badEntities = new Set(active.flatMap((v) => v.entities));
-  const badModules = new Set<string>();
-  for (const f of coh.findings) if (f.severity === 'error') f.modules.forEach((m) => badModules.add(m));
-  const g = $<SVGSVGElement>('graph');
-  g.setAttribute('viewBox', `-20 0 ${graph.width + 40} ${graph.height}`);
-  g.innerHTML = renderGraph(run, graph, t, badEntities, badModules);
-
-  $('tl-head').style.left = `${(t / UNTIL) * 100}%`;
-  $('time').textContent = `t = ${fmt(t)} / ${UNTIL}s · ${active.length} active violation${active.length === 1 ? '' : 's'}`;
-  $('play').textContent = playing ? '⏸' : '▶';
-
-  const bucket = Math.floor(t * 4);
-  if (bucket !== lastPanels) {
-    lastPanels = bucket;
-    renderPanels();
+  ($('time') as HTMLInputElement).value = String(t);
+  $('clock').textContent = fmt(t);
+  renderLive(run, $<SVGSVGElement>('world'), t);
+  renderSystem(run, $<SVGSVGElement>('system'), t);
+  renderAlerts();
+  let now = -1;
+  for (const e of run.events) if (e.time <= t) now = e.index;
+  for (const el of $('tab-trace').children) {
+    const i = Number((el as HTMLElement).dataset.i);
+    el.classList.toggle('future', i > now);
+    el.classList.toggle('now', i === now);
   }
 }
 
-function seek(time: number) {
-  t = Math.max(0, Math.min(UNTIL, time));
+function tick(stamp: number) {
+  if (!playing) return;
+  const speed = Number(($('speed') as HTMLSelectElement).value);
+  t = Math.min(run.until, t + ((stamp - last) / 1000) * speed);
+  last = stamp;
   frame();
-}
-
-let last = performance.now();
-function loop(now: number) {
-  const dt = (now - last) / 1000;
-  last = now;
-  if (playing) {
-    t += dt * speed;
-    if (t >= UNTIL) {
-      t = UNTIL;
-      playing = false;
-    }
-    frame();
-  }
-  requestAnimationFrame(loop);
-}
-
-const stepTo = (dir: 1 | -1) => {
-  playing = false;
-  const next = dir > 0 ? changeTimes.find((c) => c > t + 1e-9) : [...changeTimes].reverse().find((c) => c < t - 1e-9);
-  seek(next ?? (dir > 0 ? UNTIL : 0));
-};
-
-$('play').onclick = () => {
-  if (t >= UNTIL) t = 0;
-  playing = !playing;
-  frame();
-};
-$('reset').onclick = () => {
-  playing = false;
-  seek(0);
-};
-$('prev').onclick = () => stepTo(-1);
-$('next').onclick = () => stepTo(1);
-$<HTMLSelectElement>('speed').onchange = (e) => (speed = Number((e.target as HTMLSelectElement).value));
-$<HTMLInputElement>('seed').onchange = (e) => {
-  seed = Number((e.target as HTMLInputElement).value) || 1;
-  load();
-};
-$('steps').onclick = (e) => {
-  const b = (e.target as HTMLElement).closest('[data-step]') as HTMLElement | null;
-  if (!b) return;
-  stepIndex = Number(b.dataset.step);
-  load();
-};
-$('timeline').onclick = (e) => {
-  const track = $('tl-time').getBoundingClientRect();
-  seek(((e.clientX - track.left) / track.width) * UNTIL);
-};
-document.body.addEventListener('click', (e) => {
-  const el = (e.target as HTMLElement).closest('[data-violation],[data-event]') as HTMLElement | null;
-  if (!el) return;
-  if (el.dataset.violation !== undefined) {
-    const v: Violation = run.violations[Number(el.dataset.violation)];
-    selected = { kind: 'violation', index: Number(el.dataset.violation) };
+  if (t >= run.until) {
     playing = false;
-    seek(v.start);
-  } else {
-    selected = { kind: 'event', id: Number(el.dataset.event) };
+    $('play').textContent = 'Play';
+    return;
   }
-  lastPanels = -1;
+  requestAnimationFrame(tick);
+}
+
+function jump(direction: 1 | -1) {
+  const times = [...new Set(run.events.filter((e) => e.kind !== 'action' && e.kind !== 'physics').map((e) => e.time))];
+  const next = direction > 0 ? times.find((x) => x > t + 1e-9) : times.reverse().find((x) => x < t - 1e-9);
+  t = next ?? t;
   frame();
+}
+
+const select = $('scenario') as HTMLSelectElement;
+select.innerHTML = scenarioNames(sources).map((name) => `<option>${esc(name)}</option>`).join('');
+select.addEventListener('change', () => load(select.value));
+$('play').addEventListener('click', () => {
+  playing = !playing;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  if (playing) {
+    if (t >= run.until) t = 0;
+    last = performance.now();
+    requestAnimationFrame(tick);
+  }
 });
-document.addEventListener('keydown', (e) => {
-  if (!$<HTMLDetailsElement>('experiment').open || !$("experiment").contains(e.target as Node) || (e.target as HTMLElement).tagName === 'INPUT') return;
-  if (e.key === ' ') {
-    e.preventDefault();
-    $('play').click();
-  } else if (e.key === 'ArrowRight') stepTo(1);
-  else if (e.key === 'ArrowLeft') stepTo(-1);
-  else if (e.key === 'Home') $('reset').click();
+$('prev').addEventListener('click', () => jump(-1));
+$('next').addEventListener('click', () => jump(1));
+$('time').addEventListener('input', (e) => { t = Number((e.target as HTMLInputElement).value); frame(); });
+$('show-areas').addEventListener('change', (e) => $('world').classList.toggle('areas', (e.target as HTMLInputElement).checked));
+for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) {
+  button.addEventListener('click', () => {
+    for (const other of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) other.classList.toggle('on', other === button);
+    for (const tab of document.querySelectorAll<HTMLElement>('.tab')) tab.hidden = tab.id !== `tab-${button.dataset.tab}`;
+  });
+}
+document.addEventListener('click', (e) => {
+  const target = (e.target as HTMLElement).closest<HTMLElement>('[data-t]');
+  if (target && !target.closest('select')) { t = Number(target.dataset.t); frame(); }
 });
 
-mountScenarioReplay();
-load();
-requestAnimationFrame(loop);
+// The system view draws in screen pixels, so redraw it when its pane changes size.
+new ResizeObserver(() => { if (run) renderSystem(run, $<SVGSVGElement>('system'), t); }).observe($('system'));
+
+load(select.value);

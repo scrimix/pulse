@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "parse": "node scripts/parse-pulse.mjs",
     "scenario": "node scripts/run-scenario.mjs",
+    "format": "node scripts/format-pulse.mjs",
     "test": "vitest run",
     "check": "tsc --noEmit"
   },

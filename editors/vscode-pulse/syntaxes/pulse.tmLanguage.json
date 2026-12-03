@@ -1,0 +1,376 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "scopeName": "source.pulse",
+  "name": "Pulse",
+  "patterns": [
+    {
+      "include": "#main"
+    }
+  ],
+  "repository": {
+    "main": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#declarations"
+        },
+        {
+          "include": "#members"
+        },
+        {
+          "include": "#section-keys"
+        },
+        {
+          "include": "#scenario"
+        },
+        {
+          "include": "#member-access"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#literals"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#arguments"
+        },
+        {
+          "include": "#identifiers"
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.pulse",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.pulse",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.pulse",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "declarations": {
+      "comment": "Block headers: `entity Part {`, `module Warehouse {`, `scenario X {`.",
+      "patterns": [
+        {
+          "match": "\\b(system|layout|scenarios|module|device|world)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.module.pulse"
+            },
+            "2": {
+              "name": "entity.name.class.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(material|place|entity|type|enum|message|knowledge|constraint|area)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.pulse"
+            },
+            "2": {
+              "name": "entity.name.type.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(scenarios)\\s+(for)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.pulse"
+            },
+            "2": {
+              "name": "keyword.control.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(scenario)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(extends)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": {
+              "name": "storage.type.pulse"
+            },
+            "2": {
+              "name": "entity.name.function.pulse"
+            },
+            "3": {
+              "name": "keyword.control.pulse"
+            },
+            "4": {
+              "name": "entity.name.function.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(action)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.pulse"
+            },
+            "2": {
+              "name": "entity.name.function.pulse"
+            }
+          }
+        },
+        {
+          "comment": "Scenario steps: `Module[label]:`",
+          "match": "^\\s*([A-Z][A-Za-z0-9_]*)(?:(\\[)([A-Za-z0-9_]+)(\\]))?\\s*(:)(?=\\s*(at|on|when)\\b)",
+          "captures": {
+            "1": {
+              "name": "entity.name.class.pulse"
+            },
+            "2": {
+              "name": "punctuation.section.brackets.pulse"
+            },
+            "3": {
+              "name": "entity.name.label.pulse"
+            },
+            "4": {
+              "name": "punctuation.section.brackets.pulse"
+            },
+            "5": {
+              "name": "punctuation.separator.key-value.pulse"
+            }
+          }
+        }
+      ]
+    },
+    "members": {
+      "comment": "Named members: `field size: Dimensions;`, `station rack1: ShelfRack;`.",
+      "patterns": [
+        {
+          "match": "\\b(state)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.pulse"
+            },
+            "2": {
+              "name": "variable.other.property.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(place)\\s+([a-z][A-Za-z0-9_]*)\\b(?!\\s*:)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.pulse"
+            },
+            "2": {
+              "name": "variable.other.constant.pulse"
+            }
+          }
+        }
+      ]
+    },
+    "section-keys": {
+      "comment": "Line-leading `key:` entries in a block, e.g. `owns: Part;`, `kind: physical;`.",
+      "patterns": [
+        {
+          "match": "^\\s*([a-z][A-Za-z0-9_]*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.section.pulse"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.pulse"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(formula|implementation)\\s*(?=\\{)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.section.pulse"
+            }
+          }
+        }
+      ]
+    },
+    "scenario": {
+      "patterns": [
+        {
+          "comment": "Pattern variables bound and used in scenario rules.",
+          "name": "variable.parameter.binding.pulse",
+          "match": "\\$[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "keyword.operator.arrow.pulse",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.arrow.pulse",
+          "match": "=>"
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "comment": "Durations: 8s, 450ms, 1.2s.",
+          "match": "\\b(\\d+(?:\\.\\d+)?)(ms|s)\\b",
+          "captures": {
+            "1": {
+              "name": "constant.numeric.pulse"
+            },
+            "2": {
+              "name": "keyword.other.unit.pulse"
+            }
+          }
+        },
+        {
+          "name": "constant.numeric.pulse",
+          "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+        },
+        {
+          "name": "constant.language.pulse",
+          "match": "\\b(none|true|false)\\b"
+        },
+        {
+          "name": "constant.language.kind.pulse",
+          "match": "\\b(physical|resource|obligation|quality)\\b"
+        },
+        {
+          "name": "variable.language.pulse",
+          "match": "\\b(event|time)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.pulse",
+          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|move|to|along|over|wait|extends|without|holds|many)\\b"
+        },
+        {
+          "name": "keyword.operator.quantifier.pulse",
+          "match": "\\b(forall|exists|let|in|where|within|first\\s+time|is\\s+prefix\\s+of|is)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.pulse",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "storage.type.builtin.pulse",
+          "match": "\\b(list|map|symbol)\\b"
+        }
+      ]
+    },
+    "calls": {
+      "comment": "Function calls in formulas: abs(...), distance(...), at(...).",
+      "match": "\\b([a-z][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.pulse"
+        }
+      }
+    },
+    "arguments": {
+      "comment": "Named arguments inside messages: PickShield(shield: Shield01).",
+      "match": "\\b([a-z][A-Za-z0-9_]*)\\s*(?=:)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.pulse"
+        }
+      }
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "comment": "PascalCase names are types, entities, modules, messages and seed ids.",
+          "name": "entity.name.type.pulse",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "variable.other.pulse",
+          "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.pulse",
+          "match": "==|!=|~=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.assignment.pulse",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.optional.pulse",
+          "match": "\\?"
+        },
+        {
+          "name": "keyword.operator.arithmetic.pulse",
+          "match": "[+*/%-]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.pulse",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.pulse",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.pulse",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.separator.colon.pulse",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.section.braces.pulse",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.section.parens.pulse",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.section.brackets.pulse",
+          "match": "[\\[\\]]"
+        }
+      ]
+    },
+    "member-access": {
+      "comment": "Member access: part.location.slot.",
+      "match": "(?<=\\.)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "variable.other.property.pulse"
+        }
+      }
+    }
+  }
+}
