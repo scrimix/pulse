@@ -1,5 +1,6 @@
 // Furniture line: parts arrive from the MLL, are stored in a shared warehouse, milled to a furniture
-// set's layout, and stacked in set order into a cargo on a shield, which a chariot ships out.
+// set's layout, and stacked in order on a shield; a chariot ships the stack out. Planning composes a
+// cargo, the target set of parts, before anything is stacked; the stack is its physical realization.
 //
 // The system modules are black boxes: each states what it decides (in words), what knowledge it owns
 // and needs, which messages cross its boundary and which devices it commands. Scenarios play example
@@ -37,13 +38,16 @@ system FurnitureLine {
     state milled: Layout? = none;
   }
   entity Shield located;
+  // A physical stack in a palletization zone: its shield and parts are on it and move with it. It is what it is,
+  // whatever was planned for it.
+  entity Stack located carries Part, Shield;
 
   // Node kinds. The nodes themselves, their points and the edges between them are the layout's map:
   // the logical view of the floor.
   node Source; // where parts enter the line
   node ShelfSlot; // which rack a slot is in: the layout's map
   node ShieldZone holds many; // where empty shields are piled
-  node PalletBed { dock: RailStop; } // a palletizing zone: where a cargo is stacked
+  node PalletizationZone { dock: RailStop; } // where a stack is built
   node RailStop;
 
   // ------------------------------------------------------------------ world: devices
@@ -141,7 +145,7 @@ system FurnitureLine {
   knowledge SetComposition { owner: SetCatalog; facts: FurnitureSet; }
   knowledge PackingProgress {
     owner: Palletization;
-    facts: Cargo.set, Cargo.zone, Cargo.shield, Cargo.specs, Cargo.assigned, Cargo.status;
+    facts: Cargo;
   }
   // Which stored part serves which request.
   knowledge Allocation { owner: Warehouse; facts: Reservation; }
@@ -156,15 +160,17 @@ system FurnitureLine {
   entity FurnitureSet {
     specs: list PartSpec; // in packing order
   }
-  // A stack of parts on a shield, built in a palletizing zone and shipped. The world owns where it is
-  // and what is on it; Palletization owns its plan and status. A cargo may in general hold parts of
-  // several sets; this sketch has one set per cargo (hole).
-  entity Cargo located carries Part, Shield {
-    set: FurnitureSet;
-    zone: PalletBed;
+  // A cargo is a target set of parts, in stacking order, planned by Palletization; it exists from
+  // the moment it is composed, before anything is stacked. It may in general take specs from several
+  // furniture sets; this sketch composes one set per cargo (hole). `stack` is the physical stack that
+  // should realize it.
+  entity Cargo {
+    sets: list FurnitureSet; // composed from
+    target: list PartSpec;
+    zone: PalletizationZone;
+    stack: Stack;
     shield: Shield;
-    state specs: list PartSpec = []; // Palletization's copy of the set, from SetSpec
-    state assigned: map RequestId to Part = {}; // one request per spec, answered by Warehouse
+    state assigned: map RequestId to Part = {}; // one request per target spec, answered by Warehouse
   }
 
   // A cargo's status. `by` transitions are module decisions, `on` and `when` transitions are
@@ -172,11 +178,11 @@ system FurnitureLine {
   // against these transitions and guards, and never makes or blocks one.
   lifecycle Cargo.status {
     Created -> Active by Palletization.composeCargo;
-    Active -> Ready when length(assigned) == length(set.specs);
+    Active -> Ready when length(assigned) == length(target);
     Ready -> Palletizing by Palletization.startCargo
       guard forall p in assigned: p.location is ShelfSlot;
-    Palletizing -> Outputting when map(p in entryOrder(self, Part): p.spec) == set.specs;
-    Outputting -> Done on CargoShipped;
+    Palletizing -> Outputting when map(p in entryOrder(stack, Part): p.spec) == target;
+    Outputting -> Done on StackShipped;
   }
   entity Reservation { request: RequestId; part: Part; }
 
@@ -196,8 +202,8 @@ system FurnitureLine {
     decides: composeCargo, startCargo, releaseNext, pack;
     owns: PackingProgress;
     needs: PackingPosition;
-    receives: SetSpec, PartAllocated, CargoShipped;
-    sends: GetSet, RetrievePart, Machine, NeedShield, CargoReady;
+    receives: SetSpec, PartAllocated, StackShipped;
+    sends: GetSet, RetrievePart, Machine, NeedShield, StackReady;
     commands: Arm.transfer within packing;
   }
 
@@ -222,12 +228,13 @@ system FurnitureLine {
     commands: CncLine.load, Conveyor.release within machining;
   }
 
-  // Stages shields into cargos and ships finished cargos. Owns the chariot's route decisions.
+  // Stages shields onto stacks and ships finished stacks. Knows stacks, not cargos. Owns the
+  // chariot's route decisions.
   module Shipping {
     decides: stageShield, ship;
     needs: ShippingPosition;
-    receives: NeedShield, CargoReady;
-    sends: CargoShipped;
+    receives: NeedShield, StackReady;
+    sends: StackShipped;
     commands: Gantry.transfer, Chariot.drive, Chariot.shift;
   }
 
@@ -237,9 +244,9 @@ system FurnitureLine {
   message PartAllocated { request: RequestId; part: Part; }
   message Machine { part: Part; layout: Layout; }
   message Deliver { part: Part; to: Location; }
-  message NeedShield { cargo: Cargo; zone: PalletBed; }
-  message CargoReady { cargo: Cargo; zone: PalletBed; }
-  message CargoShipped { cargo: Cargo; }
+  message NeedShield { stack: Stack; zone: PalletizationZone; }
+  message StackReady { stack: Stack; zone: PalletizationZone; }
+  message StackShipped { stack: Stack; }
 
   // ------------------------------------------------------------------ constraints
   // Checked at every transition, never enforced.
@@ -309,15 +316,16 @@ system FurnitureLine {
   constraint ShieldUnderParts {
     kind: obligation;
     formula {
-      forall p in Part where p.location is Cargo: exists s in Shield where s.location == p.location
+      forall p in Part where p.location is Stack: exists s in Shield where s.location == p.location
     }
   }
-  constraint CorrectFurnitureSet {
+  // The stack realizes its cargo: parts stacked in target order, each milled to its spec.
+  constraint StackMatchesCargo {
     kind: quality;
     formula {
       forall cargo in Cargo:
-        let packed = entryOrder(cargo, Part) in
-        map(p in packed: p.spec) is prefix of cargo.set.specs
+        let packed = entryOrder(cargo.stack, Part) in
+        map(p in packed: p.spec) is prefix of cargo.target
         and forall p in packed: p.milled == p.spec.layout
     }
   }

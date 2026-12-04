@@ -58,10 +58,10 @@ layout FurnitureLine {
     central.entry -> central.end by central;
 
     // Packing: pallet zones P2_2, P2_1 (upper) and P1_2, P1_1 (lower), each with its dock on the rail.
-    PalletBed zone1 at (912, 615) { dock: zone1Dock; } // P2_1
-    PalletBed zone2 at (935, 537) { dock: zone2Dock; } // P2_2
-    PalletBed zone3 at (912, 785) { dock: zone3Dock; } // P1_2
-    PalletBed zone4 at (935, 862) { dock: zone4Dock; } // P1_1
+    PalletizationZone zone1 at (912, 615) { dock: zone1Dock; } // P2_1
+    PalletizationZone zone2 at (935, 537) { dock: zone2Dock; } // P2_2
+    PalletizationZone zone3 at (912, 785) { dock: zone3Dock; } // P1_2
+    PalletizationZone zone4 at (935, 862) { dock: zone4Dock; } // P1_1
     upperCnc.end, central.end -> zone1, zone2 by PalletRobot1;
     lowerCnc.end, central.end -> zone3, zone4 by PalletRobot2;
 

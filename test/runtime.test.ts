@@ -17,13 +17,13 @@ describe('furniture line runtime', () => {
       [5, 'Right01 arrives at mll'], [35, 'Top01 arrives at mll'], [65, 'Left01 arrives at mll'],
     ]);
     const at0 = r.events.filter((e) => e.time === 0).map((e) => e.kind);
-    expect(at0).toEqual(['start', 'decision', 'message', 'message', 'decision']);
+    expect(at0).toEqual(['start', 'decision', 'message']);
   });
 
   test('the cabinet shift packs in set order and ships; two design findings remain', () => {
     const r = run();
     const packed = r.events.flatMap((e) => e.writes)
-      .filter((w) => w.field === 'location' && JSON.stringify(w.after) === '{"ref":"CabinetCargo"}');
+      .filter((w) => w.field === 'location' && JSON.stringify(w.after) === '{"ref":"Stack01"}');
     expect(packed.map((w) => w.entity)).toEqual(['Shield01', 'Left01', 'Right01', 'Top01']);
     expect(r.views.at(-1)!.state.get('chariot')!.fields.stop).toEqual({ ref: 'output' });
     // Warehouse commands robot 1 to deliver Left01 while it still returns from storing it: Warehouse
@@ -52,7 +52,7 @@ describe('furniture line runtime', () => {
     expect(violated(run('TopToLowerLane'))).toEqual([busy, 'MovesAlongEdges/Top01 lowerCnc.end -> zone1', 'ArmReach/PalletRobot2']);
     expect(violated(run('StartBeforeFullSet'))).toEqual([busy, ...top]);
     expect(violated(run('PartsBeforeShield'))).toEqual([busy, 'ShieldUnderParts/Left01', ...top]);
-    expect(violated(run('WrongPackingOrder'))).toEqual([busy, ...top, 'CorrectFurnitureSet/CabinetCargo']);
+    expect(violated(run('WrongPackingOrder'))).toEqual([busy, ...top, 'StackMatchesCargo/CabinetCargo']);
     const teleport = run('Teleport');
     expect(teleport.violations[0]).toMatchObject({ constraint: 'NoTeleport', key: 'Left01', detail: 'point(m) jumped from (1875, 491) to (1797, 690)' });
   });
@@ -64,32 +64,33 @@ describe('furniture line runtime', () => {
     expect(r.knowledgeViolations[0].time).toBeCloseTo(106.667);
     expect(r.knowledgeViolations[0].problems).toContain('reads Left01.location = R2S1, outside its knowledge');
     expect(r.knowledgeViolations[0].problems).toContain('names node R2S1, outside the areas it knows');
-    expect(r.events.at(-1)!.label).toMatch(/CargoShipped/);
+    expect(r.events.at(-1)!.label).toMatch(/StackShipped/);
   });
 
   test('commands, sends and writes outside a module boundary are knowledge violations', () => {
     const first = (step: string) => run(undefined, {
       scenarios: (s) => s.replace('    // Packing straight from the end of the CNC line.', `    ${step}\n    // Packing straight from the end of the CNC line.`),
     }).knowledgeViolations[0];
-    expect(first('Palletization: at 0.5s => WarehouseRobot1.transfer(Shield01, CabinetCargo);')).toMatchObject({
+    expect(first('Palletization: at 0.5s => WarehouseRobot1.transfer(Shield01, Stack01);')).toMatchObject({
       module: 'Palletization', problems: ['commands WarehouseRobot1.transfer, which it may not command'],
     });
-    expect(first('Warehouse: at 0.5s => CabinetCargo.zone = zone2;')).toMatchObject({
+    expect(first('Warehouse: at 5s => CabinetCargo.zone = zone2;')).toMatchObject({
       module: 'Warehouse',
       problems: [
         'writes CabinetCargo.zone (Cargo), which is not knowledge it owns (CabinetCargo.zone = zone2)',
+        'names CabinetCargo (Cargo), which it has no knowledge about',
         'names node zone2, outside the areas it knows',
       ],
     });
     // Palletization owns the cargo's plan, not where it is: the world owns its location.
-    expect(first('Palletization: at 0.5s => CabinetCargo.location = zone1;')).toMatchObject({
+    expect(first('Palletization: at 0.5s => Stack01.location = zone1;')).toMatchObject({
       module: 'Palletization',
-      problems: ['writes CabinetCargo.location (Cargo), which is not knowledge it owns (CabinetCargo.location = zone1)'],
+      problems: ['writes Stack01.location (Stack), which is not knowledge it owns (Stack01.location = zone1)'],
     });
-    expect(first('Machining: at 0.5s => send Shipping.CargoReady(cargo: CabinetCargo, zone: zone1);')).toMatchObject({
+    expect(first('Machining: at 0.5s => send Shipping.StackReady(stack: Stack01, zone: zone1);')).toMatchObject({
       module: 'Machining',
       problems: [
-        'sends CargoReady, which it does not declare',
+        'sends StackReady, which it does not declare',
         'names node zone1, outside the areas it knows',
       ],
     });
@@ -115,7 +116,7 @@ describe('furniture line runtime', () => {
     const wrong = run('WrongPackingOrder').transitions.filter((t) => t.problems.length);
     expect(wrong).toHaveLength(1);
     // Packed in the order left, top, right: the specs do not match the set's order.
-    expect(wrong[0].problems[0]).toBe('Palletizing -> Outputting when: map(p in entryOrder(self, Part): p.spec) == set.specs: [CAB600L, CAB600T, CAB600R] == [CAB600L, CAB600R, CAB600T] is false');
+    expect(wrong[0].problems[0]).toBe('Palletizing -> Outputting when: map(p in entryOrder(stack, Part): p.spec) == target: [CAB600L, CAB600T, CAB600R] == [CAB600L, CAB600R, CAB600T] is false');
     // Teleport moves Left01 off its shelf after it was allocated: Palletization starts on stale
     // allocation messages, and the start guard catches it.
     const teleport = run('Teleport');
@@ -130,8 +131,25 @@ describe('furniture line runtime', () => {
     expect(problems((s) => s.replace('Palletization.startCargo[startPallet]:', 'Palletization[startPallet]:'))).toEqual([
       'Ready -> Palletizing by Palletization.startCargo: made by a Palletization step that plays no decision',
     ]);
-    expect(problems((s) => s.replace('Palletization: on CargoShipped(cargo: CabinetCargo)', 'Palletization: when CabinetCargo.status == Outputting after 5s'))).toEqual([
-      'Outputting -> Done on CargoShipped: not made on CargoShipped',
+    expect(problems((s) => s.replace('Palletization: on StackShipped(stack: Stack01)', 'Palletization: when CabinetCargo.status == Outputting after 5s'))).toEqual([
+      'Outputting -> Done on StackShipped: not made on StackShipped',
+    ]);
+  });
+
+  test('a decision creates the cargo: it does not exist before, and creating is checked like writing', () => {
+    const r = run();
+    const created = r.events.find((e) => e.writes.some((w) => w.entity === 'CabinetCargo'))!;
+    expect(created).toMatchObject({ time: 3, module: 'Palletization', kind: 'decision' });
+    expect(r.views[created.index - 1].state.has('CabinetCargo')).toBe(false);
+    expect(r.views[created.index].state.get('CabinetCargo')!.fields).toMatchObject({ status: 'Active', zone: { ref: 'zone1' }, stack: { ref: 'Stack01' }, assigned: {} });
+    expect(r.model.created.get('CabinetCargo')).toBe('Cargo');
+    const bad = run(undefined, {
+      scenarios: (s) => s.replace('    // Packing straight', '    Warehouse: at 1s => create Cargo Other { zone: zone2; };\n    // Packing straight'),
+    }).knowledgeViolations.find((v) => v.module === 'Warehouse')!;
+    expect(bad.problems).toEqual([
+      'writes Other.zone (Cargo), which is not knowledge it owns (create Cargo Other { zone: zone2; })',
+      'creates Other (Cargo), which is not knowledge it owns (create Cargo Other { zone: zone2; })',
+      'names node zone2, outside the areas it knows',
     ]);
   });
 
@@ -146,7 +164,7 @@ describe('furniture line runtime', () => {
     // The shield is put into the cargo at zone 1; the cargo itself is pulled onto the deck. Things on
     // the cargo ride along without hops of their own.
     expect(hops('Shield01')).toEqual(['ShieldZone1 -> chariot.deck by gantry1', 'chariot.deck -> zone1 by chariot']);
-    expect(hops('CabinetCargo')).toEqual(['zone1 -> chariot.deck by chariot']);
+    expect(hops('Stack01')).toEqual(['zone1 -> chariot.deck by chariot']);
     expect(r.edges).toHaveLength(43);
     // The slot is still the location; the rack is the node.
     expect(r.views.some((v) => JSON.stringify(v.state.get('Right01')!.fields.location) === '{"ref":"R1S2"}')).toBe(true);
@@ -173,7 +191,7 @@ describe('furniture line runtime', () => {
     const rows = knowledgeMatrix(run());
     const row = (module: string, item: string) => rows.find((r) => r.module === module && r.item === item)!;
     expect(row('Palletization', 'PackingPosition').used).toEqual([
-      'Part.location = CabinetCargo', 'Part.location = upperCnc.end', 'Shield.location = CabinetCargo',
+      'Part.location = Stack01', 'Part.location = upperCnc.end', 'Shield.location = Stack01',
     ]);
     expect(row('Warehouse', 'PartSpecs').used).toEqual([]);
     expect(row('Shipping', 'ShippingPosition').used).toContain('Chariot.stop');

@@ -53,7 +53,7 @@ function belt(path: Point[], body: string, roller: string, width = 62): string {
     + `<path d="M-9,-10 L5,0 L-9,10" fill="none" stroke="${roller}" stroke-width="3" transform="translate(${mid[0]},${mid[1]}) rotate(${angle})"/>`;
 }
 
-/** Static plant: racks, belts, CNC lines, rails, beds, stacks, robot bases. */
+/** Static plant: racks, belts, CNC lines, rails, palletization zones, shield zones, robot bases. */
 export function renderStatic(run: Run, svg: SVGSVGElement): void {
   svg.setAttribute('viewBox', bounds(run));
   const state = run.views[0].state;
@@ -120,7 +120,7 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
           out.push(`<rect x="${p[0] - 14}" y="${p[1] - 14}" width="28" height="28" rx="3" fill="#2a1512" stroke="#c0574a" stroke-width="2"/>`);
           labels.push(label(p[0], p[1] + 4, entity.id, 'middle', 'lbl small'));
           break;
-        case 'PalletBed':
+        case 'PalletizationZone':
           out.push(`<rect x="${p[0] - 70}" y="${p[1] - 36}" width="140" height="72" rx="4" fill="#c07ac8" fill-opacity="0.18" stroke="#c07ac8" stroke-opacity="0.7" stroke-width="2"/>`);
           labels.push(label(p[0] + 60, p[1] - 22, entity.id, 'end', 'lbl dim'));
           halo(entity.id, `<rect x="${p[0] - 80}" y="${p[1] - 46}" width="160" height="92" fill="STROKE" fill-opacity="0.25"/>`);

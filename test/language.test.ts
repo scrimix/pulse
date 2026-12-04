@@ -8,7 +8,7 @@ describe('Pulse language', () => {
     const model = furniture();
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
     expect(model.messages.size).toBe(9);
-    expect(model.constraints.map((c) => c.name)).toContain('CorrectFurnitureSet');
+    expect(model.constraints.map((c) => c.name)).toContain('StackMatchesCargo');
     expect(model.knowledge.get('StoragePosition')).toMatchObject({ owner: 'world', facts: [{ kind: 'Entity', field: 'location', area: 'storage' }] });
     expect(model.modules.get('Warehouse')?.doc).toMatch(/Knows nothing about furniture sets/);
     expect(model.findings).toEqual([]);
@@ -63,16 +63,19 @@ describe('Pulse language', () => {
   test('entities have traits: located things move, carriers carry, nodes hold; a carrier is not a node', () => {
     const model = furniture();
     expect(model.kinds.get('Part')).toMatchObject({ tag: 'entity', located: true, carries: undefined });
-    expect(model.kinds.get('Cargo')).toMatchObject({ tag: 'entity', located: true, carries: ['Part', 'Shield'] });
+    expect(model.kinds.get('Stack')).toMatchObject({ tag: 'entity', located: true, carries: ['Part', 'Shield'] });
+    // A cargo is a planned target set, not a physical thing.
+    expect(model.kinds.get('Cargo')).toMatchObject({ tag: 'entity', located: false });
     expect(model.kinds.get('FurnitureSet')).toMatchObject({ tag: 'entity', located: false });
     expect(model.kinds.get('ShieldZone')).toMatchObject({ tag: 'node', holds: 'many' });
     // An arm carries what it holds at its tool: no grip node.
     expect(model.kinds.get('Arm')).toMatchObject({ tag: 'device', carries: ['Entity'], carryAt: { name: 'tool' }, nodes: [] });
-    expect([isSubtype(model, 'Cargo', 'Node'), isSubtype(model, 'Cargo', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
+    expect([isSubtype(model, 'Stack', 'Node'), isSubtype(model, 'Stack', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
     // `Entity.location` makes known only the kinds that have a location, not every entity.
     const known = knownTypes(model, 'Warehouse');
-    expect(['Part', 'Shield', 'Cargo', 'Node'].every((k) => known.has(k))).toBe(true);
+    expect(['Part', 'Shield', 'Stack', 'Node'].every((k) => known.has(k))).toBe(true);
     expect(known.has('FurnitureSet')).toBe(false);
+    expect(known.has('Cargo')).toBe(false);
   });
 
   test('the layout map is the logical view: it declares every node, the groups and the edges', () => {
@@ -99,17 +102,17 @@ describe('Pulse language', () => {
 
   test('static checks: a fact owned by two knowledge items', () => {
     const model = furniture(undefined, {
-      system: (s) => s.replace('facts: Cargo.set,', 'facts: Cargo.location, Cargo.set,'),
+      system: (s) => s.replace('facts: Cargo;', 'facts: Cargo, Stack.location;'),
     });
-    // One finding per world item: each covers the cargo's location in one area.
+    // Palletization claiming where the stack is: one finding per world item, one per area.
     expect(model.findings.map((f) => [f.kind, f.subject])).toEqual(['storage', 'machining', 'packing', 'shipping']
-      .map((area) => ['owned-twice', `Cargo.location / Entity.location within ${area}`]));
+      .map((area) => ['owned-twice', `Stack.location / Entity.location within ${area}`]));
     expect(model.findings[2].detail).toBe('owned by Palletization (PackingProgress) and world (PackingPosition)');
   });
 
   test('static checks: undeclared decisions in scenarios and lifecycles', () => {
     const model = furniture(undefined, {
-      system: (s) => s.replace('by Palletization.composeCargo', 'by Palletization.compose').replace('on CargoShipped;', 'on Shipped;'),
+      system: (s) => s.replace('by Palletization.composeCargo', 'by Palletization.compose').replace('on StackShipped;', 'on Shipped;'),
       scenarios: (s) => s.replace('Palletization.pack: when Left01', 'Palletization.packLeft: when Left01'),
     });
     expect(model.findings).toEqual([

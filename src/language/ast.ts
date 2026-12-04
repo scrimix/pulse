@@ -44,6 +44,8 @@ export type Step = (
   | { s: 'forall'; name: string; source: Expr; where?: Expr; body: Step[] }
   | { s: 'send'; module: string; message: string; args: { name: string; value: Expr }[] }
   | { s: 'command'; device: Expr; action: string; args: Expr[] }
+  /** `create Kind Name [in location] { field: value; … }`: a decision brings a new entity into being. */
+  | { s: 'create'; kind: string; name: string; in?: Expr; fields: { name: string; value: Expr }[] }
 ) & { at: SourceLocation; src: string };
 
 export type Trigger =

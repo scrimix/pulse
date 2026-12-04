@@ -535,6 +535,10 @@ class Runtime {
           this.send(from, step.module, step.message, payload);
           break;
         }
+        case 'create': {
+          this.create(step, live, env.ctx, problems);
+          break;
+        }
         case 'command': {
           const device = this.eval(step.device, live);
           if (!isRef(device) || !this.state.has(device.ref)) throw new EvalError(`${step.src}: ${step.device.src} is not a device`);
@@ -546,6 +550,34 @@ class Runtime {
       }
     }
     done();
+  }
+
+  /**
+   * A decision brings a new entity into being. Its given fields (and its location, with `in`) are
+   * writes by the deciding module, checked like any other; the rest start at their defaults.
+   */
+  private create(step: Extract<Step, { s: 'create' }>, env: Env, ctx: Ctx | undefined, problems: string[]): void {
+    const kind = this.model.kinds.get(step.kind);
+    if (!kind) throw new EvalError(`${step.src}: unknown kind ${step.kind}`);
+    if (this.state.has(step.name)) throw new EvalError(`${step.src}: ${step.name} already exists`);
+    const values = step.fields.map((f) => [f.name, this.eval(f.value, env)] as const);
+    const location = step.in ? this.eval(step.in, env) : null;
+    if (ctx) {
+      for (const [field] of values) this.checkWrite(ctx, step.name, field, problems, step.src, step.kind);
+      if (step.in) this.checkWrite(ctx, step.name, 'location', problems, step.src, step.kind);
+      const owned = (this.model.modules.get(ctx.module)?.owns ?? []).some((item) =>
+        this.model.knowledge.get(item)?.facts.some((fact) => isSubtype(this.model, step.kind, fact.kind)));
+      if (!owned) problems.push(`creates ${step.name} (${step.kind}), which is not knowledge it owns (${step.src})`);
+    }
+    this.order.set(step.name, this.order.size);
+    this.state.set(step.name, { id: step.name, kind: kind.name, fields: {} });
+    if (kind.located) this.write(step.name, 'location', location);
+    for (const [field, value] of values) this.write(step.name, field, value);
+    for (const field of kind.fields) {
+      if (values.some(([name]) => name === field.name)) continue;
+      this.write(step.name, field.name, field.init ? this.eval(field.init, this.live(new Map(), step.name)) : null);
+    }
+    if (kind.located && this.nodeOf(location)) this.lastAt.set(step.name, location);
   }
 
   private continueAt(d: number, env: Env, label: string, run: () => void): void {
@@ -766,8 +798,8 @@ class Runtime {
 
   // ------------------------------------------------------------ knowledge checks
 
-  private checkWrite(ctx: Ctx, entity: string, field: string, problems: string[], src: string): void {
-    const kind = this.state.get(entity)?.kind ?? '';
+  private checkWrite(ctx: Ctx, entity: string, field: string, problems: string[], src: string, kindName?: string): void {
+    const kind = kindName ?? this.state.get(entity)?.kind ?? '';
     const owned = this.model.modules.get(ctx.module)?.owns ?? [];
     const ok = owned.some((item) => this.model.knowledge.get(item)?.facts.some((fact) =>
       isSubtype(this.model, kind, fact.kind) && (!fact.field || fact.field === field)));
@@ -894,6 +926,7 @@ class Runtime {
       env.ctx?.literals.add(name);
       return ref(name);
     }
+    if (this.model.created.has(name)) return null; // created later by a decision
     if (this.model.kinds.has(name) || ['Entity', 'Node', 'Device'].includes(name)) return { kindOf: name };
     return name; // a symbol
   }

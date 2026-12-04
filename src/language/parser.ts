@@ -378,6 +378,14 @@ class Parser {
       return finish({ s: 'move', target, to, along, over: this.expr() });
     }
     if (this.optW('wait')) return finish({ s: 'wait', over: this.expr() });
+    if (this.isW('create') && this.peek()?.kind === 'name' && this.peek(2)?.kind === 'name') {
+      this.i++;
+      const kind = this.ident();
+      const name = this.ident();
+      const location = this.optW('in') ? this.postfix() : undefined;
+      const fields = this.isP('{') ? this.recordFields() : [];
+      return finish({ s: 'create', kind, name, in: location, fields });
+    }
     if (this.optW('send')) {
       const module = this.ident();
       this.punct('.');

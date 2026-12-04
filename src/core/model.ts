@@ -1,7 +1,7 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 
@@ -64,6 +64,8 @@ export interface Model {
   lifecycles: Map<string, LifecycleDef>;
   /** Fields marked `key` in record types: reports show such a record by its key. */
   keyFields: Set<string>;
+  /** Entities the scenario's decisions create, by name → kind. Until created, the name is none. */
+  created: Map<string, string>;
   /** Layout and scenario instances, in declaration order (layout first). */
   instances: Instance[];
   areas: Map<string, Expr[]>;
@@ -90,6 +92,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     constraints: [],
     lifecycles: new Map(),
     keyFields: new Set(),
+    created: new Map(),
     instances: [...layout.instances, ...scenario.instances],
     areas: new Map(layout.areas.map((area) => [area.name, area.members])),
     edges: layout.edges ?? [],
@@ -129,6 +132,13 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
       kind.fields.push({ name: lifecycle.field, type: { t: 'symbol' }, state: true, init: { k: 'name', name: lifecycle.states[0], src: lifecycle.states[0] }, at });
     }
   }
+  const collect = (steps: Step[]) => {
+    for (const step of steps) {
+      if (step.s === 'create') model.created.set(step.name, step.kind);
+      if (step.s === 'forall') collect(step.body);
+    }
+  };
+  for (const rule of scenario.rules) collect(rule.body);
   check(model);
   return model;
 }
@@ -278,6 +288,10 @@ function check(model: Model): void {
     for (const message of [...module.receives, ...module.sends]) {
       if (!model.messages.has(message)) finding('model', module.name, `unknown message ${message}`);
     }
+  }
+  for (const [name, kind] of model.created) {
+    if (!model.kinds.has(kind)) finding('model', name, `created as unknown kind ${kind}`);
+    if (model.instances.some((instance) => instance.name === name)) finding('model', name, 'is created by a decision but also declared as an instance');
   }
   // The layout's map is the logical view: every node instance is declared in it, nothing else is.
   for (const instance of model.instances) {
