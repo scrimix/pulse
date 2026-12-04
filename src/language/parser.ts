@@ -42,6 +42,8 @@ class Parser {
     let pending: string[] = [];
     for (const token of lex(source, sourceName)) {
       if (token.kind === 'comment') {
+        // A doc comment is the block of comment lines right above a declaration: a blank line ends it.
+        if (token.newlines >= 2) pending = [];
         if (token.newlines > 0 || this.tokens.length === 0) pending.push(token.text.replace(/^\/\/\s?/, ''));
         continue;
       }
@@ -331,8 +333,9 @@ class Parser {
     this.punct(':');
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
+    const mirrors = this.optW('mirrors') ? this.expr() : undefined;
     this.punct(';');
-    return { name, type, state, key, init, at };
+    return { name, type, state, key, init, mirrors, at };
   }
 
   private type(): TypeRef {

@@ -66,7 +66,11 @@ export interface Rule {
 }
 
 /** `key` marks the field that identifies a record type's values (a spec's article number). */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; at: SourceLocation }
+/**
+ * `mirrors e`: the field is a module's copy of a world value. For a map field, each entry's value
+ * copies `e` with `key` bound to the entry's key (`state at: map Part to Location mirrors key.location`).
+ */
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; mirrors?: Expr; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }

@@ -123,7 +123,8 @@ describe('furniture line runtime', () => {
     expect(teleport.transitions.filter((t) => t.problems.length)).toMatchObject([
       { to: 'Palletizing', decision: 'startCargo', problems: [expect.stringMatching(/^guard failed: p = Left01: p.location = .* is not ShelfSlot$/)] },
     ]);
-    expect(teleport.views.at(-1)!.state.get('CabinetCargo')!.fields.status).toBe('Done');
+    // The robot then reaches into the empty slot and carries nothing: the cargo never completes.
+    expect(teleport.views.at(-1)!.state.get('CabinetCargo')!.fields.status).toBe('Palletizing');
   });
 
   test('a decision transition made by a step that does not play it, or a message transition made without the message', () => {
@@ -151,6 +152,36 @@ describe('furniture line runtime', () => {
       'creates Other (Cargo), which is not knowledge it owns (create Cargo Other { zone: zone2; })',
       'names node zone2, outside the areas it knows',
     ]);
+  });
+
+  test('a robot picks whatever is on top at a node; it carries nothing from an empty one', () => {
+    const r = run('Teleport');
+    const reach = r.actions.find((a) => a.device === 'WarehouseRobot1' && JSON.stringify(a.args.from) === '{"ref":"R2S1"}' && a.start.time > 106)!;
+    expect(reach).toBeDefined();
+    expect(r.hops.filter((h) => h.device === 'WarehouseRobot1' && h.time > 106)).toEqual([]);
+  });
+
+  test('copies and drift: a removed part, swapped parts, and decisions made on a wrong copy', () => {
+    expect(run().drifts).toEqual([]);
+    expect(run().driftDecisions).toEqual([]);
+
+    const removed = run('PartRemovedFromSlot');
+    expect(removed.drifts).toMatchObject([
+      { entity: 'WarehouseStock', field: 'at', key: 'Left01', believed: { ref: 'R2S1' }, actual: null, start: { time: 105 }, end: { time: expect.closeTo(106.667, 3) } },
+    ]);
+    expect(removed.driftDecisions).toMatchObject([
+      { module: 'Warehouse', time: expect.closeTo(106.667, 3), drifts: ['WarehouseStock.at[Left01] = R2S1, world: none'] },
+    ]);
+    expect(removed.events.find((e) => e.kind === 'disturbance')).toMatchObject({ time: 105, label: 'at 105s => Left01.location = none;' });
+
+    const swapped = run('PartsSwapped');
+    expect(swapped.drifts.map((d) => [d.key, d.end ? 'closed' : 'open'])).toEqual([['Right01', 'open'], ['Left01', 'closed']]);
+    expect(swapped.driftDecisions.map((d) => d.drifts)).toEqual([['WarehouseStock.at[Left01] = R2S1, world: R1S2']]);
+    // The robot delivers what is in the slot: Right01, where Left01 should be.
+    expect(violated(swapped)).toContain('StackMatchesCargo/CabinetCargo');
+    expect(swapped.violations.find((v) => v.constraint === 'StackMatchesCargo')!.detail).toBe('[CAB600R] is not a prefix of [CAB600L, CAB600R, CAB600T]');
+    // A disturbance is not a module: no knowledge checks.
+    expect(swapped.knowledgeViolations).toEqual([]);
   });
 
   test('the map: things move node to node along declared edges; grips, transits and carriers are passed through', () => {

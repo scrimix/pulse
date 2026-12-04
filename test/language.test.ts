@@ -14,7 +14,7 @@ describe('Pulse language', () => {
     expect(model.findings).toEqual([]);
     expect(parseScenarios(sources.scenarios).scenarios.map((s) => s.name)).toEqual([
       'CabinetShift', 'TopToLowerLane', 'PalletizationWatchesStorage', 'StartBeforeFullSet', 'PartsBeforeShield',
-      'WrongPackingOrder', 'Teleport',
+      'WrongPackingOrder', 'Teleport', 'PartRemovedFromSlot', 'PartsSwapped',
     ]);
   });
 

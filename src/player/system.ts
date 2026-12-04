@@ -45,6 +45,9 @@ function rows(run: Run): Row[] {
   for (const v of run.knowledgeViolations) {
     out.push({ time: v.time, order: v.event + 0.3, kind: 'knowledge', from: v.module, text: `knowledge: ${v.problems[0]}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}`, title: [v.rule, ...v.problems].join('\n') });
   }
+  for (const v of run.driftDecisions) {
+    out.push({ time: v.time, order: v.event + 0.33, kind: 'knowledge', from: v.module, text: `decided on drift: ${v.drifts[0]}`, title: [v.rule, ...v.drifts].join('\n') });
+  }
   for (const v of run.transitions.filter((x) => x.problems.length)) {
     out.push({ time: v.time, order: v.event + 0.35, kind: 'knowledge', from: v.module ?? '', text: `lifecycle: ${v.problems[0]}`, title: [v.rule ?? '', ...v.problems].join('\n') });
   }
@@ -78,7 +81,8 @@ export function renderSystem(run: Run, svg: SVGSVGElement, t: number): void {
     const cx = x.get(m)!;
     const active = run.events.some((e) => e.kind === 'decision' && e.module === m && e.time <= t && t - e.time < FRESH);
     const bad = run.knowledgeViolations.some((v) => v.module === m && v.time <= t)
-      || run.transitions.some((v) => v.module === m && v.problems.length && v.time <= t);
+      || run.transitions.some((v) => v.module === m && v.problems.length && v.time <= t)
+      || run.driftDecisions.some((v) => v.module === m && v.time <= t);
     const def = run.model.modules.get(m)!;
     const knowledge = [...def.owns.map((k) => `■ ${k}`), ...def.needs.map((k) => `□ ${k}`)].join('\n');
     out.push(`<line x1="${cx}" y1="${HEAD}" x2="${cx}" y2="${H}" stroke="#2f3a40" stroke-dasharray="3 4"/>`);

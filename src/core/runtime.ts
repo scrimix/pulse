@@ -19,7 +19,7 @@ export interface Write { entity: string; field: string; before: Value; after: Va
 export interface TraceEvent {
   index: number;
   time: number;
-  kind: 'start' | 'arrival' | 'decision' | 'message' | 'action' | 'physics';
+  kind: 'start' | 'arrival' | 'decision' | 'message' | 'action' | 'physics' | 'disturbance';
   label: string;
   module?: string;
   device?: string;
@@ -83,6 +83,17 @@ export interface TransitionRecord {
   problems: string[];
 }
 
+/**
+ * A module's copy (a `mirrors` field, or one entry of it) disagreeing with the world, from `start`
+ * until they agree again. A copy of none claims nothing. A thing in motion is not where the copy says
+ * it is: how a module keeps its copy (optimistically on command, or on confirmation) decides how much
+ * drift it has.
+ */
+export interface Drift { entity: string; field: string; key?: string; believed: Value; actual: Value; start: Moment; end?: Moment }
+
+/** A decision that read a copy while it disagreed with the world. */
+export interface DriftDecision { module: string; rule: string; time: number; event: number; drifts: string[] }
+
 /** A declared edge of the logical map: `device` can move things from `from` to `to`. */
 export interface MapEdge { from: string; to: string; device: string }
 
@@ -108,6 +119,8 @@ export interface Run {
   violations: Violation[];
   knowledgeViolations: KnowledgeViolation[];
   transitions: TransitionRecord[];
+  drifts: Drift[];
+  driftDecisions: DriftDecision[];
   edges: MapEdge[];
   /** Map nodes that stand for several nodes → those nodes. */
   nodeMembers: Map<string, string[]>;
@@ -121,7 +134,8 @@ export interface Run {
   deviceNodes: Map<string, { device: string; name: string }>;
 }
 
-interface Read { entity: string; kind: string; field: string; value: Value }
+/** A fact a decision read; `key` when it read one entry of a map (`stock.at[Left01]`). */
+interface Read { entity: string; kind: string; field: string; value: Value; key?: string }
 
 /** Knowledge context of a decision taken on behalf of a module. */
 interface Ctx { module: string; reads: Read[]; literals: Set<string>; rule?: Rule }
@@ -165,6 +179,11 @@ class Runtime {
   private readonly open = new Map<string, Violation>();
   private readonly knowledgeViolations: KnowledgeViolation[] = [];
   private readonly transitions: TransitionRecord[] = [];
+  private readonly drifts: Drift[] = [];
+  private readonly openDrifts = new Map<string, Drift>();
+  /** The world value an open drift's copy disagrees with right now. */
+  private readonly driftNow = new Map<string, Value>();
+  private readonly driftDecisions: DriftDecision[] = [];
   private readonly edges: MapEdge[] = [];
   private readonly edgeKeys = new Set<string>();
   private readonly nodes = new Set<string>();
@@ -213,7 +232,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      transitions: this.transitions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, deviceNodes: this.deviceNodes,
+      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
 
@@ -404,6 +423,7 @@ class Runtime {
 
   private settle(): void {
     this.checkConstraints();
+    this.checkMirrors();
     const env = this.latest();
     for (const rule of this.model.scenario.rules) {
       if (rule.trigger.t === 'when') this.evaluateTrigger(rule, env, undefined);
@@ -430,7 +450,7 @@ class Runtime {
     }
     for (const vars of bindings) {
       const key = `${rule.at.line}:${rule.at.column}|${self ?? ''}|${[...vars.values()].map((v) => show(v)).join(',')}`;
-      const ctx: Ctx | undefined = rule.module ? { module: rule.module, reads: [], literals: new Set() } : undefined;
+      const ctx: Ctx | undefined = isModule(rule.module) ? { module: rule.module!, reads: [], literals: new Set() } : undefined;
       const truth = this.truthy(this.eval(cond, { ...base, vars, self, ctx }));
       const before = this.triggers.get(key) ?? false;
       this.triggers.set(key, truth);
@@ -445,9 +465,10 @@ class Runtime {
     const cause = this.current?.index;
     const step = rule.src.replace(/^\w+(\.\w+)?(\[\w+\])?:\s*/, '');
     const label = rule.module ? (rule.decision ? `${rule.decision} · ${step}` : step) : `${self}: ${rule.src}`;
-    this.schedule(time, { kind: rule.module ? 'decision' : 'physics', label, module: rule.module, device: self, cause }, () => {
-      const ctx: Ctx | undefined = rule.module
-        ? { module: rule.module, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []), rule }
+    const kind = rule.module === 'world' ? 'disturbance' : rule.module ? 'decision' : 'physics';
+    this.schedule(time, { kind, label, module: isModule(rule.module) ? rule.module : undefined, device: self, cause }, () => {
+      const ctx: Ctx | undefined = isModule(rule.module)
+        ? { module: rule.module!, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []), rule }
         : undefined;
       if (rule.module && rule.decision) {
         const key = `${rule.module}.${rule.decision}`;
@@ -455,7 +476,10 @@ class Runtime {
       }
       const problems: string[] = [];
       this.exec(rule.body, 0, this.live(vars, self, ctx), problems, () => {});
-      if (ctx) this.checkKnowledge(rule, ctx, problems);
+      if (ctx) {
+        this.checkKnowledge(rule, ctx, problems);
+        this.checkDriftReads(rule, ctx);
+      }
     });
   }
 
@@ -746,6 +770,62 @@ class Runtime {
     }
   }
 
+  // ------------------------------------------------------------ copies and drift
+
+  /** After each event: compare every `mirrors` copy with the world; open and close drifts. */
+  private checkMirrors(): void {
+    const env = this.latest();
+    const moment: Moment = { moment: env.view.index, time: env.view.time };
+    const current = new Map<string, Omit<Drift, 'start'>>();
+    for (const entity of env.view.state.values()) {
+      for (const field of this.model.kinds.get(entity.kind)?.fields ?? []) {
+        if (!field.mirrors) continue;
+        const value = entity.fields[field.name] ?? null;
+        const compare = (believed: Value, actual: Value, key?: string) => {
+          if (believed === null || deepEqual(believed, actual)) return;
+          current.set(`${entity.id}.${field.name}[${key ?? ''}]`, { entity: entity.id, field: field.name, key, believed, actual });
+        };
+        const world = (key?: string) => {
+          const vars = new Map<string, Value>(key === undefined ? [] : [['key', ref(key)]]);
+          return this.eval(field.mirrors!, { ...env, vars, self: entity.id, ctx: undefined });
+        };
+        if (field.type.t === 'map' && isObject(value) && !isRef(value)) {
+          for (const [key, believed] of Object.entries(value)) compare(believed, world(key), key);
+        } else compare(value, world());
+      }
+    }
+    for (const [id, drift] of current) {
+      this.driftNow.set(id, drift.actual);
+      const open = this.openDrifts.get(id);
+      // One drift while the copy keeps the same wrong value; `actual` is where the world first differed.
+      if (open && deepEqual(open.believed, drift.believed)) continue;
+      if (open) open.end = moment;
+      const next: Drift = { ...drift, start: moment };
+      this.openDrifts.set(id, next);
+      this.drifts.push(next);
+    }
+    for (const [id, open] of this.openDrifts) {
+      if (current.has(id)) continue;
+      open.end = moment;
+      this.openDrifts.delete(id);
+      this.driftNow.delete(id);
+    }
+  }
+
+  /** A decision that read a copy while it drifted: record which entries were wrong. */
+  private checkDriftReads(rule: Rule, ctx: Ctx): void {
+    const drifts: string[] = [];
+    for (const read of ctx.reads) {
+      for (const [id, open] of this.openDrifts) {
+        if (open.entity !== read.entity || open.field !== read.field) continue;
+        if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
+        const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
+        if (!drifts.includes(text)) drifts.push(text);
+      }
+    }
+    if (drifts.length) this.driftDecisions.push({ module: ctx.module, rule: rule.src, time: this.now, event: this.current!.index, drifts });
+  }
+
   // ------------------------------------------------------------ lifecycles
 
   private lifecycleOf(entity: string, field: string): LifecycleDef | undefined {
@@ -1009,8 +1089,11 @@ class Runtime {
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
       case 'index': {
+        const reads = env.ctx?.reads.length ?? 0;
         const target = this.eval(e.target, env);
+        const read = env.ctx && e.target.k === 'member' && env.ctx.reads.length === reads + 1 ? env.ctx.reads[reads] : undefined;
         const key = this.eval(e.index, env);
+        if (read) read.key = show(key);
         if (target === null) return null;
         if (Array.isArray(target) && typeof key === 'number') return target[key] ?? null;
         if (isObject(target)) return target[show(key)] ?? null;
@@ -1199,6 +1282,30 @@ class Runtime {
         if (targets.length !== 1) throw new EvalError(`nextNode(${node}, ${device.ref}): ${targets.length ? `several edges (${targets.join(', ')})` : 'no edge'} in the map`);
         return ref(targets[0]);
       }
+      case 'top': {
+        // The thing on top at a location: of the things located there, the last to arrive. A list of
+        // zero or one, so a device action can `forall m in top(from): …` without a conditional.
+        const at = arg(0);
+        if (!isRef(at)) return [];
+        let best: { id: string; index: number } | null = null;
+        for (const entry of this.writeLog) {
+          if (entry.index > env.view.index) break;
+          if (entry.field !== 'location' || !isRef(entry.after) || entry.after.ref !== at.ref) continue;
+          const now = env.view.state.get(entry.entity)?.fields.location;
+          if (isRef(now) && now.ref === at.ref && (!best || entry.index >= best.index)) best = { id: entry.entity, index: entry.index };
+        }
+        // Things placed there before the run (initial state) have no write: take them if nothing else.
+        if (!best) {
+          const there = [...env.view.state.values()].filter((e) => isRef(e.fields.location) && (e.fields.location as { ref: string }).ref === at.ref);
+          if (there.length) best = { id: there[there.length - 1].id, index: -1 };
+        }
+        return best ? [ref(best.id)] : [];
+      }
+      case 'carried': {
+        const by = arg(0);
+        if (!isRef(by)) return [];
+        return [...env.view.state.values()].filter((e) => isRef(e.fields.location) && (e.fields.location as { ref: string }).ref === by.ref).map((e) => ref(e.id));
+      }
       case 'members': {
         const node = arg(0);
         if (!isRef(node)) return [];
@@ -1221,6 +1328,11 @@ class Runtime {
     }
     throw new EvalError(`unknown function ${fn}`);
   }
+}
+
+/** A scenario step's actor is a module, not the world (`world:` steps are disturbances). */
+function isModule(name: string | undefined): boolean {
+  return Boolean(name) && name !== 'world';
 }
 
 /** Short name for a quantified item: a record with an id shows as its id. */

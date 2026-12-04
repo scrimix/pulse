@@ -43,6 +43,7 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
     Part Right01 { spec: Cabinet600.specs[1]; }
     Part Top01 { spec: Cabinet600.specs[2]; }
     Shield Shield01 in ShieldZone1;
+    Stock WarehouseStock; // empty: Warehouse records parts as it stores them
     // The empty stack base in palletization zone 1. The cargo that should become this stack is composed by
     // Palletization below.
     Stack Stack01 in zone1;
@@ -84,22 +85,29 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       => chariot.shift(Shield01, Stack01);
 
     // Intake and storage. Top01 continues to the second section because racks 3-4 have room.
-    Warehouse.store: when $p.location == mll after 1s => MllRobot.transfer($p, rackFeed12.entry);
+    Warehouse.store: when $p.location == mll after 1s => MllRobot.transfer(mll, rackFeed12.entry);
     Warehouse.store: when Right01.location == rackFeed12.end after 1s
-      => WarehouseRobot1.transfer(Right01, R1S2);
+      => WarehouseRobot1.transfer(rackFeed12.end, R1S2);
     Warehouse.store: when Left01.location == rackFeed12.end after 1s
-      => WarehouseRobot1.transfer(Left01, R2S1);
+      => WarehouseRobot1.transfer(rackFeed12.end, R2S1);
     Warehouse.store: when Top01.location == rackFeed12.end => rackFeed12.release(Top01);
     Warehouse.store: when Top01.location == rackFeed34.end after 1s
-      => WarehouseRobot2.transfer(Top01, R3S1);
+      => WarehouseRobot2.transfer(rackFeed34.end, R3S1);
 
-    // Allocation: each stored part is reserved for the request with its spec.
-    Warehouse.allocate: when Left01.location == R2S1
-      => send Palletization.PartAllocated(request: CabinetLeft, part: Left01);
-    Warehouse.allocate: when Right01.location == R1S2
-      => send Palletization.PartAllocated(request: CabinetRight, part: Right01);
-    Warehouse.allocate: when Top01.location == R3S1
-      => send Palletization.PartAllocated(request: CabinetTop, part: Top01);
+    // Allocation: each stored part is recorded in the stock and reserved for the request with its
+    // spec.
+    Warehouse.allocate: when Left01.location == R2S1 => {
+      WarehouseStock.at [Left01] = R2S1;
+      send Palletization.PartAllocated(request: CabinetLeft, part: Left01);
+    }
+    Warehouse.allocate: when Right01.location == R1S2 => {
+      WarehouseStock.at [Right01] = R1S2;
+      send Palletization.PartAllocated(request: CabinetRight, part: Right01);
+    }
+    Warehouse.allocate: when Top01.location == R3S1 => {
+      WarehouseStock.at [Top01] = R3S1;
+      send Palletization.PartAllocated(request: CabinetTop, part: Top01);
+    }
     Palletization: on PartAllocated(request: $r, part: $p) => CabinetCargo.assigned[$r] = $p;
     Palletization: when CabinetCargo.status == Active and length(CabinetCargo.assigned) == 3
       => CabinetCargo.status = Ready;
@@ -131,9 +139,18 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       upperCnc.load($l);
       send Warehouse.Deliver(part: Top01, to: upperFeed.entry);
     }
-    Warehouse.deliver: on Deliver(part: Left01, to: $to) => WarehouseRobot1.transfer(Left01, $to);
-    Warehouse.deliver: on Deliver(part: Right01, to: $to) => WarehouseRobot1.transfer(Right01, $to);
-    Warehouse.deliver: on Deliver(part: Top01, to: $to) => WarehouseRobot2.transfer(Top01, $to);
+    Warehouse.deliver: on Deliver(part: Left01, to: $to) => {
+      WarehouseRobot1.transfer(WarehouseStock.at [Left01], $to);
+      WarehouseStock.at [Left01] = none;
+    }
+    Warehouse.deliver: on Deliver(part: Right01, to: $to) => {
+      WarehouseRobot1.transfer(WarehouseStock.at [Right01], $to);
+      WarehouseStock.at [Right01] = none;
+    }
+    Warehouse.deliver: on Deliver(part: Top01, to: $to) => {
+      WarehouseRobot2.transfer(WarehouseStock.at [Top01], $to);
+      WarehouseStock.at [Top01] = none;
+    }
 
     // A part waits on the infeed until the CNC line has its program, then goes into the machine.
     Machining.feed: when $p.location == upperFeed.end and upperCnc.program != none after 1s
@@ -143,11 +160,11 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
 
     // Packing straight from the end of the CNC line.
     Palletization.pack: when Left01.location == upperCnc.end
-      => PalletRobot1.transfer(Left01, Stack01);
+      => PalletRobot1.transfer(upperCnc.end, Stack01);
     Palletization.pack: when Right01.location == upperCnc.end
-      => PalletRobot1.transfer(Right01, Stack01);
+      => PalletRobot1.transfer(upperCnc.end, Stack01);
     Palletization.pack: when Top01.location == upperCnc.end
-      => PalletRobot1.transfer(Top01, Stack01);
+      => PalletRobot1.transfer(upperCnc.end, Stack01);
     Palletization[completePallet]: when Top01.location == Stack01 after 2s => {
       CabinetCargo.status = Outputting;
       send Shipping.StackReady(stack: Stack01, zone: zone1);
@@ -174,7 +191,7 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       send Warehouse.Deliver(part: Top01, to: lowerFeed.entry);
     }
     Palletization.pack: when Top01.location == lowerCnc.end
-      => PalletRobot2.transfer(Top01, Stack01);
+      => PalletRobot2.transfer(lowerCnc.end, Stack01);
   }
 
   // Palletization decides to start by watching the shelves instead of waiting for allocations.
@@ -230,5 +247,25 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
   // cargo from the allocation messages, and the start guard finds Left01 no longer on a shelf.
   scenario Teleport extends CabinetShift {
     Warehouse: when Left01.location == R2S1 after 1s => rackFeed12.release(Left01);
+  }
+
+  // ------------------------------------------------------------------ disturbances
+  // `world:` steps are things no module does: an operator, a fault. They are not checked against any
+  // module's knowledge. Warehouse keeps its stock from its own decisions and does not notice them.
+
+  // An operator takes Left01 out of its slot after Warehouse recorded it. Warehouse's stock still says
+  // R2S1: the robot reaches into an empty slot, carries nothing, and the cargo waits for a part that
+  // never comes.
+  scenario PartRemovedFromSlot extends CabinetShift {
+    world: at 105s => Left01.location = none;
+  }
+
+  // An operator swaps Left01 and Right01 between their slots. The parts look alike to the robot: it
+  // delivers whatever is in the slot Warehouse believes holds the part.
+  scenario PartsSwapped extends CabinetShift {
+    world: at 105s => {
+      Left01.location = R1S2;
+      Right01.location = R2S1;
+    }
   }
 }

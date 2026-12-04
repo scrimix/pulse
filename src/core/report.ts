@@ -42,6 +42,7 @@ export function sharedItems(run: Run): Map<string, string[]> {
 }
 
 const time = (t: number) => `${t.toFixed(3)}s`;
+const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
@@ -62,6 +63,12 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     }
     for (const v of run.knowledgeViolations.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! knowledge ${v.module}: ${v.problems.join('; ')}`);
+    }
+    for (const d of run.drifts.filter((x) => x.start.moment === event.index)) {
+      out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${show(d.believed, model.keyFields)}, world ${show(d.actual, model.keyFields)}`);
+    }
+    for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
+      out.push(`  ${''.padStart(8)}  !! ${d.module} decided on drift: ${d.drifts.join('; ')}`);
     }
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
@@ -86,6 +93,18 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   for (const t of bad) {
     out.push(`  ${time(t.time)} ${t.entity}: ${show(t.from)} -> ${show(t.to)}${t.module ? ` by ${t.module}${t.decision ? `.${t.decision}` : ''}` : ''}`);
     for (const problem of t.problems) out.push(`      ${problem}`);
+  }
+  out.push('', 'Drift (module copies that disagreed with the world)');
+  if (!run.drifts.length) out.push('  none');
+  for (const d of run.drifts) {
+    const span = d.end ? `${time(d.start.time)}–${time(d.end.time)}` : `${time(d.start.time)}–end`;
+    out.push(`  ${driftName(d)} ${span}: believed ${show(d.believed, model.keyFields)}, world ${show(d.actual, model.keyFields)}`);
+  }
+  out.push('', 'Decisions made on drift');
+  if (!run.driftDecisions.length) out.push('  none');
+  for (const d of run.driftDecisions) {
+    out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
+    for (const drift of d.drifts) out.push(`      ${drift}`);
   }
   out.push('', 'Decisions (declared → played in this run)');
   for (const module of model.modules.values()) {

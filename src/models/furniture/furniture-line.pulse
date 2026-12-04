@@ -67,18 +67,20 @@ system FurnitureLine {
     action release(m: Entity) { m.location = nextNode(end, self); }
   }
 
-  // A robot: a tool that picks a thing up (the arm then carries it at its tool) and puts it down at a
-  // location. A full cycle (reach to the thing, carry it, return) takes `cycle`.
+  // A robot: it reaches to a location, picks up whatever is on top there (nothing, if it is empty),
+  // carries it at its tool and puts it down at another location. It does not know what it picks:
+  // identity is the business of whoever commands it. A full cycle (reach, carry, return) takes
+  // `cycle`.
   device Arm carries Entity at tool {
     base: Point;
     reach: Length;
     cycle: Duration;
     state tool: Point = base;
-    action transfer(m: Entity, to: Location) {
-      move tool to point(m) over cycle / 3;
-      m.location = self;
+    action transfer(from: Location, to: Location) {
+      move tool to point(from) over cycle / 3;
+      forall m in top(from): m.location = self;
       move tool to point(to) over cycle / 3;
-      m.location = to;
+      forall m in carried(self): m.location = to;
       move tool to base over cycle / 3;
     }
   }
@@ -147,8 +149,8 @@ system FurnitureLine {
     owner: Palletization;
     facts: Cargo;
   }
-  // Which stored part serves which request.
-  knowledge Allocation { owner: Warehouse; facts: Reservation; }
+  // Which stored part serves which request, and where Warehouse put each part.
+  knowledge Allocation { owner: Warehouse; facts: Reservation, Stock; }
 
   knowledge PartSpecs { owner: world; facts: Part.spec; }
   knowledge MachiningResult { owner: world; facts: Part.milled; }
@@ -185,6 +187,12 @@ system FurnitureLine {
     Outputting -> Done on StackShipped;
   }
   entity Reservation { request: RequestId; part: Part; }
+  // Warehouse's record of where it put each part: its own copy of the world, kept by its decisions.
+  // The run compares it with where the parts really are (drift).
+  entity Stock {
+    state at: map Part to Location = {}
+    mirrors key.location;
+  }
 
   // ------------------------------------------------------------------ system modules
 

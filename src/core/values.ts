@@ -84,7 +84,7 @@ export function show(v: unknown, keys?: Set<string>): string {
   if (typeof v === 'boolean') return String(v);
   if (isPoint(v)) return `(${round(v[0])}, ${round(v[1])})`;
   if (Array.isArray(v)) return `[${v.map((x) => show(x, keys)).join(', ')}]`;
-  if (isRef(v)) return v.ref;
+  if (isRef(v)) return v.ref.includes('~') ? `${v.ref.split('~')[0]} (moving)` : v.ref;
   if (isMoment(v)) return `${round(v.time)}s`;
   if (isKind(v)) return v.kindOf;
   if (isKindAction(v)) return v.kindAction.join('.');

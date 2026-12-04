@@ -50,6 +50,7 @@ function renderMarkers() {
     ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`lifecycle: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
+    ...run.driftDecisions.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`decided on drift: ${v.module} at ${fmt(v.time)}`)}"></i>`),
   ].join('');
 }
 
@@ -84,7 +85,7 @@ function renderKnowledge() {
 }
 
 function renderAlertList() {
-  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length;
+  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length + run.driftDecisions.length;
   $('alert-count').textContent = count ? String(count) : '';
   const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
     <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
@@ -92,7 +93,11 @@ function renderAlertList() {
     <b>${esc(v.module)}</b> <small>knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(transitionText(v))}</b> <small>lifecycle</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
-  $('tab-alerts').innerHTML = [...constraint, ...knowledge, ...lifecycle].join('') || '<p class="muted">No alerts in this run.</p>';
+  const decided = run.driftDecisions.map((v) => `<div class="item knowledge" data-t="${v.time}">
+    <b>${esc(v.module)}</b> <small>decided on drift</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
+  const drift = run.drifts.map((d) => `<div class="item" data-t="${d.start.time}">
+    <b>${esc(`${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`)}</b> <small>drift</small> <span class="when">${fmt(d.start.time)}–${d.end ? fmt(d.end.time) : 'end'}</span><br>believed ${esc(show(d.believed, run.model.keyFields))}, world ${esc(show(d.actual, run.model.keyFields))}</div>`);
+  $('tab-alerts').innerHTML = [...constraint, ...knowledge, ...lifecycle, ...decided, ...drift].join('') || '<p class="muted">No alerts in this run.</p>';
 }
 
 function renderFindings() {
@@ -109,6 +114,7 @@ function renderTrace() {
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ knowledge ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
+      ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
     return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${esc(e.module ?? e.device ?? '')}</span><span>${esc(e.label)}${flags}</span></div>`;
   }).join('');
@@ -119,9 +125,11 @@ function renderAlerts() {
   const active = run.violations.filter((v) => v.start.time <= t && (!v.end || v.end.time > t));
   const recent = run.knowledgeViolations.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   const transitions = badTransitions().filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
+  const decided = run.driftDecisions.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   $('alerts').innerHTML = [
     ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on knowledge it lacks<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
