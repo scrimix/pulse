@@ -3,6 +3,7 @@
 import { compile, scenarioNames, type Sources } from '../core/compile';
 import { knowledgeMatrix } from '../core/report';
 import { simulate, type Run } from '../core/runtime';
+import { show } from '../core/values';
 import layout from '../models/furniture/furniture-line.layout.pulse?raw';
 import system from '../models/furniture/furniture-line.pulse?raw';
 import scenarios from '../models/furniture/furniture-line.scenario.pulse?raw';
@@ -33,6 +34,7 @@ function load(name: string) {
   ($('time') as HTMLInputElement).max = String(run.until);
   renderStatic(run, $<SVGSVGElement>('world'));
   $('world').classList.toggle('areas', ($('show-areas') as HTMLInputElement).checked);
+  $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
   $('legend').innerHTML = [...areaColors(run)].map(([area, color]) => `<span><i style="background:${color}"></i>${esc(area)}</span>`).join('');
   renderMarkers();
   renderKnowledge();
@@ -47,8 +49,12 @@ function renderMarkers() {
   $('markers').innerHTML = [
     ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`lifecycle: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
   ].join('');
 }
+
+const badTransitions = () => run.transitions.filter((x) => x.problems.length);
+const transitionText = (v: Run['transitions'][number]) => `${v.entity}: ${show(v.from)} → ${show(v.to)}`;
 
 function renderKnowledge() {
   const rows = knowledgeMatrix(run);
@@ -78,13 +84,15 @@ function renderKnowledge() {
 }
 
 function renderAlertList() {
-  const count = run.violations.length + run.knowledgeViolations.length;
+  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length;
   $('alert-count').textContent = count ? String(count) : '';
   const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
     <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
   const knowledge = run.knowledgeViolations.map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(v.module)}</b> <small>knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
-  $('tab-alerts').innerHTML = [...constraint, ...knowledge].join('') || '<p class="muted">No alerts in this run.</p>';
+  const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
+    <b>${esc(transitionText(v))}</b> <small>lifecycle</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
+  $('tab-alerts').innerHTML = [...constraint, ...knowledge, ...lifecycle].join('') || '<p class="muted">No alerts in this run.</p>';
 }
 
 function renderFindings() {
@@ -100,6 +108,7 @@ function renderTrace() {
     const flags = [
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ knowledge ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
+      ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
     ].join('');
     return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${esc(e.module ?? e.device ?? '')}</span><span>${esc(e.label)}${flags}</span></div>`;
   }).join('');
@@ -109,9 +118,11 @@ function renderTrace() {
 function renderAlerts() {
   const active = run.violations.filter((v) => v.start.time <= t && (!v.end || v.end.time > t));
   const recent = run.knowledgeViolations.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
+  const transitions = badTransitions().filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   $('alerts').innerHTML = [
     ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on knowledge it lacks<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
 
@@ -166,6 +177,7 @@ $('play').addEventListener('click', () => {
 $('prev').addEventListener('click', () => jump(-1));
 $('next').addEventListener('click', () => jump(1));
 $('time').addEventListener('input', (e) => { t = Number((e.target as HTMLInputElement).value); frame(); });
+$('show-map').addEventListener('change', (e) => $('world').classList.toggle('map', (e.target as HTMLInputElement).checked));
 $('show-areas').addEventListener('change', (e) => $('world').classList.toggle('areas', (e.target as HTMLInputElement).checked));
 for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) {
   button.addEventListener('click', () => {

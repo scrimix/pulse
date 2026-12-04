@@ -2,7 +2,7 @@
 
 Registers `.pulse` files (system, layout and scenario files) as the Pulse language and highlights:
 
-- declarations (`material`, `place`, `device`, `knowledge`, `module`, `message`, `constraint`, `scenario … extends …`, `action`, `area`) with their names
+- declarations (`entity`, `place`, `device`, `knowledge`, `module`, `message`, `constraint`, `scenario … extends …`, `action`, `area`) with their names
 - scenario steps (`Module[label]: when … after … => …`), `=>` arrows, `$bindings`, durations (`50ms`, `1.2s`)
 - formulas: `forall`, `exists`, `let … in`, `is prefix of`, `first time`, logic, comparisons (`~=`), calls, member access
 - PascalCase names (kinds, modules, messages, instances) vs lowercase (fields, places, symbols)

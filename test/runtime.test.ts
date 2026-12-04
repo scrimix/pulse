@@ -3,6 +3,8 @@ import { knowledgeMatrix } from '../src/core/report';
 import { positionOf } from '../src/core/runtime';
 import { run, violated } from './helpers';
 
+const topUp = 'Top01 rack3 -> upperFeed.entry';
+
 describe('furniture line runtime', () => {
   test('a run is deterministic', () => {
     const strip = (r: ReturnType<typeof run>) => JSON.stringify({ events: r.events, violations: r.violations, messages: r.messages });
@@ -21,13 +23,15 @@ describe('furniture line runtime', () => {
   test('the cabinet shift packs in set order and ships; two design findings remain', () => {
     const r = run();
     const packed = r.events.flatMap((e) => e.writes)
-      .filter((w) => w.field === 'place' && JSON.stringify(w.after) === '{"ref":"CabinetPallet"}');
+      .filter((w) => w.field === 'location' && JSON.stringify(w.after) === '{"ref":"CabinetCargo"}');
     expect(packed.map((w) => w.entity)).toEqual(['Shield01', 'Left01', 'Right01', 'Top01']);
     expect(r.views.at(-1)!.state.get('chariot')!.fields.stop).toEqual({ ref: 'output' });
     // Warehouse commands robot 1 to deliver Left01 while it still returns from storing it: Warehouse
     // has no knowledge of robot state. Machining sends Top01 to a lane robot 2 cannot reach.
-    expect(violated(r)).toEqual(['OneActionPerDevice/WarehouseRobot1', 'ArmReach/WarehouseRobot2']);
-    expect(r.violations[1].detail).toBe('distance(a.base, a.tool) <= a.reach: 258.909 <= 180 is false');
+    // The map has no edge for it either: robot 2 does not serve the upper infeed.
+    expect(violated(r)).toEqual(['OneActionPerDevice/WarehouseRobot1', `MovesAlongEdges/${topUp}`, 'ArmReach/WarehouseRobot2']);
+    expect(r.violations[1].detail).toBe('no edge rack3 -> upperFeed.entry by WarehouseRobot2 in the map');
+    expect(r.violations[2].detail).toBe('distance(a.base, a.tool) <= a.reach: 258.909 <= 180 is false');
     expect(r.knowledgeViolations).toEqual([]);
   });
 
@@ -44,10 +48,11 @@ describe('furniture line runtime', () => {
   test('each variation shows the violation it was written for', () => {
     const busy = 'OneActionPerDevice/WarehouseRobot1';
     // On the lower line robot 2 reaches the infeed, but the lower pallet robot cannot reach zone 1.
-    expect(violated(run('TopToLowerLane'))).toEqual([busy, 'ArmReach/PalletRobot2']);
-    expect(violated(run('StartBeforeFullSet'))).toEqual(['FullSetBeforePalletizing/CabinetPlan', busy, 'ArmReach/WarehouseRobot2']);
-    expect(violated(run('PartsBeforeShield'))).toEqual([busy, 'ShieldUnderParts/Left01', 'ArmReach/WarehouseRobot2']);
-    expect(violated(run('WrongPackingOrder'))).toEqual([busy, 'ArmReach/WarehouseRobot2', 'CorrectFurnitureSet/CabinetPlan']);
+    const top = [`MovesAlongEdges/${topUp}`, 'ArmReach/WarehouseRobot2'];
+    expect(violated(run('TopToLowerLane'))).toEqual([busy, 'MovesAlongEdges/Top01 lowerCnc.end -> zone1', 'ArmReach/PalletRobot2']);
+    expect(violated(run('StartBeforeFullSet'))).toEqual([busy, ...top]);
+    expect(violated(run('PartsBeforeShield'))).toEqual([busy, 'ShieldUnderParts/Left01', ...top]);
+    expect(violated(run('WrongPackingOrder'))).toEqual([busy, ...top, 'CorrectFurnitureSet/CabinetCargo']);
     const teleport = run('Teleport');
     expect(teleport.violations[0]).toMatchObject({ constraint: 'NoTeleport', key: 'Left01', detail: 'point(m) jumped from (1875, 491) to (1797, 690)' });
   });
@@ -57,41 +62,119 @@ describe('furniture line runtime', () => {
     expect(r.knowledgeViolations).toHaveLength(1);
     expect(r.knowledgeViolations[0].module).toBe('Palletization');
     expect(r.knowledgeViolations[0].time).toBeCloseTo(106.667);
-    expect(r.knowledgeViolations[0].problems).toContain('reads Left01.place = R2S1, outside its knowledge');
+    expect(r.knowledgeViolations[0].problems).toContain('reads Left01.location = R2S1, outside its knowledge');
     expect(r.knowledgeViolations[0].problems).toContain('names place R2S1, outside the areas it knows');
-    expect(r.events.at(-1)!.label).toMatch(/chariot.pos reaches/);
+    expect(r.events.at(-1)!.label).toMatch(/CargoShipped/);
   });
 
   test('commands, sends and writes outside a module boundary are knowledge violations', () => {
     const first = (step: string) => run(undefined, {
       scenarios: (s) => s.replace('    // Packing straight from the end of the CNC line.', `    ${step}\n    // Packing straight from the end of the CNC line.`),
     }).knowledgeViolations[0];
-    expect(first('Palletization: at 0.5s => WarehouseRobot1.transfer(Shield01, CabinetPallet);')).toMatchObject({
+    expect(first('Palletization: at 0.5s => WarehouseRobot1.transfer(Shield01, CabinetCargo);')).toMatchObject({
       module: 'Palletization', problems: ['commands WarehouseRobot1.transfer, which it may not command'],
     });
-    expect(first('Warehouse: at 0.5s => CabinetPlan.started = true;')).toMatchObject({
+    expect(first('Warehouse: at 0.5s => CabinetCargo.zone = zone2;')).toMatchObject({
       module: 'Warehouse',
       problems: [
-        'writes CabinetPlan (PackingPlan), which is not knowledge it owns (CabinetPlan.started = true)',
-        'names CabinetPlan (PackingPlan), which it has no knowledge about',
+        'writes CabinetCargo.zone (Cargo), which is not knowledge it owns (CabinetCargo.zone = zone2)',
+        'names place zone2, outside the areas it knows',
       ],
     });
-    expect(first('Machining: at 0.5s => send Shipping.PalletReady(pallet: CabinetPallet, zone: zone1);')).toMatchObject({
+    // Palletization owns the cargo's plan, not where it is: the world owns its location.
+    expect(first('Palletization: at 0.5s => CabinetCargo.location = zone1;')).toMatchObject({
+      module: 'Palletization',
+      problems: ['writes CabinetCargo.location (Cargo), which is not knowledge it owns (CabinetCargo.location = zone1)'],
+    });
+    expect(first('Machining: at 0.5s => send Shipping.CargoReady(cargo: CabinetCargo, zone: zone1);')).toMatchObject({
       module: 'Machining',
       problems: [
-        'sends PalletReady, which it does not declare',
+        'sends CargoReady, which it does not declare',
         'names place zone1, outside the areas it knows',
       ],
     });
+  });
+
+  test('the cargo moves through its lifecycle; every transition is checked and recorded', () => {
+    const r = run();
+    expect(r.transitions.map((t) => [t.to, t.module, t.decision ?? null, t.problems])).toEqual([
+      ['Active', 'Palletization', 'composeCargo', []],
+      ['Ready', 'Palletization', null, []],
+      ['Palletizing', 'Palletization', 'startCargo', []],
+      ['Outputting', 'Palletization', null, []],
+      ['Done', 'Palletization', null, []],
+    ]);
+    expect(r.views.at(-1)!.state.get('CabinetCargo')!.fields.status).toBe('Done');
+    expect(r.decisions.get('Palletization.pack')).toBe(3);
+    expect(r.decisions.get('Warehouse.allocate')).toBe(3);
+  });
+
+  test('lifecycle violations: undeclared transition, failed condition, failed guard; the write still happens', () => {
+    const early = run('StartBeforeFullSet').transitions.filter((t) => t.problems.length);
+    expect(early).toMatchObject([{ from: 'Active', to: 'Palletizing', problems: ['Active -> Palletizing is not a transition of Cargo.status'] }]);
+    const wrong = run('WrongPackingOrder').transitions.filter((t) => t.problems.length);
+    expect(wrong).toHaveLength(1);
+    expect(wrong[0].problems[0]).toMatch(/^Palletizing -> Outputting when: .*\[Left01, Top01, Right01\] == \[Left01, Right01, Top01\] is false$/);
+    // Teleport moves Left01 off its shelf after it was allocated: Palletization starts on stale
+    // allocation messages, and the start guard catches it.
+    const teleport = run('Teleport');
+    expect(teleport.transitions.filter((t) => t.problems.length)).toMatchObject([
+      { to: 'Palletizing', decision: 'startCargo', problems: [expect.stringMatching(/^guard failed: c = left: assigned\[c.id\].location = .* is not ShelfSlot$/)] },
+    ]);
+    expect(teleport.views.at(-1)!.state.get('CabinetCargo')!.fields.status).toBe('Done');
+  });
+
+  test('a decision transition made by a step that does not play it, or a message transition made without the message', () => {
+    const problems = (scenarios: (s: string) => string) => run(undefined, { scenarios }).transitions.flatMap((t) => t.problems);
+    expect(problems((s) => s.replace('Palletization.startCargo[startPallet]:', 'Palletization[startPallet]:'))).toEqual([
+      'Ready -> Palletizing by Palletization.startCargo: made by a Palletization step that plays no decision',
+    ]);
+    expect(problems((s) => s.replace('Palletization: on CargoShipped(cargo: CabinetCargo)', 'Palletization: when CabinetCargo.status == Outputting after 5s'))).toEqual([
+      'Outputting -> Done on CargoShipped: not made on CargoShipped',
+    ]);
+  });
+
+  test('the map: things move node to node along declared edges; grips, transits and carriers are passed through', () => {
+    const r = run();
+    const hops = (thing: string) => r.hops.filter((h) => h.thing === thing).map((h) => `${h.from} -> ${h.to} by ${h.device}`);
+    expect(hops('Left01')).toEqual([
+      'mll -> rackFeed12.entry by MllRobot', 'rackFeed12.entry -> rackFeed12.end by rackFeed12', 'rackFeed12.end -> rack2 by WarehouseRobot1',
+      'rack2 -> upperFeed.entry by WarehouseRobot1', 'upperFeed.entry -> upperFeed.end by upperFeed', 'upperFeed.end -> upperCnc.entry by upperFeed',
+      'upperCnc.entry -> upperCnc.end by upperCnc', 'upperCnc.end -> zone1 by PalletRobot1',
+    ]);
+    // The shield is put into the cargo at zone 1; the cargo itself is pulled onto the deck. Things on
+    // the cargo ride along without hops of their own.
+    expect(hops('Shield01')).toEqual(['ShieldZone1 -> chariot.deck by gantry1', 'chariot.deck -> zone1 by chariot']);
+    expect(hops('CabinetCargo')).toEqual(['zone1 -> chariot.deck by chariot']);
+    expect(r.edges).toHaveLength(43);
+    // The slot is still the location; the rack is the node.
+    expect(r.views.some((v) => JSON.stringify(v.state.get('Right01')!.fields.location) === '{"ref":"R1S2"}')).toBe(true);
+    expect(hops('Right01')).toContain('rackFeed12.end -> rack1 by WarehouseRobot1');
+    expect(r.nodeMembers.get('rack2')).toEqual(['R2S1', 'R2S2']);
+  });
+
+  test('a declared edge beyond a robot\'s reach is caught by the geometry; a move with no edge is caught by the map', () => {
+    const r = run(undefined, { layout: (s) => s.replace('rackFeed34.end -> rack3', 'rackFeed34.end -> upperFeed.entry, rack3') });
+    const bad = r.violations.filter((v) => v.constraint === 'EdgesWithinReach');
+    expect(bad).toMatchObject([{ key: 'WarehouseRobot2 rackFeed34.end -> upperFeed.entry', start: { time: 0 } }]);
+    expect(bad[0].detail).toBe('p = upperFeed.entry: distance(e.device.base, p) <= e.device.reach: 258.909 <= 180 is false');
+    expect(() => run(undefined, { layout: (s) => s.replace('mll -> rackFeed12.entry by MllRobot', 'mll -> rackFeed12.entry by mll') }))
+      .toThrow('map: mll in "mll -> rackFeed12.entry by mll" is not a device');
+    expect(() => run(undefined, { layout: (s) => s.replace('rackFeed12.end -> rack1, rack2', 'rackFeed12.end -> rack1, R2S1') }))
+      .toThrow('map: R2S1 in "rackFeed12.end -> rack1, R2S1 by WarehouseRobot1" is inside node rack2; use the node');
+    // A belt hands over along its map edge; a belt without one cannot release (a model error).
+    expect(() => run(undefined, {
+      scenarios: (s) => s.replace('    // Packing straight', '    Warehouse: at 1s => rackFeed34.release(Top01);\n    // Packing straight'),
+    })).toThrow('nextNode(rackFeed34.end, rackFeed34): no edge in the map');
   });
 
   test('the knowledge matrix shows what each module actually used', () => {
     const rows = knowledgeMatrix(run());
     const row = (module: string, item: string) => rows.find((r) => r.module === module && r.item === item)!;
     expect(row('Palletization', 'PackingPosition').used).toEqual([
-      'Part.place = CabinetPallet', 'Part.place = upperCnc.end', 'Shield.place = CabinetPallet',
+      'Part.location = CabinetCargo', 'Part.location = upperCnc.end', 'Shield.location = CabinetCargo',
     ]);
-    expect(row('Warehouse', 'Blanks').used).toEqual([]);
+    expect(row('Warehouse', 'PartSpecs').used).toEqual([]);
     expect(row('Shipping', 'ShippingPosition').used).toContain('Chariot.stop');
   });
 });

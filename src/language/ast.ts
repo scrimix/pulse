@@ -53,6 +53,8 @@ export type Trigger =
 
 export interface Rule {
   module?: string;
+  /** The module decision this step plays (`Module.decision: …`). */
+  decision?: string;
   label?: string;
   trigger: Trigger;
   delay?: Expr;
@@ -67,14 +69,23 @@ export interface ActionDecl { name: string; params: { name: string; type: TypeRe
 export interface Fact { kind: string; field?: string; area?: string; src: string }
 export interface CommandRight { kind: string; action: string; area?: string }
 
-export type KindTag = 'material' | 'place' | 'device' | 'entity';
+export type KindTag = 'place' | 'device' | 'entity';
+
+/** What causes a lifecycle transition: a module decision, a message, or a fact becoming true. */
+export type TransitionCause =
+  | { by: { module: string; decision: string } }
+  | { on: string }
+  | { when: Expr };
+
+export interface Transition { from: string; to: string; cause: TransitionCause; guard?: Expr; src: string; at: SourceLocation }
 
 export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
   | { d: 'enum'; values: string[] }
-  | { d: KindTag; holds?: string[] | 'many'; fields: FieldDecl[]; places: PlaceDecl[]; actions: ActionDecl[]; rules: Rule[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; holds?: string[] | 'many'; fields: FieldDecl[]; places: PlaceDecl[]; actions: ActionDecl[]; rules: Rule[] }
   | { d: 'knowledge'; owner: string; facts: Fact[] }
-  | { d: 'module'; owns: string[]; needs: string[]; receives: string[]; sends: string[]; commands: CommandRight[] }
+  | { d: 'module'; decides: string[]; owns: string[]; needs: string[]; receives: string[]; sends: string[]; commands: CommandRight[] }
+  | { d: 'lifecycle'; field: string; transitions: Transition[] }
   | { d: 'message'; fields: FieldDecl[] }
   | { d: 'constraint'; kind: string; formula: Expr }
 );
@@ -90,10 +101,17 @@ export interface Instance {
   loc: SourceLocation;
 }
 
+/** `a, b -> c, d by device;` in a layout `map`: device moves things from each `from` to each `to`. */
+export interface Edge { from: Expr[]; to: Expr[]; by: Expr; src: string; at: SourceLocation }
+
 export interface LayoutFile {
   name: string;
   instances: Instance[];
   areas: { name: string; members: Expr[] }[];
+  /** The logical map: places are nodes, edges are declared moves of devices. */
+  edges: Edge[];
+  /** `node rack1: R1S1, R1S2 [outline path];` — one map node standing for several places; the outline is drawing only. */
+  nodes: { name: string; members: Expr[]; outline?: Expr; src: string }[];
 }
 
 export interface Arrival { parts: string[]; place: Expr; from: Expr; every: Expr; seed: number }

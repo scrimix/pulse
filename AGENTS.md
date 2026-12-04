@@ -6,8 +6,9 @@ Pulse is a system design language used as a process: sketch a system like on a w
 Design notes, core complexity and known hidden assumptions: `docs/design.md`. Keep that file in sync with the code.
 
 ## Concepts
-- **Entity**: a domain thing with state, with exactly one owning module.
-- **Module**: an architectural boundary, defined from the outside: what it decides (in words), the knowledge it owns and needs, its messages and commands. Its decisions are played by scenarios, never implemented. The world (materials, places, and devices with timed actions) models the environment; modules are the system being designed. Detail goes wherever the complexity is.
+- **Entity**: a domain thing with identity and state, physical or not. `located` entities have a location and move; `carries` lets others be located on it (a carrier is not a place). Each fact (an entity's field) has exactly one owner: the world or one module.
+- **Module**: an architectural boundary, defined from the outside: what it decides (in words), the knowledge it owns and needs, its messages and commands. Its decisions are played by scenarios, never implemented. The world (located entities, places, and devices with timed actions) models the environment; modules are the system being designed. Detail goes wherever the complexity is.
+- **Map**: the layout's logical map. Places are nodes; declared edges say which device moves things between which places. Geometry checks the map; the map checks moves.
 - **Constraint**: central to the system. Kinds: physical, resource, obligation, quality. **The simulation checks constraints and never enforces them.** The system's logic must prevent violations. The runtime never repairs state.
 - **Assumption / hole**: every model states its assumptions explicitly and marks undecided behavior as a hole. Do not silently invent domain policy.
 - **View**: a separate projection of recorded state. Visuals should look good (animated icons, motion, message flow) but show only real state, messages and violations.

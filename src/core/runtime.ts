@@ -3,7 +3,7 @@
 
 import type { Expr, Rule, Step } from '../language/ast.ts';
 import {
-  isSubtype, knownTypes, moduleItems, typeKnown, type Model,
+  isLocated, isSubtype, knownTypes, moduleItems, typeKnown, type LifecycleDef, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -66,8 +66,35 @@ export interface KnowledgeViolation {
   problems: string[];
 }
 
+/**
+ * A write to a lifecycle field. Checked, never enforced: the write happens even when the
+ * transition is undeclared, its cause does not match, or its guard fails (`problems`).
+ */
+export interface TransitionRecord {
+  lifecycle: string;
+  entity: string;
+  from: Value;
+  to: Value;
+  module?: string;
+  decision?: string;
+  rule?: string;
+  time: number;
+  event: number;
+  problems: string[];
+}
+
+/** A declared edge of the logical map: `device` can move things from `from` to `to`. */
+export interface MapEdge { from: string; to: string; device: string }
+
+/**
+ * A located thing arriving at a map node from another node (`from` is the node it last stood at;
+ * things on a carrier are at the carrier's node). `device` made the move; none for a write by a
+ * module or the world. Grips and transits are not nodes: they are passed through.
+ */
+export interface Hop { thing: string; from: string; to: string; device: string | null; time: number; event: number }
+
 export interface Usage {
-  /** module → knowledge item → facts used (`Part.place = upperOut.end`). */
+  /** module → knowledge item → facts used (`Part.location = upperOut.end`). */
   used: Map<string, Map<string, Set<string>>>;
 }
 
@@ -80,6 +107,15 @@ export interface Run {
   actions: ActionRecord[];
   violations: Violation[];
   knowledgeViolations: KnowledgeViolation[];
+  transitions: TransitionRecord[];
+  edges: MapEdge[];
+  /** Map nodes that stand for several places → those places. */
+  nodeMembers: Map<string, string[]>;
+  /** Drawing outlines of grouped nodes (layout geometry; nothing in a run reads them). */
+  nodeOutlines: Map<string, Point[]>;
+  hops: Hop[];
+  /** `Module.decision` → how many times a scenario step played it in this run. */
+  decisions: Map<string, number>;
   usage: Usage;
   /** Sub-places of devices: `upperIn.end` → its device and declaration. */
   places: Map<string, { device: string; name: string }>;
@@ -88,7 +124,7 @@ export interface Run {
 interface Read { entity: string; kind: string; field: string; value: Value }
 
 /** Knowledge context of a decision taken on behalf of a module. */
-interface Ctx { module: string; reads: Read[]; literals: Set<string> }
+interface Ctx { module: string; reads: Read[]; literals: Set<string>; rule?: Rule }
 
 interface Env {
   view: View;
@@ -128,6 +164,18 @@ class Runtime {
   private readonly violations: Violation[] = [];
   private readonly open = new Map<string, Violation>();
   private readonly knowledgeViolations: KnowledgeViolation[] = [];
+  private readonly transitions: TransitionRecord[] = [];
+  private readonly edges: MapEdge[] = [];
+  private readonly edgeKeys = new Set<string>();
+  private readonly nodes = new Set<string>();
+  private readonly nodeMembers = new Map<string, string[]>();
+  private readonly nodeOutlines = new Map<string, Point[]>();
+  /** A place inside a grouped node → that node. */
+  private readonly memberOf = new Map<string, string>();
+  /** Per located thing: its last location that resolved to a node. */
+  private readonly lastAt = new Map<string, Value>();
+  private readonly hops: Hop[] = [];
+  private readonly decisions = new Map<string, number>();
   private readonly usage: Usage = { used: new Map() };
   private readonly places = new Map<string, { device: string; name: string }>();
   private readonly areas = new Map<string, Set<string>>();
@@ -165,7 +213,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      usage: this.usage, places: this.places,
+      transitions: this.transitions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, places: this.places,
     };
   }
 
@@ -177,7 +225,7 @@ class Runtime {
       if (this.state.has(instance.name)) throw new Error(`duplicate instance ${instance.name}`);
       this.order.set(instance.name, k);
       const fields: Record<string, Value> = {};
-      if (kind.tag === 'material') fields.place = null;
+      if (kind.located) fields.location = null;
       for (const field of kind.fields) if (field.state) fields[field.name] = null;
       this.state.set(instance.name, { id: instance.name, kind: kind.name, fields });
       for (const place of kind.places) this.places.set(`${instance.name}.${place.name}`, { device: instance.name, name: place.name });
@@ -193,7 +241,7 @@ class Runtime {
     for (const instance of model.instances) {
       const env: Env = { view: initial(), prev: this.state, vars: new Map(), self: instance.name };
       for (const field of instance.fields) set(instance.name, field.name, this.eval(field.value, env));
-      if (instance.in) set(instance.name, 'place', this.eval(instance.in, env));
+      if (instance.in) set(instance.name, 'location', this.eval(instance.in, env));
     }
     for (const instance of model.instances) {
       const kind = model.kinds.get(instance.kind)!;
@@ -211,6 +259,70 @@ class Runtime {
       }
       this.areas.set(area, ids);
     }
+    for (const group of model.nodeGroups) {
+      const members = group.members.map((e) => {
+        const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
+        const kind = isRef(value) ? this.model.kinds.get(this.state.get(value.ref)?.kind ?? '') : undefined;
+        if (!isRef(value) || (kind?.tag !== 'place' && !this.places.has(value.ref))) throw new Error(`map: ${e.src} in "${group.src}" is not a place`);
+        if (this.memberOf.has(value.ref)) throw new Error(`map: ${value.ref} is in nodes ${this.memberOf.get(value.ref)} and ${group.name}`);
+        this.memberOf.set(value.ref, group.name);
+        return value.ref;
+      });
+      this.nodeMembers.set(group.name, members);
+      this.nodes.add(group.name);
+      if (group.outline) {
+        const outline = this.eval(group.outline, { view: initial(), prev: this.state, vars: new Map() });
+        if (!Array.isArray(outline) || !outline.every(isPoint)) throw new Error(`map: the outline of node ${group.name} is not a path`);
+        this.nodeOutlines.set(group.name, outline as Point[]);
+      }
+    }
+    for (const edge of model.edges) {
+      const resolve = (e: Expr) => {
+        if (e.k === 'name' && this.nodeMembers.has(e.name)) return e.name;
+        const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
+        if (!isRef(value) || (!this.state.has(value.ref) && !this.places.has(value.ref))) throw new Error(`map: ${e.src} in "${edge.src}" is not a place or device`);
+        if (this.memberOf.has(value.ref)) throw new Error(`map: ${value.ref} in "${edge.src}" is inside node ${this.memberOf.get(value.ref)}; use the node`);
+        return value.ref;
+      };
+      const device = resolve(edge.by);
+      if (this.model.kinds.get(this.state.get(device)?.kind ?? '')?.tag !== 'device') throw new Error(`map: ${edge.by.src} in "${edge.src}" is not a device`);
+      for (const from of edge.from.map(resolve)) {
+        for (const to of edge.to.map(resolve)) {
+          this.nodes.add(from);
+          this.nodes.add(to);
+          const key = `${from}|${to}|${device}`;
+          if (this.edgeKeys.has(key)) continue;
+          this.edgeKeys.add(key);
+          this.edges.push({ from, to, device });
+        }
+      }
+    }
+    for (const id of this.located(this.state)) {
+      const at = this.state.get(id)!.fields.location ?? null;
+      if (this.nodeOf(at)) this.lastAt.set(id, at);
+    }
+  }
+
+  /** The map node a location stands for: a node itself, the node a place is in, or the node its carrier is at. */
+  private nodeOf(location: Value, depth = 0): string | null {
+    if (!isRef(location) || depth > 8) return null;
+    if (this.memberOf.has(location.ref)) return this.memberOf.get(location.ref)!;
+    if (this.nodes.has(location.ref)) return location.ref;
+    const entity = this.state.get(location.ref);
+    if (entity && this.model.kinds.get(entity.kind)?.carries) return this.nodeOf(entity.fields.location ?? null, depth + 1);
+    return null;
+  }
+
+  /** After a located thing's location was written: record a hop if it arrived at another node. */
+  private recordHop(thing: string, device: string | undefined): void {
+    const at = this.state.get(thing)?.fields.location ?? null;
+    const to = this.nodeOf(at);
+    if (!to) return;
+    const previous = this.lastAt.get(thing);
+    this.lastAt.set(thing, at);
+    const from = previous === undefined ? null : this.nodeOf(previous);
+    if (!from || from === to) return;
+    this.hops.push({ thing, from, to, device: device ?? null, time: this.now, event: this.current!.index });
   }
 
   private scheduleScenario(): void {
@@ -227,7 +339,10 @@ class Runtime {
       const every = this.num(this.staticEval(arrival.every));
       parts.forEach((part, k) => {
         if (!this.state.has(part)) throw new Error(`arrival of unknown part ${part}`);
-        this.schedule(from + k * every, { kind: 'arrival', label: `${part} arrives at ${show(place)}` }, () => this.write(part, 'place', place));
+        this.schedule(from + k * every, { kind: 'arrival', label: `${part} arrives at ${show(place)}` }, () => {
+          this.write(part, 'location', place);
+          this.recordHop(part, undefined);
+        });
       });
     }
     for (const rule of scenario.rules) {
@@ -298,8 +413,8 @@ class Runtime {
     }
   }
 
-  private materials(state: State): string[] {
-    return [...state.values()].filter((e) => isSubtype(this.model, e.kind, 'Material')).map((e) => e.id);
+  private located(state: State): string[] {
+    return [...state.values()].filter((e) => isLocated(this.model, e.kind)).map((e) => e.id);
   }
 
   private evaluateTrigger(rule: Rule, base: Env, self: string | undefined): void {
@@ -309,7 +424,7 @@ class Runtime {
     const bindings: Map<string, Value>[] = [new Map()];
     for (const name of free) {
       const next: Map<string, Value>[] = [];
-      for (const binding of bindings) for (const id of this.materials(base.view.state)) next.push(new Map([...binding, [name, ref(id)]]));
+      for (const binding of bindings) for (const id of this.located(base.view.state)) next.push(new Map([...binding, [name, ref(id)]]));
       bindings.splice(0, bindings.length, ...next);
     }
     for (const vars of bindings) {
@@ -327,11 +442,16 @@ class Runtime {
     const delay = rule.delay ? this.num(this.staticEval(rule.delay)) : 0;
     const time = (at ?? this.now) + delay;
     const cause = this.current?.index;
-    const label = rule.module ? rule.src.replace(/^\w+(\[\w+\])?:\s*/, '') : `${self}: ${rule.src}`;
+    const step = rule.src.replace(/^\w+(\.\w+)?(\[\w+\])?:\s*/, '');
+    const label = rule.module ? (rule.decision ? `${rule.decision} · ${step}` : step) : `${self}: ${rule.src}`;
     this.schedule(time, { kind: rule.module ? 'decision' : 'physics', label, module: rule.module, device: self, cause }, () => {
       const ctx: Ctx | undefined = rule.module
-        ? { module: rule.module, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []) }
+        ? { module: rule.module, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []), rule }
         : undefined;
+      if (rule.module && rule.decision) {
+        const key = `${rule.module}.${rule.decision}`;
+        this.decisions.set(key, (this.decisions.get(key) ?? 0) + 1);
+      }
       const problems: string[] = [];
       this.exec(rule.body, 0, this.live(vars, self, ctx), problems, () => {});
       if (ctx) this.checkKnowledge(rule, ctx, problems);
@@ -353,7 +473,7 @@ class Runtime {
         case 'move': {
           const d = this.num(this.eval(step.over, live));
           const target = this.eval(step.target, live);
-          if (isRef(target) && this.isMaterial(target.ref)) {
+          if (isRef(target) && this.isLocated(target.ref)) {
             const to = this.eval(step.to, live);
             if (!isRef(to)) throw new EvalError(`${step.src}: destination is not a place`);
             const path = step.along ? (this.eval(step.along, live) as Point[]) : [this.pointOf(target, live), this.pointOf(to, live)];
@@ -361,9 +481,10 @@ class Runtime {
             const transit = `${env.self ?? 'world'}~${++this.transits}`;
             this.state.set(transit, { id: transit, kind: 'Transit', fields: { device: env.self ? ref(env.self) : null, motion: null } });
             this.write(transit, 'motion', { motion: { points: path, t0: this.now, t1: roundTime(this.now + d) } });
-            this.write(target.ref, 'place', ref(transit));
+            this.write(target.ref, 'location', ref(transit));
             this.continueAt(d, env, `${target.ref} reaches ${to.ref}`, () => {
-              this.write(target.ref, 'place', to);
+              this.write(target.ref, 'location', to);
+              this.recordHop(target.ref, env.self);
               this.exec(steps, i + 1, env, problems, done);
             });
           } else if (typeof target === 'number') {
@@ -389,8 +510,11 @@ class Runtime {
         case 'assign': {
           const slot = this.lvalue(step.target, live);
           const value = this.eval(step.value, live);
-          if (env.ctx) this.checkWrite(env.ctx, slot.entity, problems, step.src);
+          if (env.ctx) this.checkWrite(env.ctx, slot.entity, slot.field, problems, step.src);
+          const lifecycle = this.lifecycleOf(slot.entity, slot.field);
+          if (lifecycle) this.checkTransition(lifecycle, slot.entity, value, env.ctx);
           this.write(slot.entity, slot.field, slot.update(value));
+          if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
         }
         case 'forall': {
@@ -496,9 +620,9 @@ class Runtime {
     return Boolean(entity && field in entity.fields);
   }
 
-  private isMaterial(id: string): boolean {
+  private isLocated(id: string): boolean {
     const entity = this.state.get(id);
-    return Boolean(entity && isSubtype(this.model, entity.kind, 'Material'));
+    return Boolean(entity && isLocated(this.model, entity.kind));
   }
 
   // ------------------------------------------------------------ constraints
@@ -569,6 +693,10 @@ class Runtime {
         case 'is':
           return `${e.e.src} = ${show(this.eval(e.e, env))} is not ${e.type}`;
         case 'call':
+          if (e.fn === 'edge') {
+            const [from, to, device] = e.args.map((arg) => show(this.eval(arg, env)));
+            return `no edge ${from} -> ${to} by ${device} in the map`;
+          }
           if (e.fn === 'continuous') {
             return `${e.args[0].src} jumped from ${show(this.eval(e.args[0], { ...env, view: { ...env.view, state: env.prev } }))} to ${show(this.eval(e.args[0], env))}`;
           }
@@ -581,13 +709,64 @@ class Runtime {
     }
   }
 
+  // ------------------------------------------------------------ lifecycles
+
+  private lifecycleOf(entity: string, field: string): LifecycleDef | undefined {
+    const kind = this.state.get(entity)?.kind;
+    if (!kind) return undefined;
+    return [...this.model.lifecycles.values()].find((l) => l.field === field && isSubtype(this.model, kind, l.kind));
+  }
+
+  /** Check a lifecycle write against the declared transitions, before it happens. */
+  private checkTransition(lifecycle: LifecycleDef, entity: string, to: Value, ctx: Ctx | undefined): void {
+    const from = this.state.get(entity)!.fields[lifecycle.field] ?? null;
+    if (deepEqual(from, to)) return;
+    const name = `${lifecycle.kind}.${lifecycle.field}`;
+    const problems: string[] = [];
+    const transition = lifecycle.transitions.find((t) => t.from === from && t.to === to);
+    const rule = ctx?.rule;
+    const record: TransitionRecord = {
+      lifecycle: name, entity, from, to, module: ctx?.module, decision: rule?.decision, rule: rule?.src,
+      time: this.now, event: this.current!.index, problems,
+    };
+    this.transitions.push(record);
+    if (!transition) {
+      problems.push(`${show(from)} -> ${show(to)} is not a transition of ${name}`);
+      return;
+    }
+    // Guards and conditions are evaluated by the runtime, not read by the module: no knowledge context.
+    const env = this.live(new Map(), entity);
+    const holds = (e: Expr) => {
+      try {
+        return this.truthy(this.eval(e, env));
+      } catch (error) {
+        problems.push(`${e.src}: ${(error as Error).message}`);
+        return true;
+      }
+    };
+    const cause = transition.cause;
+    if ('by' in cause) {
+      const { module, decision } = cause.by;
+      if (ctx?.module !== module || rule?.decision !== decision) {
+        const actual = ctx ? (rule?.decision ? `${ctx.module}.${rule.decision}` : `a ${ctx.module} step that plays no decision`) : 'the world';
+        problems.push(`${transition.from} -> ${transition.to} by ${module}.${decision}: made by ${actual}`);
+      }
+    } else if ('on' in cause) {
+      if (rule?.trigger.t !== 'on' || rule.trigger.message !== cause.on) problems.push(`${transition.from} -> ${transition.to} on ${cause.on}: not made on ${cause.on}`);
+    } else if (!holds(cause.when)) {
+      problems.push(`${transition.from} -> ${transition.to} when: ${this.explain(cause.when, env)}`);
+    }
+    if (transition.guard && !holds(transition.guard)) problems.push(`guard failed: ${this.explain(transition.guard, env)}`);
+  }
+
   // ------------------------------------------------------------ knowledge checks
 
-  private checkWrite(ctx: Ctx, entity: string, problems: string[], src: string): void {
+  private checkWrite(ctx: Ctx, entity: string, field: string, problems: string[], src: string): void {
     const kind = this.state.get(entity)?.kind ?? '';
     const owned = this.model.modules.get(ctx.module)?.owns ?? [];
-    const ok = owned.some((item) => this.model.knowledge.get(item)?.facts.some((fact) => isSubtype(this.model, kind, fact.kind)));
-    if (!ok) problems.push(`writes ${entity} (${kind}), which is not knowledge it owns (${src})`);
+    const ok = owned.some((item) => this.model.knowledge.get(item)?.facts.some((fact) =>
+      isSubtype(this.model, kind, fact.kind) && (!fact.field || fact.field === field)));
+    if (!ok) problems.push(`writes ${entity}.${field} (${kind}), which is not knowledge it owns (${src})`);
   }
 
   private checkSend(module: string, to: string, message: string, problems: string[]): void {
@@ -608,7 +787,7 @@ class Runtime {
   private factMatches(fact: { kind: string; field?: string; area?: string }, read: Read): boolean {
     if (!isSubtype(this.model, read.kind, fact.kind)) return false;
     if (fact.field && fact.field !== read.field) return false;
-    if (fact.area && read.field === 'place' && read.value !== null) return isRef(read.value) && this.within(read.value.ref, fact.area);
+    if (fact.area && read.field === 'location' && read.value !== null) return isRef(read.value) && this.within(read.value.ref, fact.area);
     return true;
   }
 
@@ -619,7 +798,7 @@ class Runtime {
     this.usage.used.set(ctx.module, used);
     for (const read of ctx.reads) {
       const item = items.find((name) => model.knowledge.get(name)?.facts.some((fact) => this.factMatches(fact, read)));
-      const fact = `${read.kind}.${read.field}${read.field === 'place' ? ` = ${show(read.value)}` : ''}`;
+      const fact = `${read.kind}.${read.field}${read.field === 'location' ? ` = ${show(read.value)}` : ''}`;
       if (!item) {
         problems.push(`reads ${read.entity}.${read.field} = ${show(read.value)}, outside its knowledge`);
         continue;
@@ -636,7 +815,7 @@ class Runtime {
       }
       if (entity?.kind && model.kinds.get(entity.kind)?.tag === 'device') continue;
       // A place: it must lie in an area the module knows positions in.
-      const placeFacts = items.flatMap((name) => model.knowledge.get(name)?.facts ?? []).filter((f) => f.field === 'place');
+      const placeFacts = items.flatMap((name) => model.knowledge.get(name)?.facts ?? []).filter((f) => f.field === 'location');
       const visible = placeFacts.some((f) => !f.area || this.within(literal, f.area));
       if (!visible) problems.push(`names place ${literal}, outside the areas it knows`);
     }
@@ -656,8 +835,8 @@ class Runtime {
       const device = entity.fields.device;
       return isRef(device) && members.has(device.ref);
     }
-    if (entity && isSubtype(this.model, entity.kind, 'Material')) {
-      const place = entity.fields.place;
+    if (entity && isLocated(this.model, entity.kind)) {
+      const place = entity.fields.location;
       return isRef(place) && this.within(place.ref, area, depth + 1);
     }
     return false;
@@ -700,6 +879,7 @@ class Runtime {
 
   private resolve(name: string, env: Env): Value {
     if (env.vars.has(name)) return env.vars.get(name)!;
+    if (name === 'self' && env.self) return ref(env.self);
     if (env.self) {
       const self = env.view.state.get(env.self);
       if (self && name in self.fields) return this.read({ ...env, ctx: undefined }, env.self, name);
@@ -709,7 +889,7 @@ class Runtime {
       env.ctx?.literals.add(name);
       return ref(name);
     }
-    if (this.model.kinds.has(name) || ['Material', 'Place', 'Device'].includes(name)) return { kindOf: name };
+    if (this.model.kinds.has(name) || ['Entity', 'Place', 'Device'].includes(name)) return { kindOf: name };
     return name; // a symbol
   }
 
@@ -738,7 +918,7 @@ class Runtime {
       return isMotion(motion) ? motionAt(motion.motion, env.view.time) : null;
     }
     const tag = this.model.kinds.get(entity.kind)?.tag;
-    if (tag === 'material') return this.pointOrNone(entity.fields.place ?? null, env, depth + 1);
+    if (this.model.kinds.get(entity.kind)?.located) return this.pointOrNone(entity.fields.location ?? null, env, depth + 1);
     for (const field of ['at', 'pos', 'base']) {
       if (entity.fields[field] != null) return this.pointOrNone(entity.fields[field], env, depth + 1);
     }
@@ -937,7 +1117,7 @@ class Runtime {
         const seen: Value[] = [];
         for (const entry of this.writeLog) {
           if (entry.index > env.view.index) break;
-          if (entry.field !== 'place' || !deepEqual(entry.after, place)) continue;
+          if (entry.field !== 'location' || !deepEqual(entry.after, place)) continue;
           const entityKind = env.view.state.get(entry.entity)?.kind ?? '';
           if (isKind(kind) && !isSubtype(this.model, entityKind, kind.kindOf)) continue;
           if (!seen.some((s) => isRef(s) && s.ref === entry.entity)) seen.push(ref(entry.entity));
@@ -952,6 +1132,41 @@ class Runtime {
             ? isSubtype(this.model, a.kind, target.kindAction[0]) && a.action === target.kindAction[1]
             : isRef(target) && a.device === target.ref))
           .map((a) => ({ actionId: a.id }));
+      }
+      case 'hops': {
+        const kind = args[0] ? arg(0) : null;
+        return this.hops
+          .filter((h) => h.event <= env.view.index)
+          .filter((h) => !isKind(kind) || isSubtype(this.model, env.view.state.get(h.thing)?.kind ?? '', kind.kindOf))
+          .map((h) => ({
+            id: `${h.thing} ${h.from} -> ${h.to}`, thing: ref(h.thing), from: ref(h.from), to: ref(h.to),
+            device: h.device ? ref(h.device) : null, time: h.time,
+          }));
+      }
+      case 'edges': {
+        const kind = args[0] ? arg(0) : null;
+        return this.edges
+          .filter((e) => !isKind(kind) || isSubtype(this.model, env.view.state.get(e.device)?.kind ?? '', kind.kindOf))
+          .map((e) => ({ id: `${e.device} ${e.from} -> ${e.to}`, from: ref(e.from), to: ref(e.to), device: ref(e.device) }));
+      }
+      case 'nextNode': {
+        // The one node an edge of `device` leads to from `from`. A model error if there is none or
+        // several: the device would need a decision the map does not make.
+        const [from, device] = [arg(0), arg(1)];
+        if (!isRef(from) || !isRef(device)) return null;
+        const node = this.memberOf.get(from.ref) ?? from.ref;
+        const targets = this.edges.filter((e) => e.from === node && e.device === device.ref).map((e) => e.to);
+        if (targets.length !== 1) throw new EvalError(`nextNode(${node}, ${device.ref}): ${targets.length ? `several edges (${targets.join(', ')})` : 'no edge'} in the map`);
+        return ref(targets[0]);
+      }
+      case 'members': {
+        const node = arg(0);
+        if (!isRef(node)) return [];
+        return (this.nodeMembers.get(node.ref) ?? [node.ref]).map((id) => ref(id));
+      }
+      case 'edge': {
+        const [from, to, device] = [arg(0), arg(1), arg(2)];
+        return isRef(from) && isRef(to) && isRef(device) && this.edgeKeys.has(`${from.ref}|${to.ref}|${device.ref}`);
       }
       case 'running': {
         const a = arg(0);
@@ -1017,7 +1232,7 @@ function pointIn(run: Run, view: View, v: Value, depth = 0): Point | null {
   const entity = view.state.get(v.ref);
   if (!entity) return null;
   if (entity.kind === 'Transit') return pointIn(run, view, entity.fields.motion ?? null, depth + 1);
-  if (run.model.kinds.get(entity.kind)?.tag === 'material') return pointIn(run, view, entity.fields.place ?? null, depth + 1);
+  if (run.model.kinds.get(entity.kind)?.located) return pointIn(run, view, entity.fields.location ?? null, depth + 1);
   for (const field of ['at', 'pos', 'base']) {
     if (entity.fields[field] != null) return pointIn(run, view, entity.fields[field], depth + 1);
   }

@@ -31,7 +31,7 @@ function rows(run: Run): Row[] {
       if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: `${m.type}(${args(m.payload)})`, title: `${m.from} → ${m.to}: ${m.type}(${args(m.payload)})` });
     }
     if (e.kind === 'decision' && e.module) {
-      // Only the module's own state; device and material changes come from its commands.
+      // Only the module's own state; device and location changes come from its commands.
       const state = run.views[e.index]?.state;
       const own = e.writes.filter((w) => { const kind = state?.get(w.entity)?.kind; return kind !== undefined && isSubtype(run.model, kind, 'Entity'); });
       for (const w of own) out.push({ time: e.time, order: e.index + 0.2, kind: 'write', from: e.module, text: `${w.entity}.${w.field} = ${show(w.after)}`, title: e.label });
@@ -44,6 +44,9 @@ function rows(run: Run): Row[] {
   }
   for (const v of run.knowledgeViolations) {
     out.push({ time: v.time, order: v.event + 0.3, kind: 'knowledge', from: v.module, text: `knowledge: ${v.problems[0]}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}`, title: [v.rule, ...v.problems].join('\n') });
+  }
+  for (const v of run.transitions.filter((x) => x.problems.length)) {
+    out.push({ time: v.time, order: v.event + 0.35, kind: 'knowledge', from: v.module ?? '', text: `lifecycle: ${v.problems[0]}`, title: [v.rule ?? '', ...v.problems].join('\n') });
   }
   for (const v of run.violations) {
     out.push({ time: v.start.time, order: v.start.moment + 0.4, kind: 'constraint', from: '', text: `⚠ ${v.constraint} [${v.key}] ${v.detail}`, title: v.detail });
@@ -74,7 +77,8 @@ export function renderSystem(run: Run, svg: SVGSVGElement, t: number): void {
   for (const m of modules) {
     const cx = x.get(m)!;
     const active = run.events.some((e) => e.kind === 'decision' && e.module === m && e.time <= t && t - e.time < FRESH);
-    const bad = run.knowledgeViolations.some((v) => v.module === m && v.time <= t);
+    const bad = run.knowledgeViolations.some((v) => v.module === m && v.time <= t)
+      || run.transitions.some((v) => v.module === m && v.problems.length && v.time <= t);
     const def = run.model.modules.get(m)!;
     const knowledge = [...def.owns.map((k) => `■ ${k}`), ...def.needs.map((k) => `□ ${k}`)].join('\n');
     out.push(`<line x1="${cx}" y1="${HEAD}" x2="${cx}" y2="${H}" stroke="#2f3a40" stroke-dasharray="3 4"/>`);

@@ -2,6 +2,7 @@
 
 import { moduleItems } from './model.ts';
 import type { Run } from './runtime.ts';
+import { show } from './values.ts';
 
 export interface KnowledgeRow {
   module: string;
@@ -62,6 +63,10 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     for (const v of run.knowledgeViolations.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! knowledge ${v.module}: ${v.problems.join('; ')}`);
     }
+    for (const t of run.transitions.filter((x) => x.event === event.index)) {
+      const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
+      out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
+    }
   }
   out.push('', 'Constraint violations');
   if (!run.violations.length) out.push('  none');
@@ -74,6 +79,22 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   for (const v of run.knowledgeViolations) {
     out.push(`  ${time(v.time)} ${v.rule}`);
     for (const problem of v.problems) out.push(`      ${problem}`);
+  }
+  out.push('', 'Lifecycle violations');
+  const bad = run.transitions.filter((t) => t.problems.length);
+  if (!bad.length) out.push('  none');
+  for (const t of bad) {
+    out.push(`  ${time(t.time)} ${t.entity}: ${show(t.from)} -> ${show(t.to)}${t.module ? ` by ${t.module}${t.decision ? `.${t.decision}` : ''}` : ''}`);
+    for (const problem of t.problems) out.push(`      ${problem}`);
+  }
+  out.push('', 'Decisions (declared → played in this run)');
+  for (const module of model.modules.values()) {
+    if (!module.decides.length) continue;
+    const played = module.decides.map((d) => {
+      const n = run.decisions.get(`${module.name}.${d}`) ?? 0;
+      return n ? `${d} ×${n}` : `${d} never`;
+    });
+    out.push(`  ${module.name}: ${played.join(', ')}`);
   }
   out.push('', 'Knowledge used by each module (declared → used in this run)');
   let module = '';

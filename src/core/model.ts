@@ -1,17 +1,21 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Expr, Fact, FieldDecl, Instance, LayoutFile, PlaceDecl, Rule, Scenario, ScenarioFile,
-  SystemFile, TypeRef,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, PlaceDecl, Rule, Scenario, ScenarioFile,
+  SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 
-export type KindTag = 'material' | 'place' | 'device' | 'entity';
+export type KindTag = 'place' | 'device' | 'entity';
 
 export interface Kind {
   name: string;
   tag: KindTag;
   doc: string;
-  /** A material that is also a place (holds). */
+  /** Has a `location` (a place or a carrier) and moves continuously. */
+  located: boolean;
+  /** Other entities can be located on it. A carrier is not a place. */
+  carries?: string[] | 'many';
+  /** A place that takes several things. */
   holds?: string[] | 'many';
   fields: FieldDecl[];
   places: PlaceDecl[];
@@ -24,6 +28,8 @@ export interface KnowledgeItem { name: string; owner: string; facts: Fact[]; doc
 export interface ModuleDef {
   name: string;
   doc: string;
+  /** The questions this module answers. Scenarios play them; the module never implements them. */
+  decides: string[];
   owns: string[];
   needs: string[];
   receives: string[];
@@ -31,11 +37,14 @@ export interface ModuleDef {
   commands: { kind: string; action: string; area?: string }[];
 }
 
+/** States and allowed transitions of one state field (`Cargo.status`). The first state is initial. */
+export interface LifecycleDef { kind: string; field: string; doc: string; states: string[]; transitions: Transition[] }
+
 export interface MessageDef { name: string; fields: FieldDecl[] }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
-  kind: 'leak' | 'unknowable-send' | 'model';
+  kind: 'leak' | 'unknowable-send' | 'owned-twice' | 'model';
   subject: string;
   detail: string;
 }
@@ -48,15 +57,21 @@ export interface Model {
   modules: Map<string, ModuleDef>;
   messages: Map<string, MessageDef>;
   constraints: ConstraintDef[];
+  /** Keyed by `Kind.field`. */
+  lifecycles: Map<string, LifecycleDef>;
   /** Layout and scenario instances, in declaration order (layout first). */
   instances: Instance[];
   areas: Map<string, Expr[]>;
+  /** The layout's logical map (unresolved; the runtime resolves names to places and devices). */
+  edges: Edge[];
+  /** Map nodes that stand for several places. */
+  nodeGroups: LayoutFile['nodes'];
   scenario: Scenario;
   findings: Finding[];
 }
 
-export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Bool', 'Point', 'Path', 'Text', 'Place', 'Material', 'Device']);
-const supertypes: Record<KindTag, string> = { material: 'Material', place: 'Place', device: 'Device', entity: 'Entity' };
+export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Bool', 'Point', 'Path', 'Text', 'Place', 'Location', 'Entity', 'Device']);
+const supertypes: Record<KindTag, string> = { place: 'Place', device: 'Device', entity: 'Entity' };
 
 export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string): Model {
   const scenario = resolveScenario(scenarios, scenarioName);
@@ -68,24 +83,41 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     modules: new Map(),
     messages: new Map(),
     constraints: [],
+    lifecycles: new Map(),
     instances: [...layout.instances, ...scenario.instances],
     areas: new Map(layout.areas.map((area) => [area.name, area.members])),
+    edges: layout.edges ?? [],
+    nodeGroups: layout.nodes ?? [],
     scenario,
     findings: [],
   };
   for (const decl of system.decls) {
     switch (decl.d) {
       case 'type': case 'enum': model.types.set(decl.name, decl); break;
-      case 'material': case 'place': case 'device': case 'entity':
+      case 'place': case 'device': case 'entity':
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, holds: decl.holds, fields: decl.fields, places: decl.places,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, holds: decl.holds, fields: decl.fields, places: decl.places,
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
       case 'knowledge': model.knowledge.set(decl.name, { name: decl.name, owner: decl.owner, facts: decl.facts, doc: decl.doc }); break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, owns: decl.owns, needs: decl.needs, receives: decl.receives, sends: decl.sends, commands: decl.commands }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, decides: decl.decides, owns: decl.owns, needs: decl.needs, receives: decl.receives, sends: decl.sends, commands: decl.commands }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
+      case 'lifecycle': {
+        const states: string[] = [];
+        for (const t of decl.transitions) for (const state of [t.from, t.to]) if (!states.includes(state)) states.push(state);
+        model.lifecycles.set(`${decl.name}.${decl.field}`, { kind: decl.name, field: decl.field, doc: decl.doc, states, transitions: decl.transitions });
+        break;
+      }
+    }
+  }
+  // A lifecycle declares its state field, starting in the first state, unless the kind declares it.
+  for (const lifecycle of model.lifecycles.values()) {
+    const kind = model.kinds.get(lifecycle.kind);
+    if (kind && !kind.fields.some((field) => field.name === lifecycle.field)) {
+      const at = lifecycle.transitions[0].at;
+      kind.fields.push({ name: lifecycle.field, type: { t: 'symbol' }, state: true, init: { k: 'name', name: lifecycle.states[0], src: lifecycle.states[0] }, at });
     }
   }
   check(model);
@@ -119,13 +151,17 @@ function resolveScenario(file: ScenarioFile, name?: string): Scenario {
 
 // ------------------------------------------------------------------ types and knowledge coverage
 
-/** Is `kind` the same as, or a subtype of, `type`? */
+export function isLocated(model: Model, kind: string): boolean {
+  return Boolean(model.kinds.get(kind)?.located);
+}
+
+/** Is `kind` the same as, or a subtype of, `type`? A `Location` is a place or a carrier. */
 export function isSubtype(model: Model, kind: string, type: string): boolean {
   if (kind === type) return true;
   const decl = model.kinds.get(kind);
   if (!decl) return false;
   if (supertypes[decl.tag] === type) return true;
-  return type === 'Place' && Boolean(decl.holds);
+  return type === 'Location' && (decl.tag === 'place' || Boolean(decl.carries));
 }
 
 function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Set<string>()): Set<string> {
@@ -135,8 +171,9 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
     case 'symbol': return into;
     case 'named': {
-      if (builtinTypes.has(type.name) && type.name !== 'Place' && type.name !== 'Material') return into;
+      if (builtinTypes.has(type.name) && !['Place', 'Location'].includes(type.name)) return into;
       into.add(type.name);
+      if (type.name === 'Location') into.add('Place');
       const decl = model.types.get(type.name);
       if (decl && !seen.has(type.name)) {
         seen.add(type.name);
@@ -149,14 +186,20 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
 }
 
 export function fieldType(model: Model, kind: string, field: string): TypeRef | undefined {
-  if (field === 'place' && (isSubtype(model, kind, 'Material') || kind === 'Material')) return { t: 'named', name: 'Place' };
+  if (field === 'location' && (isLocated(model, kind) || kind === 'Entity')) return { t: 'named', name: 'Location' };
   return model.kinds.get(kind)?.fields.find((decl) => decl.name === field)?.type;
 }
 
-/** Type names a knowledge fact makes known: the kind itself and the types of the facts it names. */
+/**
+ * Type names a knowledge fact makes known: the kind itself and the types of the facts it names. A
+ * field fact on a supertype (`Entity.location`) makes known only the kinds that have that field.
+ */
 export function factTypes(model: Model, fact: Fact): Set<string> {
-  const into = new Set([fact.kind]);
   const kind = model.kinds.get(fact.kind);
+  const into = new Set(kind || !fact.field ? [fact.kind] : []);
+  if (fact.field && !kind) {
+    for (const k of model.kinds.values()) if (isSubtype(model, k.name, fact.kind) && fieldType(model, k.name, fact.field)) into.add(k.name);
+  }
   if (fact.field) {
     const type = fieldType(model, fact.kind, fact.field);
     if (type) typeNames(model, type, into);
@@ -198,6 +241,20 @@ function check(model: Model): void {
       if (fact.area && !model.areas.has(fact.area)) finding('model', item.name, `unknown area ${fact.area}`);
     }
   }
+  // One owner per fact: two items with different owners must not name the same field of the same
+  // kind (facts restricted to different areas are taken as disjoint).
+  const items = [...model.knowledge.values()];
+  items.forEach((a, k) => items.slice(k + 1).forEach((b) => {
+    if (a.owner === b.owner) return;
+    for (const fa of a.facts) for (const fb of b.facts) {
+      const kind = isSubtype(model, fa.kind, fb.kind) ? fa.kind : isSubtype(model, fb.kind, fa.kind) ? fb.kind : undefined;
+      if (!kind) continue;
+      const field = fa.field ?? fb.field;
+      const sameField = fa.field && fb.field ? fa.field === fb.field : !field || Boolean(fieldType(model, kind, field));
+      const disjoint = fa.area && fb.area && fa.area !== fb.area;
+      if (sameField && !disjoint) finding('owned-twice', `${fa.src} / ${fb.src}`, `owned by ${a.owner} (${a.name}) and ${b.owner} (${b.name})`);
+    }
+  }));
   for (const module of model.modules.values()) {
     for (const item of [...module.owns, ...module.needs]) {
       if (!model.knowledge.has(item)) finding('model', module.name, `unknown knowledge ${item}`);
@@ -211,6 +268,21 @@ function check(model: Model): void {
     }
     for (const message of [...module.receives, ...module.sends]) {
       if (!model.messages.has(message)) finding('model', module.name, `unknown message ${message}`);
+    }
+  }
+  for (const [name, lifecycle] of model.lifecycles) {
+    if (!model.kinds.has(lifecycle.kind)) finding('model', name, `unknown kind ${lifecycle.kind}`);
+    for (const t of lifecycle.transitions) {
+      if ('by' in t.cause) {
+        const { module, decision } = t.cause.by;
+        if (!model.modules.get(module)?.decides.includes(decision)) finding('model', name, `${t.src}: ${module} does not declare decision ${decision}`);
+      }
+      if ('on' in t.cause && !model.messages.has(t.cause.on)) finding('model', name, `${t.src}: unknown message ${t.cause.on}`);
+    }
+  }
+  for (const rule of model.scenario.rules) {
+    if (rule.decision && rule.module && !model.modules.get(rule.module)?.decides.includes(rule.decision)) {
+      finding('model', `${rule.module}.${rule.decision}`, `a scenario step plays a decision ${rule.module} does not declare`);
     }
   }
   // Messages: every field must be knowledge its receiver needs (otherwise a leak) and its sender has.

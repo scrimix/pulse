@@ -53,7 +53,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after', 'send',
-  'move', 'wait', 'forall', 'exists', 'let', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix',
+  'move', 'wait', 'forall', 'exists', 'let', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -205,6 +205,7 @@ function statementDoc(parts: Part[]): Doc {
     return [rule(head, true), head.length ? ' ' : '', blockDoc(parts[blockIndex] as Block), inline(tail)];
   }
   const tokens = parts as Tok[];
+  if (isName(tokens[0], 'node') && isPunct(tokens[2], ':')) return nodeDoc(tokens);
   const colon = isPunct(tokens[1], ':') ? 1 : isName(tokens[1]) && isPunct(tokens[2], ':') ? 2 : -1;
   if (colon > 0 && topLevel(tokens, (t) => isPunct(t, '=>')) < 0 && !keywords.has(tokens[0].text)) return entryDoc(tokens, colon);
   return rule(tokens, false);
@@ -213,11 +214,27 @@ function statementDoc(parts: Part[]): Doc {
 /** `head => body`: a rule arrow at top level breaks before `=>` (kept when the source broke there). */
 function rule(tokens: Tok[], beforeBlock: boolean): Doc {
   const arrow = topLevel(tokens, (t) => isPunct(t, '=>'));
-  if (arrow < 0) return expression(tokens);
+  if (arrow < 0) return transition(tokens);
   const head = expression(tokens.slice(0, arrow));
   if (beforeBlock && arrow === tokens.length - 1) return [head, ' =>'];
   const brk = tokens[arrow].newlines > 0 ? hardline : line;
   return group([head, indent([brk, '=> ', expression(tokens.slice(arrow + 1))])]);
+}
+
+/** A map node: `node name: members` and, when too long, its outline on the next line. */
+function nodeDoc(tokens: Tok[]): Doc {
+  const outline = tokens.findIndex((t) => isName(t, 'outline'));
+  if (outline < 0) return inline(tokens);
+  return group([inline(tokens.slice(0, outline)), indent([line, inline(tokens.slice(outline))])]);
+}
+
+/** A lifecycle transition breaks before its `when` condition and before its `guard`. */
+function transition(tokens: Tok[]): Doc {
+  if (!isPunct(tokens[1], '->')) return expression(tokens);
+  const splits = tokens.map((t, k) => (k > 0 && (isName(t, 'when') || isName(t, 'guard')) ? k : -1)).filter((k) => k > 0);
+  if (!splits.length) return expression(tokens);
+  const pieces = [tokens.slice(0, splits[0]), ...splits.map((k, n) => tokens.slice(k, splits[n + 1]))];
+  return group([inline(pieces[0]), ...pieces.slice(1).map((piece) => indent([line, inline([piece[0]]), ' ', expression(piece.slice(1))]))]);
 }
 
 function entryDoc(tokens: Tok[], colon: number): Doc {

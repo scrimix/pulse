@@ -13,7 +13,7 @@ Architectural problems come from **interactions**. A design is wrong when locall
 ## Files
 A model is three files:
 - [`furniture-line.pulse`](../src/models/furniture/furniture-line.pulse): kinds, devices, knowledge, modules, messages, constraints. No coordinates.
-- [`furniture-line.layout.pulse`](../src/models/furniture/furniture-line.layout.pulse): equipment instances with points, paths, reach and durations, grouped into areas.
+- [`furniture-line.layout.pulse`](../src/models/furniture/furniture-line.layout.pulse): equipment instances with points, paths, reach and durations, grouped into areas, and the logical map.
 - [`furniture-line.scenario.pulse`](../src/models/furniture/furniture-line.scenario.pulse): initial state, world inputs, example decisions, horizon, and variations (`extends` / `without`).
 
 Commands: `pnpm scenario src/models/furniture/furniture-line.scenario.pulse [Name | --all] [--brief]` prints the trace, violations and knowledge usage; `pnpm parse <scenario file>` prints static findings; `pnpm format` formats every `.pulse` file (a test fails on unformatted files); `pnpm dev` opens the player.
@@ -21,21 +21,49 @@ Commands: `pnpm scenario src/models/furniture/furniture-line.scenario.pulse [Nam
 ## Language
 
 ### World
-- **material**: things that move (`Part`, `Shield`, `Pallet`). Every material has a `place`. A material declared `holds …` is also a place: its contents move with it.
-- **place**: where material can be (`ShelfSlot`, `PalletBed`, `RailStop`). Devices also declare sub-places (`place grip at tool;`, `place entry at first(path);`); a sub-place's point can move with the device.
+- **entity**: a domain thing with identity and state, physical or not (`Part`, `Cargo`, `FurnitureSet`). Traits say what it can do:
+  - `located`: it has a `location` and moves continuously (`Part`, `Shield`, `Cargo`).
+  - `carries …`: other entities can be located on it and move with it (a `Cargo` carries its shield and parts). **A carrier is not a place.** A `Location` is a place or a carrier.
+  Who owns an entity's facts is said by knowledge items, per field, not by the keyword: the world owns where a cargo is, Palletization owns its plan and status.
+- **place**: where things can be (`ShelfSlot`, `PalletBed`, `RailStop`, `ShieldZone` where empty shields are piled); `holds many` marks a place that takes several things. Devices also declare sub-places (`place grip at tool;`, `place entry at first(path);`); a sub-place's point can move with the device. Places are the nodes of the logical map.
 - **device**: equipment with fields, state, timed **actions** and **physics** (`when` lines). Action steps:
-  - `move field to point over d` and `move material to place [along path] over d` are **simulated transitions** (durations come from the layout: `cycle / 3` per arm stroke, `pathLength(path) / speed` on a belt, `distance / speed` on the rail): the value interpolates linearly; a moving material is in a transit place owned by the device.
-  - `x.place = p`, `field = v` are instant transitions; `wait d`; `forall … : step`.
+  - `move field to point over d` and `move thing to location [along path] over d` are **simulated transitions** (durations come from the layout: `cycle / 3` per arm stroke, `pathLength(path) / speed` on a belt, `distance / speed` on the rail): the value interpolates linearly; a moving thing is in a transit place owned by the device.
+  - `x.location = p`, `field = v` are instant transitions; `wait d`; `forall … : step`.
 - Devices **do what they are told**: actions have no guards. A robot told to reach too far reaches too far; the constraint reports it.
-- Positions are derived: `point(m)` is the point of `m.place`. We do not track a part in the air; we record device state transitions and interpolate between them.
+- Positions are derived: `point(m)` is the point of `m.location`. We do not track a part in the air; we record device state transitions and interpolate between them.
+
+### Logical map
+The layout declares which device can move things between which places:
+```
+map {
+  node rack1: R1S1, R1S2;                                // one node for several places
+  rackFeed12.end -> rack1, rack2 by WarehouseRobot1;     // each from to each to
+  rack1, rack2 -> upperFeed.entry, central.entry by WarehouseRobot1;
+  chariot.deck -> zone1, zone2, zone3, zone4 by chariot;
+}
+```
+Places in the map are its **nodes** (including device sub-places such as belt ends and the chariot deck, which moves). A `node` can stand for several places: a rack is one node, while the slot stays a part's location. Node grain and location grain are separate choices; the map is as coarse as the architecture needs. Edges are **declared**, never derived: the map is a design statement, and geometry checks it. The runtime records a **hop** each time a located thing arrives at a node from another node, with the device that moved it; grips and transits are passed through, and a place inside a grouped node is at that node; a thing on a carrier is at the carrier's node (it does not hop when the carrier moves). Device actions can follow the map: a belt's `release` moves a thing to `nextNode(end, self)`, the one node its edge from the end leads to (none or several is a model error). A node's `outline` in the layout is drawing only. The model judges hops and edges with ordinary constraints over `hops(Kind)`, `edges(Kind)` and `edge(from, to, device)`:
+- `MovesAlongEdges`: every hop follows an edge of the device that made it.
+- `EdgesWithinReach`: every robot edge is within the robot's reach, for every place a node stands for (`members(node)`) (checked from the first instant, so a bad map shows before anything moves).
 
 ### Knowledge and modules
-- `knowledge Name { owner: Module | world; facts: Kind.field [within area], Kind, …; }` names a piece of knowledge. The world owns physical facts; modules own what they decide and remember. Facts can be restricted to an **area** of the layout (`Material.place within storage`).
-- `module Name { owns: …; needs: …; receives: …; sends: …; commands: Kind.action [within area], …; }`. The comment above a module states what it decides.
+- `knowledge Name { owner: Module | world; facts: Kind.field [within area], Kind, …; }` names a piece of knowledge. The world owns physical facts; modules own what they decide and remember. Facts can be restricted to an **area** of the layout (`Entity.location within storage`). A field fact on a supertype makes known only the kinds that have the field: `Entity.location` makes parts, shields and cargos known, not furniture sets.
+- `module Name { decides: …; owns: …; needs: …; receives: …; sends: …; commands: Kind.action [within area], …; }`. `decides` names the questions the module answers (`startCargo`, `chooseLine`); the comment above the module says them in words. Scenarios play decisions; nothing implements them.
 - Needed world knowledge is sensed instantly (staleness is a later opt-in). Knowledge owned by another module reaches a module only by message.
 
+### Lifecycles
+```
+lifecycle Cargo.status {
+  Created -> Active by Palletization.composeCargo;              // a decision
+  Active -> Ready when forall c in set.components: assigned[c.id] != none;   // a consequence of a fact
+  Ready -> Palletizing by Palletization.startCargo guard <condition>;
+  Outputting -> Done on CargoShipped;                           // a consequence of a message
+}
+```
+A lifecycle declares the states of one state field and its allowed transitions; the field is added to the kind, starting in the first state. A transition is either a **decision** (`by Module.decision`) or a **consequence** (`on Message`, `when condition`); a `guard` is what must hold when a decision is made. Inside conditions, names resolve to the entity's own fields, and `self` is the entity.
+
 ### Scenario steps
-`Module[label]: at t | on Message(field: pattern…) | when condition [after d] => decision;`. A decision sends messages, commands devices, or writes the module's own state. `$x` binds a message field or, in `when`, ranges over all material. A `when` step fires each time its condition becomes true for a binding.
+`Module[.decision][label]: at t | on Message(field: pattern…) | when condition [after d] => body;`. `.decision` names the declared decision the step plays; bookkeeping steps (recording an allocation) play none. A decision sends messages, commands devices, or writes the module's own state. `$x` binds a message field or, in `when`, ranges over all located entities. A `when` step fires each time its condition becomes true for a binding.
 
 ### Expressions
 Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`, `=>`, `is Type`, `in`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `a is prefix of b`, `~=` (tolerance 0.001), and time: `φ at t`, `first time φ`, `became(φ)`, `continuous(e)`, `entryOrder(place, Kind)`, `actions(Kind.action)`, `running(a)`, `start(a)`.
@@ -45,13 +73,14 @@ Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`
 - **Constraints are checked after every event and never enforced.** A top-level `forall` reports one violation per failing item; a violation opens when the item fails and closes at the first event where it holds again.
 - `continuous(e)` compares `e` just before and just after the event at the same instant: a place change between two places that do not coincide is a jump. Motion between events is linear, so checking at transition instants is exact for continuity. **Bounds on moving values (reach) are checked at transition instants only**: a tool path that leaves the reach circle mid-move is reported when the move ends, and the violation closes at the next event, which is when the check next runs.
 - **Knowledge checks run when a step fires**: every fact its trigger and decision read must be covered by the module's owned or needed items (including the area restriction); every instance it names must be of a kind the module knows, and every place it names must lie in an area it knows; sends, commands and writes must be declared (`sends`, `commands … within`, owned knowledge). A failure is a **knowledge violation**; the decision still executes.
-- **Static checks**: knowledge owners and facts exist; a message field whose type the receiver has no knowledge about is a **leak**; a field the sender has no knowledge about is an **unknowable send**.
+- **Lifecycle checks run on every write to a lifecycle field**, before the write: the transition must be declared; a `by` transition must be written by a step playing that decision, an `on` transition by a step triggered by that message, and a `when` condition must hold; the guard must hold. Conditions and guards are evaluated by the runtime, not read by the module, so they do not count as module knowledge. A failure is a **lifecycle violation**; the write still happens. The run also counts how often each declared decision was played.
+- **Static checks**: knowledge owners and facts exist; **each fact has one owner** (two items with different owners naming the same field of the same kind, in overlapping areas, are reported as `owned-twice`); writes are checked per field (Palletization may write `Cargo.status`, not `Cargo.location`); lifecycle `by` decisions are declared by their module and `on` messages exist; scenario steps play only declared decisions; a message field whose type the receiver has no knowledge about is a **leak**; a field the sender has no knowledge about is an **unknowable send**.
 - **Usage**: the run records which facts each module actually used per knowledge item. Declared but unused knowledge (over-knowledge) and knowledge shared by several modules are reported. This is the knowledge split derived from the task, next to the declared one.
 - Deterministic: (model, scenario) gives the same trace. Arrivals are shuffled by their own seed (mulberry32, Fisher–Yates).
 
 ## What the furniture line shows
 - **Geometry** is traced from the plant layout drawing at 1 px = 1 cm; plant codes are in layout comments (K2 rack feed, R1_x warehouse robots in rack rings N1_x, K5/K6 infeeds, F2/F1 CNC lines, K4/K3 stacked central belts, R2_x pallet robots, P zones, V1 chariot, H1_x shield gantries over S stacks). Not modeled yet: Z1_1, B1_1, K1, G1, G2, V2, I1, Q1/Q2, K7, M1, N2 and the A/B/C marks.
-- **Timing** (layout file): a robot transfer is a 20 s cycle (known). Belts 0.2 m/s, CNC lines 8 cm/s with 30 s setup, chariot 0.3 m/s, deck 8 s, gantry 0.4 m/s with a 3 s lift are assumptions until measured. One blank arrives every 30 s; decisions take 1–2 s. A cabinet set takes about 7.5 minutes.
+- **Timing** (layout file): a robot transfer is a 20 s cycle (known). Belts 0.2 m/s, CNC lines 8 cm/s with 30 s setup, chariot 0.3 m/s, deck 8 s, gantry 0.4 m/s with a 3 s lift are assumptions until measured. One part arrives every 30 s; decisions take 1–2 s. A cabinet set takes about 7.5 minutes.
 - **CNC lines are through-feed**: a robot sets the part on the infeed (K5/K6); Machining loads a program and releases the part into the CNC line, which mills it while carrying it to the pickup end.
 - **Gantries ride rails**: the carriage moves along the rail and the lift goes down and up; `GantryOnRail` checks that it never leaves the rail.
 - **CabinetShift**: the cabinet set is stored, milled on the upper line, packed in order and shipped. Two design findings, kept visible:
@@ -59,8 +88,9 @@ Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`
   - `ArmReach` 259 > 180 for WarehouseRobot2 delivering Top01 to the upper infeed: Machining chooses lines without knowing where a part is stored, and only robot 2 serves rack 3.
 - **TopToLowerLane**: Top01 on the lower line. Robot 2 reaches the lower infeed, but the lower pallet robot cannot reach zone 1 (209 > 180): the reach problem moves to the pallet side.
 - **PalletizationWatchesStorage**: Palletization starts by looking at shelf slots: a knowledge violation (it reads storage positions and names slots).
-- **StartBeforeFullSet**, **PartsBeforeShield**, **WrongPackingOrder**, **Teleport**: each breaks one obligation, quality or physical constraint. In Teleport a robot then grips where a moving part was, a second jump that follows from the first bad decision.
-- Usage in CabinetShift: Warehouse declares `Blanks` and `Allocation` but never uses them: its example decisions pair requests with parts by literal id without looking at a blank. Either the scenario should match blanks, or the boundary is wider than the task needs.
+- **Cargo lifecycle** in CabinetShift: Created → Active → Ready → Palletizing → Outputting → Done, every transition clean. `startCargo` is the only real decision after composition; Ready, Outputting and Done are consequences.
+- **StartBeforeFullSet**: Active → Palletizing is not a transition (a lifecycle violation; this replaced the `FullSetBeforePalletizing` constraint, now the start guard). **PartsBeforeShield**: `ShieldUnderParts`. **WrongPackingOrder**: `CorrectFurnitureSet`, and the Outputting condition fails. **Teleport**: two jumps (a robot then grips where a moving part was); also, Palletization starts the cargo on allocation messages while Left01 is already off its shelf, and the start guard catches it. That is a first sign of state drift: the module's picture comes from messages and the world has moved on.
+- Usage in CabinetShift: Warehouse declares `PartSpecs` and `Allocation` but never uses them: its example decisions pair requests with parts by literal id without looking at a part spec. Either the scenario should match specs, or the boundary is wider than the task needs.
 
 ## Decisions
 - **Modules are defined from the outside.** Decisions live in scenarios as examples, permanently. Rejected: module rules (`when … do`, `choose … by`), which would turn the sketch into an implementation.
@@ -70,6 +100,11 @@ Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`
 - **`Arm` for robots, `Gantry` for the shield gantries, `CncLine` for through-feed machines.** The chariot's deck transfers are a separate action checked by `DeckReach` over recorded actions.
 - **Geometry and timing live once**, in the layout file, and the player draws from it: belts with rollers, CNC portals, rack arcs, rails, robots as two fixed-length links (they bend, never stretch), gantries as bridges on their rails. Knowledge areas are an optional overlay. The system view is a **sequence diagram** (module lifelines; messages as arrows, commands and own-state writes on the deciding module, alerts in red; newest at the bottom), drawn in screen pixels. Rejected: modules as boxes on a circle with channels, which hid the messages and shrank the text.
 - **Violations are alerts, not panels.** The player shows them as timeline markers, toasts over the floor while they last, and red rings on the equipment; the full lists live in tabs with the trace, knowledge and static findings.
+- **One `entity` keyword with traits** (2026-12-04). Rejected: `material` as a separate kind (too specific to factories, and ownership is already said by knowledge items); a carrier as a place (`Pallet holds …` made a pallet a place, which it is not: things are located *on* it). The pallet and the planned cargo were merged: the cargo is the physical stack, with world-owned location and contents and a Palletization-owned plan. A separate pallet carrier is not modeled.
+- **The logical map is declared in the layout, and geometry checks it** (2026-12-04). Rejected: edges derived from reach (the map could then never disagree with the layout, and it is the plant's real topology, not a consequence of geometry); edges as standalone objects with devices assigned later. Devices do not own nodes; they serve edges. A rack is one node, not one node per slot (the slot choice is Warehouse's detail); the slot is still the location, and a slot's rack is said once, in the map (the `rack` field on `ShelfSlot` was removed). For the same reason the `Rack` device (an outline only the player read) and `Conveyor.next` (the hand-over the map now declares) were removed: geometry for drawing lives in the layout, and each fact is stated once. The runtime only records hops; the furniture model's constraints decide what a valid move is. With the map, the reach finding in CabinetShift is also a logical one: robot 2 has no edge to the upper infeed.
+- **Lifecycles are checked, never performed.** Scenario steps write the status; the runtime only judges each write. Rejected: the runtime applying consequence transitions itself (that is module logic). Status flags (`started`, `complete`) were replaced by the lifecycle, and `FullSetBeforePalletizing` became the start guard.
+- **Decisions are responsibilities, state changes are one possible effect.** A decision may only send or command (Machining choosing a lane writes nothing); a state change may be a consequence nobody decided (Active → Ready).
+- **No CargoService** (2026-12-04): as a separate module it would decide 2 of the cargo's transitions and relay the rest by message. The cargo and its lifecycle stay with Palletization.
 - **Formatting is a tool, not a convention**: `pnpm format`, enforced by a test. The formatter shares the lexer and lays out expressions without a grammar (quantifier headers, `let … in`, `=>` / `or` / `and`, brackets).
 - **Rewrite from scratch (2026-12-03).** The previous furniture pipeline, palletizer example, `core/sim.ts`, coherence analysis and player were removed; their uncommitted state is in git stash `pre-rewrite snapshot`. The palletizer deadlock example is to be ported to `.pulse`.
 
@@ -79,14 +114,18 @@ Typed references (`plan.pallet.complete`), `forall/exists x in S [where c]: …`
 3. **Sensing is instant and exact.** Staleness, often what breaks real systems, needs an opt-in delay.
 4. **FIFO tie-break** for simultaneous events can hide races.
 5. **Bounds are checked at transition instants** (see Semantics).
-6. **Free variables in `when` range over material only.**
-7. **Unknown names are symbols.** A typo in a symbol is not reported.
-8. **Areas are flat lists**; a place inside a material (a pallet) is in whatever area that material is in.
+6. **Constraints over history stay open.** A constraint quantifying over past hops or actions (`MovesAlongEdges`, `DeckReach`) keeps a violation open until the end of the run: the bad move remains in the history. The start time is the meaningful part.
+7. **Free variables in `when` range over located entities only.**
+8. **Unknown names are symbols.** A typo in a symbol is not reported.
+9. **Areas are flat lists**; a thing on a carrier (a part on a cargo) is in whatever area the carrier is in.
 
 ## Holes in the furniture model
-Shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, concurrent reservations, `release` onto a section that is not free, what the two central belts K4 and K3 carry and K3's direction (no scenario uses them yet), the second chariot V2, the split of work between the two warehouse robots, and measured belt, CNC and chariot timings.
+A cargo with parts of several sets (the sketch has one set per cargo), zone preparation as a cargo state, shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, concurrent reservations, `release` onto a section that is not free, what the two central belts K4 and K3 carry and K3's direction (no scenario uses them yet), the second chariot V2, the split of work between the two warehouse robots, and measured belt, CNC and chariot timings.
 
 ## Open questions
+- **Map, next step**: node capacities (today separate constraints per kind of place). Not yet justified by any run: routes as decisions (no scenario has moves competing for edges) and map knowledge per module (areas already cover position knowledge; only a decision that depends on topology would need it).
+- Next: world **signals** (sensors and device events, without part identity) that modules subscribe to instead of sensing instantly, module-owned **copies** (`mirrors`) of world facts with drift reporting, **stuck** detection on lifecycles, and scenario **disturbances** (parts removed or swapped, messages lost or late).
+- Decision-level knowledge: should a decision declare the knowledge it uses, narrower than its module's?
 - Is area the right grain for position knowledge, or should it follow what the scenarios actually use (see Usage)?
 - Opt-in read delay and staleness.
 - Seed sweeps and a summary across variations.

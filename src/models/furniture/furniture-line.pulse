@@ -1,5 +1,5 @@
-// Furniture line: blanks arrive from the MLL, are stored in a shared warehouse, milled to a furniture
-// set's layout, and packed in set order onto a shielded pallet that a chariot ships out.
+// Furniture line: parts arrive from the MLL, are stored in a shared warehouse, milled to a furniture
+// set's layout, and stacked in set order into a cargo on a shield, which a chariot ships out.
 //
 // The system modules are black boxes: each states what it decides (in words), what knowledge it owns
 // and needs, which messages cross its boundary and which devices it commands. Scenarios play example
@@ -7,11 +7,11 @@
 // Instances and geometry: furniture-line.layout.pulse. Example decisions: furniture-line.scenario.pulse.
 
 system FurnitureLine {
-  // ------------------------------------------------------------------ world: material and places
+  // ------------------------------------------------------------------ world: things and places
 
-  type Blank { kind: PartKind; color: Color; size: Size; lining: Lining?; }
+  type PartSpec { kind: PartKind; color: Color; size: Size; lining: Lining?; }
   type Lining { plastic: Plastic; side: Side; }
-  type Component { id: ComponentId; blank: Blank; layout: Layout; }
+  type Component { id: ComponentId; spec: PartSpec; layout: Layout; }
   type PartKind = symbol;
   type Color = symbol;
   type Plastic = symbol;
@@ -21,58 +21,55 @@ system FurnitureLine {
   type Size = (Length, Length);
   enum Side { left, right }
 
-  material Part {
-    blank: Blank;
+  // `located` entities have a location (a place, or an entity that carries them) and move
+  // continuously. What is located on a carrier moves with it.
+  entity Part located {
+    spec: PartSpec;
     state milled: Layout? = none;
   }
-  material Shield;
-  // A pallet is itself a place: its shield and parts are inside it and move with it.
-  material Pallet holds Part, Shield;
+  entity Shield located;
 
-  place Source; // where blanks enter the line
-  place ShelfSlot { rack: Rack; }
-  place ShieldStack holds many;
-  place PalletBed { dock: RailStop; } // a palletizing zone: where a pallet stands
+  place Source; // where parts enter the line
+  place ShelfSlot; // which rack a slot is in: the layout's map
+  place ShieldZone holds many; // where empty shields are piled
+  place PalletBed { dock: RailStop; } // a palletizing zone: where a cargo is stacked
   place RailStop;
 
   // ------------------------------------------------------------------ world: devices
-  // Actions are timed. `move field to value over d` and `move material to place [along path] over d`
-  // are simulated transitions, interpolated for the view and the constraints; `x.place = p` is an
+  // Actions are timed. `move field to value over d` and `move thing to location [along path] over d`
+  // are simulated transitions, interpolated for the view and the constraints; `x.location = p` is an
   // instant transition. Devices do what they are told: no guards. `when` lines are device physics.
 
-  // A storage rack; `outline` is its footprint (the racks are arcs around their robot).
-  device Rack { outline: Path; }
-
-  // Belts run continuously: material put on the entry rides to the end and waits there.
-  // `release` lets it pass onto the next section, whose entry is at the same point.
+  // Belts run continuously: a thing put on the entry rides to the end and waits there.
+  // `release` lets it pass onto the next section: the node the belt's edge from its end leads to in
+  // the layout's map.
   device Conveyor {
     path: Path;
     speed: Number; // floor units per second
-    next: Device?;
     place entry at first(path);
     place end at last(path);
-    when $m.place == entry => move $m to end along path over pathLength(path) / speed;
-    action release(m: Material) { m.place = next.entry; }
+    when $m.location == entry => move $m to end along path over pathLength(path) / speed;
+    action release(m: Entity) { m.location = nextNode(end, self); }
   }
 
-  // A robot: a tool that picks material and puts it into a place. A full cycle (reach to the
-  // material, carry it, return) takes `cycle`.
+  // A robot: a tool that picks a thing up and puts it down at a location. A full cycle (reach to the
+  // thing, carry it, return) takes `cycle`.
   device Arm {
     base: Point;
     reach: Length;
     cycle: Duration;
     state tool: Point = base;
     place grip at tool;
-    action transfer(m: Material, to: Place) {
+    action transfer(m: Entity, to: Location) {
       move tool to point(m) over cycle / 3;
-      m.place = grip;
+      m.location = grip;
       move tool to point(to) over cycle / 3;
-      m.place = to;
+      m.location = to;
       move tool to base over cycle / 3;
     }
   }
 
-  // A through-feed CNC line: material entering it is carried along the machine and milled with the
+  // A through-feed CNC line: a part entering it is carried along the machine and milled with the
   // loaded program on the way. It waits at the end like a belt. Loading a program takes `setup`.
   device CncLine {
     path: Path;
@@ -81,7 +78,7 @@ system FurnitureLine {
     state program: Layout? = none;
     place entry at first(path);
     place end at last(path);
-    when $m.place == entry => {
+    when $m.location == entry => {
       move $m to end along path over pathLength(path) / speed;
       $m.milled = program;
     }
@@ -100,14 +97,14 @@ system FurnitureLine {
     state carriage: Point;
     state lift: Number = 0; // 0 up, 1 down
     place grip at carriage;
-    action transfer(m: Material, to: Place) {
+    action transfer(m: Entity, to: Location) {
       move carriage to point(m) over distance(carriage, point(m)) / speed;
       move lift to 1 over liftTime;
-      m.place = grip;
+      m.location = grip;
       move lift to 0 over liftTime;
       move carriage to point(to) over distance(carriage, point(to)) / speed;
       move lift to 1 over liftTime;
-      m.place = to;
+      m.location = to;
       move lift to 0 over liftTime;
     }
   }
@@ -125,7 +122,7 @@ system FurnitureLine {
       move pos to point(to) over distance(pos, point(to)) / speed;
       stop = to;
     }
-    action shift(m: Material, to: Place) { move m to to over deckTime; }
+    action shift(m: Entity, to: Location) { move m to to over deckTime; }
   }
 
   // ------------------------------------------------------------------ knowledge
@@ -133,98 +130,136 @@ system FurnitureLine {
   // Knowledge owned by another module reaches a module only through messages.
 
   knowledge SetComposition { owner: SetCatalog; facts: FurnitureSet; }
-  knowledge PackingProgress { owner: Palletization; facts: PackingPlan; }
+  knowledge PackingProgress {
+    owner: Palletization;
+    facts: Cargo.set, Cargo.zone, Cargo.shield, Cargo.components, Cargo.requests, Cargo.assigned,
+      Cargo.status;
+  }
   // Which stored part serves which request.
   knowledge Allocation { owner: Warehouse; facts: Reservation; }
 
-  knowledge Blanks { owner: world; facts: Part.blank; }
+  knowledge PartSpecs { owner: world; facts: Part.spec; }
   knowledge MachiningResult { owner: world; facts: Part.milled; }
-  knowledge StoragePosition { owner: world; facts: Material.place within storage; }
-  knowledge LinePosition { owner: world; facts: Material.place within machining, CncLine.program; }
-  knowledge PackingPosition { owner: world; facts: Material.place within packing; }
-  knowledge ShippingPosition { owner: world; facts: Material.place within shipping, Chariot.stop; }
+  knowledge StoragePosition { owner: world; facts: Entity.location within storage; }
+  knowledge LinePosition { owner: world; facts: Entity.location within machining, CncLine.program; }
+  knowledge PackingPosition { owner: world; facts: Entity.location within packing; }
+  knowledge ShippingPosition { owner: world; facts: Entity.location within shipping, Chariot.stop; }
 
   entity FurnitureSet {
     components: list Component; // in packing order
   }
-  entity PackingPlan {
+  // A stack of parts on a shield, built in a palletizing zone and shipped. The world owns where it is
+  // and what is on it; Palletization owns its plan and status. A cargo may in general hold parts of
+  // several sets; this sketch has one set per cargo (hole).
+  entity Cargo located carries Part, Shield {
     set: FurnitureSet;
-    pallet: Pallet;
     zone: PalletBed;
     shield: Shield;
     state components: list Component = []; // Palletization's copy of the set, from SetSpec
     state requests: map RequestId to ComponentId = {};
     state assigned: map ComponentId to Part = {};
-    state started: Bool = false;
-    state complete: Bool = false;
+  }
+
+  // A cargo's status. `by` transitions are module decisions, `on` and `when` transitions are
+  // consequences of a message or a fact. Scenario steps write the status; the run checks each write
+  // against these transitions and guards, and never makes or blocks one.
+  lifecycle Cargo.status {
+    Created -> Active by Palletization.composeCargo;
+    Active -> Ready when forall c in set.components: assigned[c.id] != none;
+    Ready -> Palletizing by Palletization.startCargo
+      guard forall c in set.components: assigned[c.id].location is ShelfSlot;
+    Palletizing -> Outputting
+      when entryOrder(self, Part) == map(c in set.components: assigned[c.id]);
+    Outputting -> Done on CargoShipped;
   }
   entity Reservation { request: RequestId; part: Part; }
 
   // ------------------------------------------------------------------ system modules
 
-  // Answers which components make a set, with their blanks and milling layouts.
+  // Answers which components make a set, with their part specs and milling layouts.
   module SetCatalog {
     owns: SetComposition;
     receives: GetSet;
     sends: SetSpec;
   }
 
-  // Plans each pallet: requests a blank per component, decides when a set may start, releases parts
-  // to machining in packing order, packs them, and declares the pallet complete. Does not know where
-  // parts are stored or which CNC lane mills them.
+  // Plans each cargo: composes it and requests a part per component, decides when it may start,
+  // releases parts to machining in packing order and packs them. Does not know where parts are
+  // stored or which CNC lane mills them.
   module Palletization {
+    decides: composeCargo, startCargo, releaseNext, pack;
     owns: PackingProgress;
     needs: PackingPosition;
-    receives: SetSpec, PartAllocated;
-    sends: GetSet, RetrievePart, Machine, NeedShield, PalletReady;
+    receives: SetSpec, PartAllocated, CargoShipped;
+    sends: GetSet, RetrievePart, Machine, NeedShield, CargoReady;
     commands: Arm.transfer within packing;
   }
 
-  // Takes blanks in from the MLL, chooses slots and robots, reserves stored parts for requests,
+  // Takes parts in from the MLL, chooses slots and robots, reserves stored parts for requests,
   // and delivers parts to the place machining asks for. Knows nothing about furniture sets.
   module Warehouse {
+    decides: store, allocate, deliver;
     owns: Allocation;
-    needs: Blanks, StoragePosition;
+    needs: PartSpecs, StoragePosition;
     receives: RetrievePart, Deliver;
     sends: PartAllocated;
     commands: Arm.transfer within storage, Conveyor.release within storage;
   }
 
   // Chooses a CNC line per part, loads its program, asks the warehouse to deliver the part to the
-  // line's infeed, and releases it into the machine. Does not know sets or pallets.
+  // line's infeed, and releases it into the machine. Does not know sets or cargos.
   module Machining {
+    decides: chooseLine, feed;
     needs: MachiningResult, LinePosition;
     receives: Machine;
     sends: Deliver;
     commands: CncLine.load, Conveyor.release within machining;
   }
 
-  // Stages shields onto pallets and ships finished pallets. Owns the chariot's route decisions.
+  // Stages shields into cargos and ships finished cargos. Owns the chariot's route decisions.
   module Shipping {
+    decides: stageShield, ship;
     needs: ShippingPosition;
-    receives: NeedShield, PalletReady;
+    receives: NeedShield, CargoReady;
+    sends: CargoShipped;
     commands: Gantry.transfer, Chariot.drive, Chariot.shift;
   }
 
   message GetSet { set: FurnitureSet; }
   message SetSpec { set: FurnitureSet; components: list Component; }
-  message RetrievePart { request: RequestId; blank: Blank; }
+  message RetrievePart { request: RequestId; spec: PartSpec; }
   message PartAllocated { request: RequestId; part: Part; }
   message Machine { part: Part; layout: Layout; }
-  message Deliver { part: Part; to: Place; }
-  message NeedShield { pallet: Pallet; zone: PalletBed; }
-  message PalletReady { pallet: Pallet; zone: PalletBed; }
+  message Deliver { part: Part; to: Location; }
+  message NeedShield { cargo: Cargo; zone: PalletBed; }
+  message CargoReady { cargo: Cargo; zone: PalletBed; }
+  message CargoShipped { cargo: Cargo; }
 
   // ------------------------------------------------------------------ constraints
   // Checked at every transition, never enforced.
 
   constraint NoTeleport {
     kind: physical;
-    formula { forall m in Material: continuous(point(m)) }
+    formula { forall m in Entity: continuous(point(m)) }
+  }
+  // Every move between two nodes of the layout's map follows an edge of the device that made it.
+  constraint MovesAlongEdges {
+    kind: physical;
+    formula { forall h in hops(Entity): edge(h.from, h.to, h.device) }
+  }
+  // The declared map agrees with the geometry: a robot edge stays within the robot's reach, for
+  // every place a node stands for (each slot of a rack).
+  constraint EdgesWithinReach {
+    kind: physical;
+    formula {
+      forall e in edges(Arm):
+        (forall p in members(e.from): distance(e.device.base, p) <= e.device.reach)
+        and forall p in members(e.to): distance(e.device.base, p) <= e.device.reach
+    }
   }
   constraint PartsEnterAtSource {
     kind: physical;
-    formula { forall p in Part: became(p.place != none) => p.place is Source }
+    formula { forall p in Part: became(p.location != none) => p.location is Source }
   }
   constraint GantryOnRail {
     kind: physical;
@@ -247,18 +282,18 @@ system FurnitureLine {
   constraint OnePartPerShelfSlot {
     kind: physical;
     // Slot occupancy only, not part fit.
-    formula { forall s in ShelfSlot: count(p in Part where p.place == s) <= 1 }
+    formula { forall s in ShelfSlot: count(p in Part where p.location == s) <= 1 }
   }
-  constraint OneMaterialPerGrip {
+  constraint OneThingPerGrip {
     kind: resource;
-    formula { forall a in Arm: count(m in Material where m.place == a.grip) <= 1 }
+    formula { forall a in Arm: count(m in Entity where m.location == a.grip) <= 1 }
   }
-  constraint OneMaterialPerConveyor {
+  constraint OneThingPerConveyor {
     kind: resource;
     // Section abstraction: no part-volume collisions.
     formula {
       forall c in Device where c is Conveyor or c is CncLine:
-        count(m in Material where m.place in c) <= 1
+        count(m in Entity where m.location in c) <= 1
     }
   }
   constraint OneActionPerDevice {
@@ -268,28 +303,18 @@ system FurnitureLine {
   constraint ShieldUnderParts {
     kind: obligation;
     formula {
-      forall p in Part where p.place is Pallet: exists s in Shield where s.place == p.place
-    }
-  }
-  constraint FullSetBeforePalletizing {
-    kind: obligation;
-    formula {
-      forall plan in PackingPlan where plan.started:
-        (
-          forall c in plan.set.components: plan.assigned[c.id].place is ShelfSlot
-        ) at first time plan.started
+      forall p in Part where p.location is Cargo: exists s in Shield where s.location == p.location
     }
   }
   constraint CorrectFurnitureSet {
     kind: quality;
     formula {
-      forall plan in PackingPlan:
-        let expected = map(c in plan.set.components: plan.assigned[c.id]) in
-        let packed = entryOrder(plan.pallet, Part) in
+      forall cargo in Cargo:
+        let expected = map(c in cargo.set.components: cargo.assigned[c.id]) in
+        let packed = entryOrder(cargo, Part) in
         packed is prefix of expected
-        and (plan.complete => packed == expected)
-        and forall c in plan.set.components where plan.assigned[c.id] in packed:
-            plan.assigned[c.id].blank == c.blank and plan.assigned[c.id].milled == c.layout
+        and forall c in cargo.set.components where cargo.assigned[c.id] in packed:
+            cargo.assigned[c.id].spec == c.spec and cargo.assigned[c.id].milled == c.layout
     }
   }
 }

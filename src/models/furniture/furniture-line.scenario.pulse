@@ -14,7 +14,7 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
           {
             id: left;
             layout: Cabinet600Left;
-            blank: {
+            spec: {
               kind: sidePanel;
               color: white;
               size: (600, 400);
@@ -24,7 +24,7 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
           {
             id: right;
             layout: Cabinet600Right;
-            blank: {
+            spec: {
               kind: sidePanel;
               color: white;
               size: (600, 400);
@@ -34,12 +34,12 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
           {
             id: top;
             layout: Cabinet600Top;
-            blank: { kind: topPanel; color: white; size: (600, 400); }
+            spec: { kind: topPanel; color: white; size: (600, 400); }
           }
         ];
     }
     Part Left01 {
-      blank: {
+      spec: {
         kind: sidePanel;
         color: white;
         size: (600, 400);
@@ -47,126 +47,134 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       };
     }
     Part Right01 {
-      blank: {
+      spec: {
         kind: sidePanel;
         color: white;
         size: (600, 400);
         lining: { plastic: pvc; side: right; }
       };
     }
-    Part Top01 { blank: { kind: topPanel; color: white; size: (600, 400); }; }
-    Shield Shield01 in ShieldStack1;
-    Pallet CabinetPallet in zone1;
-    PackingPlan CabinetPlan {
+    Part Top01 { spec: { kind: topPanel; color: white; size: (600, 400); }; }
+    Shield Shield01 in ShieldZone1;
+    Cargo CabinetCargo in zone1 {
       set: Cabinet600;
-      pallet: CabinetPallet;
       zone: zone1;
       shield: Shield01;
     }
 
     // ---------------------------------------------------------------- world inputs
 
-    // One blank every 30 s from the MLL. Seed 7 shuffles the batch: Right01, Top01, Left01.
+    // One part every 30 s from the MLL. Seed 7 shuffles the batch: Right01, Top01, Left01.
     arrivals Left01, Right01, Top01 at mll from 5s every 30s seed 7;
 
     // ---------------------------------------------------------------- example decisions
 
-    Palletization: at 0s => {
+    Palletization.composeCargo: at 0s => {
+      CabinetCargo.status = Active;
       send SetCatalog.GetSet(set: Cabinet600);
-      send Shipping.NeedShield(pallet: CabinetPallet, zone: zone1);
+      send Shipping.NeedShield(cargo: CabinetCargo, zone: zone1);
     }
     SetCatalog: on GetSet(set: $s) after 1s
       => send Palletization.SetSpec(set: $s, components: $s.components);
-    Palletization: on SetSpec(set: Cabinet600, components: $c) after 2s => {
-      CabinetPlan.components = $c;
-      CabinetPlan.requests = { CabinetLeft: left; CabinetRight: right; CabinetTop: top };
-      send Warehouse.RetrievePart(request: CabinetLeft, blank: $c[0].blank);
-      send Warehouse.RetrievePart(request: CabinetRight, blank: $c[1].blank);
-      send Warehouse.RetrievePart(request: CabinetTop, blank: $c[2].blank);
+    Palletization.composeCargo: on SetSpec(set: Cabinet600, components: $c) after 2s => {
+      CabinetCargo.components = $c;
+      CabinetCargo.requests = { CabinetLeft: left; CabinetRight: right; CabinetTop: top };
+      send Warehouse.RetrievePart(request: CabinetLeft, spec: $c[0].spec);
+      send Warehouse.RetrievePart(request: CabinetRight, spec: $c[1].spec);
+      send Warehouse.RetrievePart(request: CabinetTop, spec: $c[2].spec);
     }
 
-    // Shield staging: gantry H1_1 to the chariot, chariot to the zone 1 dock, deck into the pallet.
-    Shipping[stageShield]: on NeedShield(pallet: $p, zone: $z)
+    // Shield staging: gantry H1_1 to the chariot, chariot to the zone 1 dock, deck into the cargo.
+    Shipping.stageShield[stageShield]: on NeedShield(cargo: $p, zone: $z)
       => gantry1.transfer(Shield01, chariot.deck);
-    Shipping: when Shield01.place == chariot.deck after 1s => chariot.drive(zone1Dock);
-    Shipping: when chariot.stop == zone1Dock and Shield01.place == chariot.deck after 1s
-      => chariot.shift(Shield01, CabinetPallet);
+    Shipping.stageShield: when Shield01.location == chariot.deck after 1s
+      => chariot.drive(zone1Dock);
+    Shipping.stageShield: when chariot.stop == zone1Dock
+    and Shield01.location == chariot.deck after 1s
+      => chariot.shift(Shield01, CabinetCargo);
 
     // Intake and storage. Top01 continues to the second section because racks 3-4 have room.
-    Warehouse: when $p.place == mll after 1s => MllRobot.transfer($p, rackFeed12.entry);
-    Warehouse: when Right01.place == rackFeed12.end after 1s
+    Warehouse.store: when $p.location == mll after 1s => MllRobot.transfer($p, rackFeed12.entry);
+    Warehouse.store: when Right01.location == rackFeed12.end after 1s
       => WarehouseRobot1.transfer(Right01, R1S2);
-    Warehouse: when Left01.place == rackFeed12.end after 1s
+    Warehouse.store: when Left01.location == rackFeed12.end after 1s
       => WarehouseRobot1.transfer(Left01, R2S1);
-    Warehouse: when Top01.place == rackFeed12.end => rackFeed12.release(Top01);
-    Warehouse: when Top01.place == rackFeed34.end after 1s
+    Warehouse.store: when Top01.location == rackFeed12.end => rackFeed12.release(Top01);
+    Warehouse.store: when Top01.location == rackFeed34.end after 1s
       => WarehouseRobot2.transfer(Top01, R3S1);
 
-    // Allocation: each stored part is reserved for the request with its blank.
-    Warehouse: when Left01.place == R2S1
+    // Allocation: each stored part is reserved for the request with its spec.
+    Warehouse.allocate: when Left01.location == R2S1
       => send Palletization.PartAllocated(request: CabinetLeft, part: Left01);
-    Warehouse: when Right01.place == R1S2
+    Warehouse.allocate: when Right01.location == R1S2
       => send Palletization.PartAllocated(request: CabinetRight, part: Right01);
-    Warehouse: when Top01.place == R3S1
+    Warehouse.allocate: when Top01.location == R3S1
       => send Palletization.PartAllocated(request: CabinetTop, part: Top01);
     Palletization: on PartAllocated(request: CabinetLeft, part: $p)
-      => CabinetPlan.assigned[left] = $p;
+      => CabinetCargo.assigned[left] = $p;
     Palletization: on PartAllocated(request: CabinetRight, part: $p)
-      => CabinetPlan.assigned[right] = $p;
+      => CabinetCargo.assigned[right] = $p;
     Palletization: on PartAllocated(request: CabinetTop, part: $p)
-      => CabinetPlan.assigned[top] = $p;
+      => CabinetCargo.assigned[top] = $p;
+    Palletization: when CabinetCargo.status == Active and length(CabinetCargo.assigned) == 3
+      => CabinetCargo.status = Ready;
 
-    // Start once the set is complete in storage and the shield is in the pallet, then release parts
-    // to machining one at a time in packing order.
-    Palletization[startPallet]: when length(CabinetPlan.assigned) == 3
-    and Shield01.place == CabinetPallet after 2s => {
-      CabinetPlan.started = true;
+    // Start once the cargo is ready and its shield is in place, then release parts to machining
+    // one at a time in packing order.
+    Palletization.startCargo[startPallet]: when CabinetCargo.status == Ready
+    and Shield01.location == CabinetCargo after 2s => {
+      CabinetCargo.status = Palletizing;
       send Machining.Machine(part: Left01, layout: Cabinet600Left);
     }
-    Palletization[nextRight]: when Left01.place == CabinetPallet
+    Palletization.releaseNext[nextRight]: when Left01.location == CabinetCargo
       => send Machining.Machine(part: Right01, layout: Cabinet600Right);
-    Palletization[nextTop]: when Right01.place == CabinetPallet
+    Palletization.releaseNext[nextTop]: when Right01.location == CabinetCargo
       => send Machining.Machine(part: Top01, layout: Cabinet600Top);
 
     // Machining picks the upper CNC line for every part of this set: its pallet zone (P2_1) is on the
     // upper side. Top01 is stored in rack 3, which only WarehouseRobot2 serves, and that robot cannot
     // reach the upper infeed. Machining does not know where a part is stored (kept as a finding).
-    Machining: on Machine(part: Left01, layout: $l) => {
+    Machining.chooseLine: on Machine(part: Left01, layout: $l) => {
       upperCnc.load($l);
       send Warehouse.Deliver(part: Left01, to: upperFeed.entry);
     }
-    Machining: on Machine(part: Right01, layout: $l) => {
+    Machining.chooseLine: on Machine(part: Right01, layout: $l) => {
       upperCnc.load($l);
       send Warehouse.Deliver(part: Right01, to: upperFeed.entry);
     }
-    Machining[laneTop]: on Machine(part: Top01, layout: $l) => {
+    Machining.chooseLine[laneTop]: on Machine(part: Top01, layout: $l) => {
       upperCnc.load($l);
       send Warehouse.Deliver(part: Top01, to: upperFeed.entry);
     }
-    Warehouse: on Deliver(part: Left01, to: $to) => WarehouseRobot1.transfer(Left01, $to);
-    Warehouse: on Deliver(part: Right01, to: $to) => WarehouseRobot1.transfer(Right01, $to);
-    Warehouse: on Deliver(part: Top01, to: $to) => WarehouseRobot2.transfer(Top01, $to);
+    Warehouse.deliver: on Deliver(part: Left01, to: $to) => WarehouseRobot1.transfer(Left01, $to);
+    Warehouse.deliver: on Deliver(part: Right01, to: $to) => WarehouseRobot1.transfer(Right01, $to);
+    Warehouse.deliver: on Deliver(part: Top01, to: $to) => WarehouseRobot2.transfer(Top01, $to);
 
     // A part waits on the infeed until the CNC line has its program, then goes into the machine.
-    Machining: when $p.place == upperFeed.end and upperCnc.program != none after 1s
+    Machining.feed: when $p.location == upperFeed.end and upperCnc.program != none after 1s
       => upperFeed.release($p);
-    Machining: when $p.place == lowerFeed.end and lowerCnc.program != none after 1s
+    Machining.feed: when $p.location == lowerFeed.end and lowerCnc.program != none after 1s
       => lowerFeed.release($p);
 
     // Packing straight from the end of the CNC line.
-    Palletization: when Left01.place == upperCnc.end
-      => PalletRobot1.transfer(Left01, CabinetPallet);
-    Palletization: when Right01.place == upperCnc.end
-      => PalletRobot1.transfer(Right01, CabinetPallet);
-    Palletization: when Top01.place == upperCnc.end => PalletRobot1.transfer(Top01, CabinetPallet);
-    Palletization[completePallet]: when Top01.place == CabinetPallet after 2s => {
-      CabinetPlan.complete = true;
-      send Shipping.PalletReady(pallet: CabinetPallet, zone: zone1);
+    Palletization.pack: when Left01.location == upperCnc.end
+      => PalletRobot1.transfer(Left01, CabinetCargo);
+    Palletization.pack: when Right01.location == upperCnc.end
+      => PalletRobot1.transfer(Right01, CabinetCargo);
+    Palletization.pack: when Top01.location == upperCnc.end
+      => PalletRobot1.transfer(Top01, CabinetCargo);
+    Palletization[completePallet]: when Top01.location == CabinetCargo after 2s => {
+      CabinetCargo.status = Outputting;
+      send Shipping.CargoReady(cargo: CabinetCargo, zone: zone1);
     }
 
-    // Shipping: the chariot is still docked at zone 1; pull the pallet onto the deck and drive out.
-    Shipping: on PalletReady(pallet: $p, zone: zone1) after 1s => chariot.shift($p, chariot.deck);
-    Shipping: when CabinetPallet.place == chariot.deck after 2s => chariot.drive(output);
+    // Shipping: the chariot is still docked at zone 1; pull the cargo onto the deck and drive out.
+    Shipping.ship: on CargoReady(cargo: $p, zone: zone1) after 1s
+      => chariot.shift($p, chariot.deck);
+    Shipping.ship: when CabinetCargo.location == chariot.deck after 2s => chariot.drive(output);
+    Shipping: when chariot.stop == output
+      => send Palletization.CargoShipped(cargo: CabinetCargo);
+    Palletization: on CargoShipped(cargo: CabinetCargo) => CabinetCargo.status = Done;
   }
 
   // ------------------------------------------------------------------ variations
@@ -176,22 +184,23 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
   // reach problem moves to the pallet side: PalletRobot2 at the lower line cannot reach zone 1.
   scenario TopToLowerLane extends CabinetShift {
     without laneTop;
-    Machining: on Machine(part: Top01, layout: $l) => {
+    Machining.chooseLine: on Machine(part: Top01, layout: $l) => {
       lowerCnc.load($l);
       send Warehouse.Deliver(part: Top01, to: lowerFeed.entry);
     }
-    Palletization: when Top01.place == lowerCnc.end => PalletRobot2.transfer(Top01, CabinetPallet);
+    Palletization.pack: when Top01.location == lowerCnc.end
+      => PalletRobot2.transfer(Top01, CabinetCargo);
   }
 
   // Palletization decides to start by watching the shelves instead of waiting for allocations.
   // It has no knowledge of storage positions: a knowledge violation. The world still runs it.
   scenario PalletizationWatchesStorage extends CabinetShift {
     without startPallet;
-    Palletization: when Left01.place == R2S1
-    and Right01.place == R1S2
-    and Top01.place == R3S1
-    and Shield01.place == CabinetPallet after 2s => {
-      CabinetPlan.started = true;
+    Palletization.startCargo: when Left01.location == R2S1
+    and Right01.location == R1S2
+    and Top01.location == R3S1
+    and Shield01.location == CabinetCargo after 2s => {
+      CabinetCargo.status = Palletizing;
       send Machining.Machine(part: Left01, layout: Cabinet600Left);
     }
   }
@@ -199,39 +208,42 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
   // Palletization starts when two of three parts are allocated: the set is not complete in storage.
   scenario StartBeforeFullSet extends CabinetShift {
     without startPallet;
-    Palletization: when length(CabinetPlan.assigned) == 2 and Shield01.place == CabinetPallet
-      => CabinetPlan.started = true;
-    Palletization: when CabinetPlan.started and length(CabinetPlan.assigned) == 3 after 2s
+    Palletization.startCargo: when length(CabinetCargo.assigned) == 2
+    and Shield01.location == CabinetCargo
+      => CabinetCargo.status = Palletizing;
+    Palletization.releaseNext: when CabinetCargo.status == Palletizing
+    and length(CabinetCargo.assigned) == 3 after 2s
       => send Machining.Machine(part: Left01, layout: Cabinet600Left);
   }
 
   // Shipping stages the shield late and Palletization no longer waits for it.
   scenario PartsBeforeShield extends CabinetShift {
     without stageShield, startPallet;
-    Shipping: on NeedShield(pallet: $p, zone: $z) after 200s
+    Shipping: on NeedShield(cargo: $p, zone: $z) after 200s
       => gantry1.transfer(Shield01, chariot.deck);
-    Palletization: when length(CabinetPlan.assigned) == 3 after 2s => {
-      CabinetPlan.started = true;
+    Palletization.startCargo: when CabinetCargo.status == Ready after 2s => {
+      CabinetCargo.status = Palletizing;
       send Machining.Machine(part: Left01, layout: Cabinet600Left);
     }
   }
 
-  // Palletization releases the top before the right side: parts reach the pallet out of set order.
+  // Palletization releases the top before the right side: parts reach the cargo out of set order.
   scenario WrongPackingOrder extends CabinetShift {
     without nextRight, nextTop, completePallet;
-    Palletization: when Left01.place == CabinetPallet
+    Palletization.releaseNext: when Left01.location == CabinetCargo
       => send Machining.Machine(part: Top01, layout: Cabinet600Top);
-    Palletization: when Top01.place == CabinetPallet
+    Palletization.releaseNext: when Top01.location == CabinetCargo
       => send Machining.Machine(part: Right01, layout: Cabinet600Right);
-    Palletization: when Right01.place == CabinetPallet after 2s => {
-      CabinetPlan.complete = true;
-      send Shipping.PalletReady(pallet: CabinetPallet, zone: zone1);
+    Palletization: when Right01.location == CabinetCargo after 2s => {
+      CabinetCargo.status = Outputting;
+      send Shipping.CargoReady(cargo: CabinetCargo, zone: zone1);
     }
   }
 
   // Warehouse releases Left01 onto the second feed section while it sits in a shelf slot:
-  // the part jumps from the rack to the belt without being carried.
+  // the part jumps from the rack to the belt without being carried. Palletization still starts the
+  // cargo from the allocation messages, and the start guard finds Left01 no longer on a shelf.
   scenario Teleport extends CabinetShift {
-    Warehouse: when Left01.place == R2S1 after 1s => rackFeed12.release(Left01);
+    Warehouse: when Left01.location == R2S1 after 1s => rackFeed12.release(Left01);
   }
 }

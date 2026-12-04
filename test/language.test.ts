@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { parseExpression, parseScenarios, parseSystem, PulseSyntaxError } from '../src/language/parser';
+import { isSubtype, knownTypes } from '../src/core/model';
 import { furniture, sources } from './helpers';
 
 describe('Pulse language', () => {
   test('parses the furniture line system, layout and scenarios', () => {
     const model = furniture();
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
-    expect(model.messages.size).toBe(8);
+    expect(model.messages.size).toBe(9);
     expect(model.constraints.map((c) => c.name)).toContain('CorrectFurnitureSet');
-    expect(model.knowledge.get('StoragePosition')).toMatchObject({ owner: 'world', facts: [{ kind: 'Material', field: 'place', area: 'storage' }] });
+    expect(model.knowledge.get('StoragePosition')).toMatchObject({ owner: 'world', facts: [{ kind: 'Entity', field: 'location', area: 'storage' }] });
     expect(model.modules.get('Warehouse')?.doc).toMatch(/Knows nothing about furniture sets/);
     expect(model.findings).toEqual([]);
     expect(parseScenarios(sources.scenarios).scenarios.map((s) => s.name)).toEqual([
@@ -48,10 +49,63 @@ describe('Pulse language', () => {
       .toThrow(/no step labelled lane/);
   });
 
+  test('a lifecycle declares its states and its field; steps name the decision they play', () => {
+    const model = furniture();
+    const lifecycle = model.lifecycles.get('Cargo.status')!;
+    expect(lifecycle.states).toEqual(['Created', 'Active', 'Ready', 'Palletizing', 'Outputting', 'Done']);
+    expect(lifecycle.transitions.map((t) => Object.keys(t.cause)[0])).toEqual(['by', 'when', 'by', 'when', 'on']);
+    expect(lifecycle.transitions[2]).toMatchObject({ cause: { by: { module: 'Palletization', decision: 'startCargo' } }, guard: { k: 'quant' } });
+    expect(model.kinds.get('Cargo')!.fields.find((f) => f.name === 'status')).toMatchObject({ state: true, init: { name: 'Created' } });
+    expect(model.modules.get('Palletization')!.decides).toEqual(['composeCargo', 'startCargo', 'releaseNext', 'pack']);
+    expect(model.scenario.rules.find((r) => r.label === 'startPallet')).toMatchObject({ module: 'Palletization', decision: 'startCargo' });
+  });
+
+  test('entities have traits: located things move, carriers carry, places hold; a carrier is not a place', () => {
+    const model = furniture();
+    expect(model.kinds.get('Part')).toMatchObject({ tag: 'entity', located: true, carries: undefined });
+    expect(model.kinds.get('Cargo')).toMatchObject({ tag: 'entity', located: true, carries: ['Part', 'Shield'] });
+    expect(model.kinds.get('FurnitureSet')).toMatchObject({ tag: 'entity', located: false });
+    expect(model.kinds.get('ShieldZone')).toMatchObject({ tag: 'place', holds: 'many' });
+    expect([isSubtype(model, 'Cargo', 'Place'), isSubtype(model, 'Cargo', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
+    // `Entity.location` makes known only the kinds that have a location, not every entity.
+    const known = knownTypes(model, 'Warehouse');
+    expect(['Part', 'Shield', 'Cargo', 'Place'].every((k) => known.has(k))).toBe(true);
+    expect(known.has('FurnitureSet')).toBe(false);
+  });
+
+  test('a layout map declares edges: each from to each to, by one device', () => {
+    const model = furniture();
+    expect(model.edges[0]).toMatchObject({ from: [{ k: 'name', name: 'mll' }], to: [{ k: 'member', field: 'entry' }], by: { name: 'MllRobot' } });
+    expect(model.edges.find((e) => e.src.startsWith('rack1'))!.from).toHaveLength(2);
+    expect(model.nodeGroups[0]).toMatchObject({ name: 'rack1', members: [{ name: 'R1S1' }, { name: 'R1S2' }] });
+  });
+
+  test('static checks: a fact owned by two knowledge items', () => {
+    const model = furniture(undefined, {
+      system: (s) => s.replace('facts: Cargo.set,', 'facts: Cargo.location, Cargo.set,'),
+    });
+    // One finding per world item: each covers the cargo's location in one area.
+    expect(model.findings.map((f) => [f.kind, f.subject])).toEqual(['storage', 'machining', 'packing', 'shipping']
+      .map((area) => ['owned-twice', `Cargo.location / Entity.location within ${area}`]));
+    expect(model.findings[2].detail).toBe('owned by Palletization (PackingProgress) and world (PackingPosition)');
+  });
+
+  test('static checks: undeclared decisions in scenarios and lifecycles', () => {
+    const model = furniture(undefined, {
+      system: (s) => s.replace('by Palletization.composeCargo', 'by Palletization.compose').replace('on CargoShipped;', 'on Shipped;'),
+      scenarios: (s) => s.replace('Palletization.pack: when Left01', 'Palletization.packLeft: when Left01'),
+    });
+    expect(model.findings).toEqual([
+      { kind: 'model', subject: 'Cargo.status', detail: 'Created -> Active by Palletization.compose: Palletization does not declare decision compose' },
+      { kind: 'model', subject: 'Cargo.status', detail: 'Outputting -> Done on Shipped: unknown message Shipped' },
+      { kind: 'model', subject: 'Palletization.packLeft', detail: 'a scenario step plays a decision Palletization does not declare' },
+    ]);
+  });
+
   test('static knowledge checks: a message field the receiver does not need is a leak', () => {
     const model = furniture(undefined, {
-      system: (s) => s.replace('message RetrievePart { request: RequestId; blank: Blank; }',
-        'message RetrievePart { request: RequestId; blank: Blank; set: FurnitureSet; }'),
+      system: (s) => s.replace('message RetrievePart { request: RequestId; spec: PartSpec; }',
+        'message RetrievePart { request: RequestId; spec: PartSpec; set: FurnitureSet; }'),
     });
     expect(model.findings).toEqual([
       { kind: 'leak', subject: 'RetrievePart.set', detail: 'Warehouse receives FurnitureSet but needs no knowledge about it' },

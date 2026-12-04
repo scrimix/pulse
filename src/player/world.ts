@@ -25,8 +25,9 @@ function bounds(run: Run): string {
   const points: Point[] = [];
   for (const entity of run.views[0].state.values()) {
     for (const field of ['at', 'base', 'pos', 'carriage']) if (isPoint(entity.fields[field])) points.push(entity.fields[field] as Point);
-    for (const field of ['path', 'outline', 'rail']) if (Array.isArray(entity.fields[field])) points.push(...(entity.fields[field] as Point[]));
+    for (const field of ['path', 'rail']) if (Array.isArray(entity.fields[field])) points.push(...(entity.fields[field] as Point[]));
   }
+  for (const outline of run.nodeOutlines.values()) points.push(...outline);
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs) - 90, Math.max(...xs) + 90, Math.min(...ys) - 80, Math.max(...ys) + 60];
@@ -67,17 +68,19 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
     if (color) areas.push(shape.replace(/STROKE/g, color));
   };
   const stops: Point[] = [];
-  const entities = [...state.values()].filter((e) => run.model.kinds.get(e.kind)?.tag !== 'material');
+  const entities = [...state.values()].filter((e) => !run.model.kinds.get(e.kind)?.located);
+  // Grouped map nodes with an outline (racks): drawn under everything, from the layout's map.
+  for (const [node, outline] of run.nodeOutlines) {
+    under.push(`<polyline points="${pts(outline)}" fill="none" stroke="#5a1a14" stroke-width="56"/>`);
+    under.push(`<polyline points="${pts(outline)}" fill="none" stroke="#7a2a20" stroke-width="48" stroke-dasharray="1 14"/>`);
+    const mid = outline[Math.floor(outline.length / 2)];
+    labels.push(label(mid[0], mid[1] + 4, node, 'middle', 'lbl dim'));
+  }
   // Belts that share a footprint (one above the other): draw the later-declared one on top.
   for (const entity of entities) {
     const f = entity.fields;
     const kind = entity.kind;
-    if (Array.isArray(f.outline)) {
-      under.push(`<polyline points="${pts(f.outline as Point[])}" fill="none" stroke="#5a1a14" stroke-width="56"/>`);
-      under.push(`<polyline points="${pts(f.outline as Point[])}" fill="none" stroke="#7a2a20" stroke-width="48" stroke-dasharray="1 14"/>`);
-      const mid = (f.outline as Point[])[Math.floor((f.outline as Point[]).length / 2)];
-      labels.push(label(mid[0], mid[1] + 4, entity.id, 'middle', 'lbl dim'));
-    } else if (kind === 'CncLine' && Array.isArray(f.path)) {
+    if (kind === 'CncLine' && Array.isArray(f.path)) {
       const path = f.path as Point[];
       out.push(belt(path, '#55531f', '#8c8a3c', 66));
       const mid: Point = [(path[0][0] + path[path.length - 1][0]) / 2, (path[0][1] + path[path.length - 1][1]) / 2];
@@ -122,7 +125,7 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
           labels.push(label(p[0] + 60, p[1] - 22, entity.id, 'end', 'lbl dim'));
           halo(entity.id, `<rect x="${p[0] - 80}" y="${p[1] - 46}" width="160" height="92" fill="STROKE" fill-opacity="0.25"/>`);
           break;
-        case 'ShieldStack':
+        case 'ShieldZone':
           out.push(`<rect x="${p[0] - 55}" y="${p[1] - 28}" width="110" height="56" rx="3" fill="#4a3424" stroke="#8a6440" stroke-width="2"/>`);
           labels.push(label(p[0], p[1] + 46, entity.id, 'middle', 'lbl dim'));
           break;
@@ -147,6 +150,42 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
   }
   svg.innerHTML = `<g id="world-areas">${areas.join('')}</g><g>${under.join('')}</g><g>${out.join('')}</g>`
     + `<g id="world-reach"></g><g id="world-live"></g><g class="labels">${labels.join('')}</g>`;
+}
+
+/**
+ * The logical map at time t (nodes on devices, like the chariot deck, move): one arrow per edge,
+ * coloured by the device that serves it, used edges brighter. Edges between coinciding nodes (a belt
+ * handing over to the next) have no length and are not drawn.
+ */
+function mapEdges(run: Run, t: number): string {
+  const used = new Set(run.hops.filter((h) => h.time <= t).map((h) => `${h.from}|${h.to}|${h.device}`));
+  const devices = [...new Set(run.edges.map((e) => e.device))];
+  const hue = (device: string) => Math.round((devices.indexOf(device) * 137.5) % 360);
+  const out: string[] = [];
+  const nodes = new Map<string, Point>();
+  // A node standing for several places (a rack) is drawn at their middle.
+  const at = (node: string): Point | null => {
+    const members = run.nodeMembers.get(node);
+    if (!members) return positionOf(run, node, t);
+    const points = members.map((m) => positionOf(run, m, t)).filter((p): p is Point => p !== null);
+    if (!points.length) return null;
+    return [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[1], 0) / points.length];
+  };
+  for (const e of run.edges) {
+    const a = at(e.from);
+    const b = at(e.to);
+    if (!a || !b) continue;
+    nodes.set(e.from, a);
+    nodes.set(e.to, b);
+    const d = distance(a, b);
+    if (d < 1) continue;
+    // Stop short of the node so the arrowhead stays visible next to the node dot.
+    const end: Point = [b[0] - ((b[0] - a[0]) * 10) / d, b[1] - ((b[1] - a[1]) * 10) / d];
+    const on = used.has(`${e.from}|${e.to}|${e.device}`);
+    out.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${end[0]}" y2="${end[1]}" stroke="hsl(${hue(e.device)} 70% 62%)" stroke-opacity="${on ? 0.95 : 0.4}" stroke-width="${on ? 3.5 : 2}" marker-end="url(#map-arrow)"><title>${e.from} → ${e.to} by ${e.device}</title></line>`);
+  }
+  for (const [id, p] of nodes) out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="#e6e6e6" fill-opacity="0.85"><title>${id}</title></circle>`);
+  return `<defs><marker id="map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>${out.join('')}`;
 }
 
 /** Robot arm as two equal links from the base to the tool; a target beyond reach shows as a red gap. */
@@ -181,7 +220,7 @@ function gantry(entity: Entity, carriage: Point, lift: number, active: boolean):
     + `<rect x="${carriage[0] - size / 2}" y="${carriage[1] - size / 2}" width="${size}" height="${size}" rx="2" fill="${color}" opacity="${0.4 + lift * 0.6}"/>`;
 }
 
-/** Moving things at time t: robots, gantries, the chariot, material, and active violations. */
+/** Moving things at time t: robots, gantries, the chariot, located entities, and active violations. */
 export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
   const layer = svg.querySelector('#world-live');
   const reachLayer = svg.querySelector('#world-reach');
@@ -207,13 +246,13 @@ export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
       below.push(label(p[0], p[1] + 70, entity.id, 'middle', 'lbl dim'));
     }
   }
-  const materials = [...view.state.values()].filter((e) => run.model.kinds.get(e.kind)?.tag === 'material');
-  const depth = (kind: string) => (run.model.kinds.get(kind)?.holds ? 0 : kind === 'Shield' ? 1 : 2);
+  const located = [...view.state.values()].filter((e) => run.model.kinds.get(e.kind)?.located);
+  const depth = (kind: string) => (run.model.kinds.get(kind)?.carries ? 0 : kind === 'Shield' ? 1 : 2);
   const items: string[] = [];
-  for (const m of materials.sort((a, b) => depth(a.kind) - depth(b.kind))) {
+  for (const m of located.sort((a, b) => depth(a.kind) - depth(b.kind))) {
     const p = positionOf(run, m.id, t);
     if (!p) continue;
-    if (run.model.kinds.get(m.kind)!.holds) {
+    if (run.model.kinds.get(m.kind)!.carries) {
       items.push(`<rect x="${p[0] - 60}" y="${p[1] - 32}" width="120" height="64" rx="3" fill="#5a4026" stroke="#c09060" stroke-width="2"/>`);
       items.push(`<path d="M${p[0] - 60},${p[1] - 10} h120 M${p[0] - 60},${p[1] + 10} h120" stroke="#c09060" stroke-opacity="0.5"/>`);
     } else if (m.kind === 'Shield') {
@@ -229,6 +268,6 @@ export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
     const p = positionOf(run, v.key, t);
     if (p) items.push(`<circle cx="${p[0]}" cy="${p[1]}" r="48" fill="none" stroke="#ff5d5d" stroke-width="4"><title>${esc(v.constraint)}: ${esc(v.detail)}</title></circle>`);
   }
-  layer.innerHTML = below.join('') + items.join('') + above.join('');
+  layer.innerHTML = `<g class="map-edges">${mapEdges(run, t)}</g>` + below.join('') + items.join('') + above.join('');
   if (reachLayer) reachLayer.innerHTML = reach.join('');
 }

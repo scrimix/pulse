@@ -37,6 +37,7 @@ figure.system { display: flex; flex-direction: column; }
 #system { flex: 1 1 0; height: 0; min-height: 680px; }
 #world { background: #16181c; border-radius: 6px; }
 #world:not(.areas) #world-areas { display: none; }
+#world:not(.map) .map-edges { display: none; }
 #world .lbl { fill: #aab0ba; font-size: 18px; paint-order: stroke; stroke: #16181c; stroke-width: 5px; stroke-linejoin: round; }
 #world .lbl.dim { fill: #7d838d; font-size: 15px; }
 #world .lbl.small { font-size: 11px; fill: #e8b8b0; stroke-width: 0; }

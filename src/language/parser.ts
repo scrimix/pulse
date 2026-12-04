@@ -1,8 +1,8 @@
 // Recursive-descent parser for .pulse model, layout and scenario files.
 
 import type {
-  ActionDecl, Arrival, BinaryOp, CommandRight, Decl, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  PlaceDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Trigger, TypeRef,
+  ActionDecl, Arrival, BinaryOp, CommandRight, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
+  PlaceDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Transition, TransitionCause, Trigger, TypeRef,
 } from './ast.ts';
 import { lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 
@@ -160,7 +160,7 @@ class Parser {
         this.punct('}');
         return { ...base, d: 'enum', values };
       }
-      case 'material': case 'place': case 'device': case 'entity':
+      case 'place': case 'device': case 'entity':
         return this.kindDecl(keyword, base);
       case 'knowledge': {
         let owner = '';
@@ -173,8 +173,9 @@ class Parser {
         return { ...base, d: 'knowledge', owner, facts };
       }
       case 'module': {
-        const module = { owns: [] as string[], needs: [] as string[], receives: [] as string[], sends: [] as string[], commands: [] as CommandRight[] };
+        const module = { decides: [] as string[], owns: [] as string[], needs: [] as string[], receives: [] as string[], sends: [] as string[], commands: [] as CommandRight[] };
         this.entries({
+          decides: () => { module.decides = this.names(); },
           owns: () => { module.owns = this.names(); },
           needs: () => { module.needs = this.names(); },
           receives: () => { module.receives = this.names(); },
@@ -185,6 +186,16 @@ class Parser {
       }
       case 'message':
         return { ...base, d: 'message', fields: this.fieldBlock() };
+      case 'lifecycle': {
+        this.punct('.');
+        const field = this.ident();
+        this.punct('{');
+        const transitions: Transition[] = [];
+        while (!this.isP('}')) transitions.push(this.transition());
+        this.punct('}');
+        if (!transitions.length) this.fail(`lifecycle ${name}.${field} needs transitions`);
+        return { ...base, d: 'lifecycle', field, transitions };
+      }
       case 'constraint': {
         let kind = '';
         let formula: Expr | undefined;
@@ -218,6 +229,26 @@ class Parser {
     this.punct('}');
   }
 
+  /** `From -> To (by Module.decision | on Message | when condition) [guard condition];` */
+  private transition(): Transition {
+    const start = this.i;
+    const at = this.loc();
+    const from = this.ident();
+    this.punct('->');
+    const to = this.ident();
+    let cause: TransitionCause;
+    if (this.optW('by')) {
+      const module = this.ident();
+      this.punct('.');
+      cause = { by: { module, decision: this.ident() } };
+    } else if (this.optW('on')) cause = { on: this.ident() };
+    else if (this.optW('when')) cause = { when: this.expr() };
+    else this.fail('expected "by", "on" or "when" after a transition');
+    const guard = this.optW('guard') ? this.expr() : undefined;
+    this.punct(';');
+    return { from, to, cause, guard, src: this.src(start).replace(/;$/, ''), at };
+  }
+
   private fact(): Fact {
     const start = this.i;
     const kind = this.ident();
@@ -235,9 +266,18 @@ class Parser {
   }
 
   private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
+    // Traits: `located` (has a location and moves continuously), `carries …` (other entities can be
+    // located on it), `holds …` (a place that takes several things).
+    let located = false;
+    let carries: string[] | 'many' | undefined;
     let holds: string[] | 'many' | undefined;
-    if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
-    const decl = { ...base, d: tag, holds, fields: [] as FieldDecl[], places: [] as PlaceDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
+    while (true) {
+      if (this.optW('located')) located = true;
+      else if (this.optW('carries')) carries = this.optW('many') ? 'many' : this.names();
+      else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
+      else break;
+    }
+    const decl = { ...base, d: tag, located, carries, holds, fields: [] as FieldDecl[], places: [] as PlaceDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
@@ -370,7 +410,7 @@ class Parser {
     return args;
   }
 
-  /** `[Module[label]:] trigger [after d] => body` */
+  /** `[Module[.decision][label]:] trigger [after d] => body` */
   private rule(module: string | undefined, label: string | undefined, start: number): Rule {
     const at = this.loc();
     let trigger: Trigger;
@@ -402,8 +442,34 @@ class Parser {
     this.punct('{');
     const instances: Instance[] = [];
     const areas: LayoutFile['areas'] = [];
+    const edges: Edge[] = [];
+    const nodes: LayoutFile['nodes'] = [];
     while (!this.isP('}')) {
-      if (this.isW('area') && this.peek()?.kind === 'name' && this.isP(':', 2)) {
+      if (this.isW('map') && this.isP('{', 1)) {
+        this.i += 2;
+        while (!this.isP('}')) {
+          const start = this.i;
+          if (this.isW('node') && this.isP(':', 2)) {
+            this.i++;
+            const name = this.ident();
+            this.punct(':');
+            const members = this.list(() => this.postfix());
+            const outline = this.optW('outline') ? this.postfix() : undefined;
+            this.punct(';');
+            nodes.push({ name, members, outline, src: this.src(start).replace(/;$/, '') });
+            continue;
+          }
+          const at = this.loc();
+          const from = this.list(() => this.postfix());
+          this.punct('->');
+          const to = this.list(() => this.postfix());
+          this.word('by');
+          const by = this.postfix();
+          this.punct(';');
+          edges.push({ from, to, by, src: this.src(start).replace(/;$/, ''), at });
+        }
+        this.punct('}');
+      } else if (this.isW('area') && this.peek()?.kind === 'name' && this.isP(':', 2)) {
         this.i++;
         const area = this.ident();
         this.punct(':');
@@ -413,7 +479,7 @@ class Parser {
     }
     this.punct('}');
     this.end();
-    return { name, instances, areas };
+    return { name, instances, areas, edges, nodes };
   }
 
   private instance(): Instance {
@@ -479,12 +545,13 @@ class Parser {
       } else if (this.optW('without')) {
         scenario.without.push(...this.names());
         this.punct(';');
-      } else if (this.current?.kind === 'name' && (this.isP(':', 1) || this.isP('[', 1))) {
+      } else if (this.current?.kind === 'name' && (this.isP(':', 1) || this.isP('[', 1) || (this.isP('.', 1) && (this.isP(':', 3) || this.isP('[', 3))))) {
         const module = this.ident();
+        const decision = this.optP('.') ? this.ident() : undefined;
         let label: string | undefined;
         if (this.optP('[')) { label = this.ident(); this.punct(']'); }
         this.punct(':');
-        scenario.rules.push(this.rule(module, label, start));
+        scenario.rules.push({ ...this.rule(module, label, start), decision });
       } else scenario.instances.push(this.instance());
     }
     this.punct('}');
