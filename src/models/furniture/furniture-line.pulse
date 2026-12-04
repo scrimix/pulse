@@ -9,14 +9,14 @@
 system FurnitureLine {
   // ------------------------------------------------------------------ world: things and nodes
 
-  type PartSpec { kind: PartKind; color: Color; size: Size; lining: Lining?; }
+  // What a part is, and its identity: the panel and the milling layout it is made to. Parts with the
+  // same spec are interchangeable; a part milled to another layout is another part.
+  type PartSpec { kind: PartKind; color: Color; size: Size; lining: Lining?; layout: Layout; }
   type Lining { plastic: Plastic; side: Side; }
-  type Component { id: ComponentId; spec: PartSpec; layout: Layout; }
   type PartKind = symbol;
   type Color = symbol;
   type Plastic = symbol;
   type Layout = symbol;
-  type ComponentId = symbol;
   type RequestId = symbol;
   type Size = (Length, Length);
   enum Side { left, right }
@@ -132,8 +132,7 @@ system FurnitureLine {
   knowledge SetComposition { owner: SetCatalog; facts: FurnitureSet; }
   knowledge PackingProgress {
     owner: Palletization;
-    facts: Cargo.set, Cargo.zone, Cargo.shield, Cargo.components, Cargo.requests, Cargo.assigned,
-      Cargo.status;
+    facts: Cargo.set, Cargo.zone, Cargo.shield, Cargo.specs, Cargo.assigned, Cargo.status;
   }
   // Which stored part serves which request.
   knowledge Allocation { owner: Warehouse; facts: Reservation; }
@@ -146,7 +145,7 @@ system FurnitureLine {
   knowledge ShippingPosition { owner: world; facts: Entity.location within shipping, Chariot.stop; }
 
   entity FurnitureSet {
-    components: list Component; // in packing order
+    specs: list PartSpec; // in packing order
   }
   // A stack of parts on a shield, built in a palletizing zone and shipped. The world owns where it is
   // and what is on it; Palletization owns its plan and status. A cargo may in general hold parts of
@@ -155,9 +154,8 @@ system FurnitureLine {
     set: FurnitureSet;
     zone: PalletBed;
     shield: Shield;
-    state components: list Component = []; // Palletization's copy of the set, from SetSpec
-    state requests: map RequestId to ComponentId = {};
-    state assigned: map ComponentId to Part = {};
+    state specs: list PartSpec = []; // Palletization's copy of the set, from SetSpec
+    state assigned: map RequestId to Part = {}; // one request per spec, answered by Warehouse
   }
 
   // A cargo's status. `by` transitions are module decisions, `on` and `when` transitions are
@@ -165,25 +163,24 @@ system FurnitureLine {
   // against these transitions and guards, and never makes or blocks one.
   lifecycle Cargo.status {
     Created -> Active by Palletization.composeCargo;
-    Active -> Ready when forall c in set.components: assigned[c.id] != none;
+    Active -> Ready when length(assigned) == length(set.specs);
     Ready -> Palletizing by Palletization.startCargo
-      guard forall c in set.components: assigned[c.id].location is ShelfSlot;
-    Palletizing -> Outputting
-      when entryOrder(self, Part) == map(c in set.components: assigned[c.id]);
+      guard forall p in assigned: p.location is ShelfSlot;
+    Palletizing -> Outputting when map(p in entryOrder(self, Part): p.spec) == set.specs;
     Outputting -> Done on CargoShipped;
   }
   entity Reservation { request: RequestId; part: Part; }
 
   // ------------------------------------------------------------------ system modules
 
-  // Answers which components make a set, with their part specs and milling layouts.
+  // Answers which part specs make a set, in packing order.
   module SetCatalog {
     owns: SetComposition;
     receives: GetSet;
     sends: SetSpec;
   }
 
-  // Plans each cargo: composes it and requests a part per component, decides when it may start,
+  // Plans each cargo: composes it and requests a part per spec, decides when it may start,
   // releases parts to machining in packing order and packs them. Does not know where parts are
   // stored or which CNC lane mills them.
   module Palletization {
@@ -226,7 +223,7 @@ system FurnitureLine {
   }
 
   message GetSet { set: FurnitureSet; }
-  message SetSpec { set: FurnitureSet; components: list Component; }
+  message SetSpec { set: FurnitureSet; specs: list PartSpec; }
   message RetrievePart { request: RequestId; spec: PartSpec; }
   message PartAllocated { request: RequestId; part: Part; }
   message Machine { part: Part; layout: Layout; }
@@ -310,11 +307,9 @@ system FurnitureLine {
     kind: quality;
     formula {
       forall cargo in Cargo:
-        let expected = map(c in cargo.set.components: cargo.assigned[c.id]) in
         let packed = entryOrder(cargo, Part) in
-        packed is prefix of expected
-        and forall c in cargo.set.components where cargo.assigned[c.id] in packed:
-            cargo.assigned[c.id].spec == c.spec and cargo.assigned[c.id].milled == c.layout
+        map(p in packed: p.spec) is prefix of cargo.set.specs
+        and forall p in packed: p.milled == p.spec.layout
     }
   }
 }

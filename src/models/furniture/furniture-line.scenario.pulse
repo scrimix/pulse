@@ -9,52 +9,30 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
 
     // ---------------------------------------------------------------- initial state
 
+    // The set is its part specs in packing order; each spec includes the milling layout.
     FurnitureSet Cabinet600 {
-      components: [
+      specs: [
           {
-            id: left;
-            layout: Cabinet600Left;
-            spec: {
-              kind: sidePanel;
-              color: white;
-              size: (600, 400);
-              lining: { plastic: pvc; side: left; }
-            }
+            kind: sidePanel;
+            color: white;
+            size: (600, 400);
+            lining: { plastic: pvc; side: left; };
+            layout: Cabinet600Left
           },
           {
-            id: right;
-            layout: Cabinet600Right;
-            spec: {
-              kind: sidePanel;
-              color: white;
-              size: (600, 400);
-              lining: { plastic: pvc; side: right; }
-            }
+            kind: sidePanel;
+            color: white;
+            size: (600, 400);
+            lining: { plastic: pvc; side: right; };
+            layout: Cabinet600Right
           },
-          {
-            id: top;
-            layout: Cabinet600Top;
-            spec: { kind: topPanel; color: white; size: (600, 400); }
-          }
+          { kind: topPanel; color: white; size: (600, 400); layout: Cabinet600Top }
         ];
     }
-    Part Left01 {
-      spec: {
-        kind: sidePanel;
-        color: white;
-        size: (600, 400);
-        lining: { plastic: pvc; side: left; }
-      };
-    }
-    Part Right01 {
-      spec: {
-        kind: sidePanel;
-        color: white;
-        size: (600, 400);
-        lining: { plastic: pvc; side: right; }
-      };
-    }
-    Part Top01 { spec: { kind: topPanel; color: white; size: (600, 400); }; }
+    // Parts are made to a spec: the MLL delivers exactly these, unmilled.
+    Part Left01 { spec: Cabinet600.specs[0]; }
+    Part Right01 { spec: Cabinet600.specs[1]; }
+    Part Top01 { spec: Cabinet600.specs[2]; }
     Shield Shield01 in ShieldZone1;
     Cargo CabinetCargo in zone1 {
       set: Cabinet600;
@@ -75,13 +53,12 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       send Shipping.NeedShield(cargo: CabinetCargo, zone: zone1);
     }
     SetCatalog: on GetSet(set: $s) after 1s
-      => send Palletization.SetSpec(set: $s, components: $s.components);
-    Palletization.composeCargo: on SetSpec(set: Cabinet600, components: $c) after 2s => {
-      CabinetCargo.components = $c;
-      CabinetCargo.requests = { CabinetLeft: left; CabinetRight: right; CabinetTop: top };
-      send Warehouse.RetrievePart(request: CabinetLeft, spec: $c[0].spec);
-      send Warehouse.RetrievePart(request: CabinetRight, spec: $c[1].spec);
-      send Warehouse.RetrievePart(request: CabinetTop, spec: $c[2].spec);
+      => send Palletization.SetSpec(set: $s, specs: $s.specs);
+    Palletization.composeCargo: on SetSpec(set: Cabinet600, specs: $c) after 2s => {
+      CabinetCargo.specs = $c;
+      send Warehouse.RetrievePart(request: CabinetLeft, spec: $c[0]);
+      send Warehouse.RetrievePart(request: CabinetRight, spec: $c[1]);
+      send Warehouse.RetrievePart(request: CabinetTop, spec: $c[2]);
     }
 
     // Shield staging: gantry H1_1 to the chariot, chariot to the zone 1 dock, deck into the cargo.
@@ -110,12 +87,7 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
       => send Palletization.PartAllocated(request: CabinetRight, part: Right01);
     Warehouse.allocate: when Top01.location == R3S1
       => send Palletization.PartAllocated(request: CabinetTop, part: Top01);
-    Palletization: on PartAllocated(request: CabinetLeft, part: $p)
-      => CabinetCargo.assigned[left] = $p;
-    Palletization: on PartAllocated(request: CabinetRight, part: $p)
-      => CabinetCargo.assigned[right] = $p;
-    Palletization: on PartAllocated(request: CabinetTop, part: $p)
-      => CabinetCargo.assigned[top] = $p;
+    Palletization: on PartAllocated(request: $r, part: $p) => CabinetCargo.assigned[$r] = $p;
     Palletization: when CabinetCargo.status == Active and length(CabinetCargo.assigned) == 3
       => CabinetCargo.status = Ready;
 

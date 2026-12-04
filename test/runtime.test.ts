@@ -114,12 +114,13 @@ describe('furniture line runtime', () => {
     expect(early).toMatchObject([{ from: 'Active', to: 'Palletizing', problems: ['Active -> Palletizing is not a transition of Cargo.status'] }]);
     const wrong = run('WrongPackingOrder').transitions.filter((t) => t.problems.length);
     expect(wrong).toHaveLength(1);
-    expect(wrong[0].problems[0]).toMatch(/^Palletizing -> Outputting when: .*\[Left01, Top01, Right01\] == \[Left01, Right01, Top01\] is false$/);
+    // Packed in the order left, top, right: the specs do not match the set's order.
+    expect(wrong[0].problems[0]).toMatch(/^Palletizing -> Outputting when: map\(p in entryOrder\(self, Part\): p.spec\) == set.specs: .*layout: Cabinet600Top.*layout: Cabinet600Right.* == .*layout: Cabinet600Right.*layout: Cabinet600Top.* is false$/);
     // Teleport moves Left01 off its shelf after it was allocated: Palletization starts on stale
     // allocation messages, and the start guard catches it.
     const teleport = run('Teleport');
     expect(teleport.transitions.filter((t) => t.problems.length)).toMatchObject([
-      { to: 'Palletizing', decision: 'startCargo', problems: [expect.stringMatching(/^guard failed: c = left: assigned\[c.id\].location = .* is not ShelfSlot$/)] },
+      { to: 'Palletizing', decision: 'startCargo', problems: [expect.stringMatching(/^guard failed: p = Left01: p.location = .* is not ShelfSlot$/)] },
     ]);
     expect(teleport.views.at(-1)!.state.get('CabinetCargo')!.fields.status).toBe('Done');
   });
