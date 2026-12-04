@@ -9,10 +9,19 @@
 system FurnitureLine {
   // ------------------------------------------------------------------ world: things and nodes
 
-  // What a part is, and its identity: the panel and the milling layout it is made to. Parts with the
-  // same spec are interchangeable; a part milled to another layout is another part.
-  type PartSpec { kind: PartKind; color: Color; size: Size; lining: Lining?; layout: Layout; }
+  // What a part is, and its identity: the panel and the milling layout it is made to, named by its
+  // article number. Parts with the same spec are interchangeable; a part milled to another layout is
+  // another article.
+  type PartSpec {
+    key article: Article;
+    kind: PartKind;
+    color: Color;
+    size: Size;
+    lining: Lining?;
+    layout: Layout;
+  }
   type Lining { plastic: Plastic; side: Side; }
+  type Article = symbol;
   type PartKind = symbol;
   type Color = symbol;
   type Plastic = symbol;

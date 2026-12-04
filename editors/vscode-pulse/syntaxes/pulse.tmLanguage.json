@@ -264,7 +264,7 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|outline)\\b"
+          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|outline|key)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",

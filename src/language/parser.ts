@@ -325,13 +325,14 @@ class Parser {
 
   private field(): FieldDecl {
     const at = this.loc();
+    const key = this.optW('key');
     const state = this.optW('state');
     const name = this.ident();
     this.punct(':');
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
     this.punct(';');
-    return { name, type, state, init, at };
+    return { name, type, state, key, init, at };
   }
 
   private type(): TypeRef {

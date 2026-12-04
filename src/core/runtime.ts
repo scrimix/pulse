@@ -429,7 +429,7 @@ class Runtime {
       bindings.splice(0, bindings.length, ...next);
     }
     for (const vars of bindings) {
-      const key = `${rule.at.line}:${rule.at.column}|${self ?? ''}|${[...vars.values()].map(show).join(',')}`;
+      const key = `${rule.at.line}:${rule.at.column}|${self ?? ''}|${[...vars.values()].map((v) => show(v)).join(',')}`;
       const ctx: Ctx | undefined = rule.module ? { module: rule.module, reads: [], literals: new Set() } : undefined;
       const truth = this.truthy(this.eval(cond, { ...base, vars, self, ctx }));
       const before = this.triggers.get(key) ?? false;
@@ -571,7 +571,7 @@ class Runtime {
   private send(from: string, to: string, type: string, payload: Record<string, Value>): void {
     const record: MessageRecord = { id: this.messages.length, from, to, type, payload, sent: this.current!.index, time: this.now };
     this.messages.push(record);
-    const label = `${from} -> ${type}(${Object.entries(payload).map(([k, v]) => `${k}: ${show(v)}`).join(', ')}) -> ${to}`;
+    const label = `${from} -> ${type}(${Object.entries(payload).map(([k, v]) => `${k}: ${this.show(v)}`).join(', ')}) -> ${to}`;
     this.schedule(this.now, { kind: 'message', label, module: to, cause: this.current?.index, message: record.id }, () => {
       for (const rule of this.model.scenario.rules) {
         if (rule.module !== to || rule.trigger.t !== 'on' || rule.trigger.message !== type) continue;
@@ -661,6 +661,10 @@ class Runtime {
     }
   }
 
+  private show(v: Value): string {
+    return show(v, this.model.keyFields);
+  }
+
   private explain(e: Expr, env: Env): string {
     try {
       switch (e.k) {
@@ -671,7 +675,7 @@ class Runtime {
           }
           if (e.op === '=>') return this.explain(e.right, env);
           if (e.op === 'or') return `${e.src} is false`;
-          return `${e.src}: ${show(this.eval(e.left, env))} ${e.op} ${show(this.eval(e.right, env))} is false`;
+          return `${e.src}: ${this.show(this.eval(e.left, env))} ${e.op} ${this.show(this.eval(e.right, env))} is false`;
         }
         case 'quant': {
           const items = this.items(this.eval(e.source, env), env);
@@ -687,19 +691,19 @@ class Runtime {
           return this.explain(e.body, { ...env, vars: new Map([...env.vars, [e.name, this.eval(e.value, env)]]) });
         case 'at': {
           const at = this.viewAt(this.eval(e.when, env));
-          return at ? `${this.explain(e.e, { ...at, vars: env.vars, self: env.self })} (at ${show(at.view.time)}s)` : `${e.src}: never`;
+          return at ? `${this.explain(e.e, { ...at, vars: env.vars, self: env.self })} (at ${this.show(at.view.time)}s)` : `${e.src}: never`;
         }
         case 'prefix':
-          return `${show(this.eval(e.left, env))} is not a prefix of ${show(this.eval(e.right, env))}`;
+          return `${this.show(this.eval(e.left, env))} is not a prefix of ${this.show(this.eval(e.right, env))}`;
         case 'is':
-          return `${e.e.src} = ${show(this.eval(e.e, env))} is not ${e.type}`;
+          return `${e.e.src} = ${this.show(this.eval(e.e, env))} is not ${e.type}`;
         case 'call':
           if (e.fn === 'edge') {
-            const [from, to, device] = e.args.map((arg) => show(this.eval(arg, env)));
+            const [from, to, device] = e.args.map((arg) => this.show(this.eval(arg, env)));
             return `no edge ${from} -> ${to} by ${device} in the map`;
           }
           if (e.fn === 'continuous') {
-            return `${e.args[0].src} jumped from ${show(this.eval(e.args[0], { ...env, view: { ...env.view, state: env.prev } }))} to ${show(this.eval(e.args[0], env))}`;
+            return `${e.args[0].src} jumped from ${this.show(this.eval(e.args[0], { ...env, view: { ...env.view, state: env.prev } }))} to ${this.show(this.eval(e.args[0], env))}`;
           }
           return `${e.src} is false`;
         default:

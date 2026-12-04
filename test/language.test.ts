@@ -88,6 +88,15 @@ describe('Pulse language', () => {
     expect(model.nodeGroups[0]).toMatchObject({ name: 'rack1', members: [{ name: 'R1S1' }, { name: 'R1S2' }] });
   });
 
+  test('a key field names a record type\'s values: specs show as their article', async () => {
+    const { show } = await import('../src/core/values');
+    const model = furniture();
+    expect([...model.keyFields]).toEqual(['article']);
+    const spec = { article: 'CAB600L', kind: 'sidePanel', layout: 'Cabinet600Left' };
+    expect(show([spec], model.keyFields)).toBe('[CAB600L]');
+    expect(show(spec)).toBe('{ article: CAB600L; kind: sidePanel; layout: Cabinet600Left }');
+  });
+
   test('static checks: a fact owned by two knowledge items', () => {
     const model = furniture(undefined, {
       system: (s) => s.replace('facts: Cargo.set,', 'facts: Cargo.location, Cargo.set,'),

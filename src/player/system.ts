@@ -18,8 +18,8 @@ const FRESH = 3;
 
 type Row = { time: number; order: number; kind: 'message' | 'command' | 'write' | 'knowledge' | 'constraint'; from: string; to?: string; text: string; title: string };
 
-function args(values: Record<string, unknown>): string {
-  return Object.entries(values).map(([k, v]) => `${k}: ${show(v)}`).join(', ');
+function args(values: Record<string, unknown>, keys?: Set<string>): string {
+  return Object.entries(values).map(([k, v]) => `${k}: ${show(v, keys)}`).join(', ');
 }
 
 function rows(run: Run): Row[] {
@@ -28,7 +28,7 @@ function rows(run: Run): Row[] {
   for (const e of run.events) {
     if (e.kind === 'message' && e.message !== undefined) {
       const m = run.messages.find((x) => x.id === e.message);
-      if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: `${m.type}(${args(m.payload)})`, title: `${m.from} → ${m.to}: ${m.type}(${args(m.payload)})` });
+      if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: `${m.type}(${args(m.payload, run.model.keyFields)})`, title: `${m.from} → ${m.to}: ${m.type}(${args(m.payload, run.model.keyFields)})` });
     }
     if (e.kind === 'decision' && e.module) {
       // Only the module's own state; device and location changes come from its commands.
@@ -39,7 +39,7 @@ function rows(run: Run): Row[] {
   }
   for (const a of run.actions) {
     if (!a.module || !decisions.has(a.start.moment)) continue;
-    const text = `${a.device}.${a.action}(${Object.values(a.args).map(show).join(', ')})`;
+    const text = `${a.device}.${a.action}(${Object.values(a.args).map((v) => show(v)).join(', ')})`;
     out.push({ time: a.start.time, order: a.start.moment + 0.1, kind: 'command', from: a.module, text, title: decisions.get(a.start.moment)!.label });
   }
   for (const v of run.knowledgeViolations) {

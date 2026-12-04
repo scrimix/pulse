@@ -63,7 +63,8 @@ export interface Rule {
   at: SourceLocation;
 }
 
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; init?: Expr; at: SourceLocation }
+/** `key` marks the field that identifies a record type's values (a spec's article number). */
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }

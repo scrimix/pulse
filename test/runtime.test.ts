@@ -115,7 +115,7 @@ describe('furniture line runtime', () => {
     const wrong = run('WrongPackingOrder').transitions.filter((t) => t.problems.length);
     expect(wrong).toHaveLength(1);
     // Packed in the order left, top, right: the specs do not match the set's order.
-    expect(wrong[0].problems[0]).toMatch(/^Palletizing -> Outputting when: map\(p in entryOrder\(self, Part\): p.spec\) == set.specs: .*layout: Cabinet600Top.*layout: Cabinet600Right.* == .*layout: Cabinet600Right.*layout: Cabinet600Top.* is false$/);
+    expect(wrong[0].problems[0]).toBe('Palletizing -> Outputting when: map(p in entryOrder(self, Part): p.spec) == set.specs: [CAB600L, CAB600T, CAB600R] == [CAB600L, CAB600R, CAB600T] is false');
     // Teleport moves Left01 off its shelf after it was allocated: Palletization starts on stale
     // allocation messages, and the start guard catches it.
     const teleport = run('Teleport');

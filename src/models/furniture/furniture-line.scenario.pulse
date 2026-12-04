@@ -9,10 +9,12 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
 
     // ---------------------------------------------------------------- initial state
 
-    // The set is its part specs in packing order; each spec includes the milling layout.
+    // The set is its part specs in packing order; each spec includes the milling layout. Article
+    // numbers are made up.
     FurnitureSet Cabinet600 {
       specs: [
           {
+            article: CAB600L;
             kind: sidePanel;
             color: white;
             size: (600, 400);
@@ -20,13 +22,20 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
             layout: Cabinet600Left
           },
           {
+            article: CAB600R;
             kind: sidePanel;
             color: white;
             size: (600, 400);
             lining: { plastic: pvc; side: right; };
             layout: Cabinet600Right
           },
-          { kind: topPanel; color: white; size: (600, 400); layout: Cabinet600Top }
+          {
+            article: CAB600T;
+            kind: topPanel;
+            color: white;
+            size: (600, 400);
+            layout: Cabinet600Top
+          }
         ];
     }
     // Parts are made to a spec: the MLL delivers exactly these, unmilled.

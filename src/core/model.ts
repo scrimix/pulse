@@ -62,6 +62,8 @@ export interface Model {
   constraints: ConstraintDef[];
   /** Keyed by `Kind.field`. */
   lifecycles: Map<string, LifecycleDef>;
+  /** Fields marked `key` in record types: reports show such a record by its key. */
+  keyFields: Set<string>;
   /** Layout and scenario instances, in declaration order (layout first). */
   instances: Instance[];
   areas: Map<string, Expr[]>;
@@ -87,6 +89,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     messages: new Map(),
     constraints: [],
     lifecycles: new Map(),
+    keyFields: new Set(),
     instances: [...layout.instances, ...scenario.instances],
     areas: new Map(layout.areas.map((area) => [area.name, area.members])),
     edges: layout.edges ?? [],
@@ -96,7 +99,10 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   };
   for (const decl of system.decls) {
     switch (decl.d) {
-      case 'type': case 'enum': model.types.set(decl.name, decl); break;
+      case 'type': case 'enum':
+        model.types.set(decl.name, decl);
+        if (decl.d === 'type') for (const field of decl.fields ?? []) if (field.key) model.keyFields.add(field.name);
+        break;
       case 'node': case 'device': case 'entity':
         model.kinds.set(decl.name, {
           name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, fields: decl.fields, nodes: decl.nodes,

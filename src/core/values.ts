@@ -76,20 +76,24 @@ export function motionAt(motion: Motion['motion'], time: number): Point {
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-export function show(v: unknown): string {
+/** A value as text. A record with one of the `keys` fields (a spec's article) shows as that key. */
+export function show(v: unknown, keys?: Set<string>): string {
   if (v === null || v === undefined) return 'none';
   if (typeof v === 'number') return String(round(v));
   if (typeof v === 'string') return v;
   if (typeof v === 'boolean') return String(v);
   if (isPoint(v)) return `(${round(v[0])}, ${round(v[1])})`;
-  if (Array.isArray(v)) return `[${v.map(show).join(', ')}]`;
+  if (Array.isArray(v)) return `[${v.map((x) => show(x, keys)).join(', ')}]`;
   if (isRef(v)) return v.ref;
   if (isMoment(v)) return `${round(v.time)}s`;
   if (isKind(v)) return v.kindOf;
   if (isKindAction(v)) return v.kindAction.join('.');
   if (isActionRef(v)) return `action#${v.actionId}`;
   if (isMotion(v)) return `moving to ${show(v.motion.points[v.motion.points.length - 1])}`;
-  return `{ ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${show(x)}`).join('; ')} }`;
+  const record = v as Record<string, unknown>;
+  const key = keys && Object.keys(record).find((k) => keys.has(k));
+  if (key) return show(record[key]);
+  return `{ ${Object.entries(record).map(([k, x]) => `${k}: ${show(x, keys)}`).join('; ')} }`;
 }
 
 /** A motion's value at a time: a point, or a number for scalar motions. */
