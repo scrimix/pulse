@@ -7,7 +7,7 @@
 // Instances and geometry: furniture-line.layout.pulse. Example decisions: furniture-line.scenario.pulse.
 
 system FurnitureLine {
-  // ------------------------------------------------------------------ world: things and places
+  // ------------------------------------------------------------------ world: things and nodes
 
   type PartSpec { kind: PartKind; color: Color; size: Size; lining: Lining?; }
   type Lining { plastic: Plastic; side: Side; }
@@ -21,7 +21,7 @@ system FurnitureLine {
   type Size = (Length, Length);
   enum Side { left, right }
 
-  // `located` entities have a location (a place, or an entity that carries them) and move
+  // `located` entities have a location (a node, or something that carries them) and move
   // continuously. What is located on a carrier moves with it.
   entity Part located {
     spec: PartSpec;
@@ -29,11 +29,13 @@ system FurnitureLine {
   }
   entity Shield located;
 
-  place Source; // where parts enter the line
-  place ShelfSlot; // which rack a slot is in: the layout's map
-  place ShieldZone holds many; // where empty shields are piled
-  place PalletBed { dock: RailStop; } // a palletizing zone: where a cargo is stacked
-  place RailStop;
+  // Node kinds. The nodes themselves, their points and the edges between them are the layout's map:
+  // the logical view of the floor.
+  node Source; // where parts enter the line
+  node ShelfSlot; // which rack a slot is in: the layout's map
+  node ShieldZone holds many; // where empty shields are piled
+  node PalletBed { dock: RailStop; } // a palletizing zone: where a cargo is stacked
+  node RailStop;
 
   // ------------------------------------------------------------------ world: devices
   // Actions are timed. `move field to value over d` and `move thing to location [along path] over d`
@@ -46,23 +48,22 @@ system FurnitureLine {
   device Conveyor {
     path: Path;
     speed: Number; // floor units per second
-    place entry at first(path);
-    place end at last(path);
+    node entry at first(path);
+    node end at last(path);
     when $m.location == entry => move $m to end along path over pathLength(path) / speed;
     action release(m: Entity) { m.location = nextNode(end, self); }
   }
 
-  // A robot: a tool that picks a thing up and puts it down at a location. A full cycle (reach to the
-  // thing, carry it, return) takes `cycle`.
-  device Arm {
+  // A robot: a tool that picks a thing up (the arm then carries it at its tool) and puts it down at a
+  // location. A full cycle (reach to the thing, carry it, return) takes `cycle`.
+  device Arm carries Entity at tool {
     base: Point;
     reach: Length;
     cycle: Duration;
     state tool: Point = base;
-    place grip at tool;
     action transfer(m: Entity, to: Location) {
       move tool to point(m) over cycle / 3;
-      m.location = grip;
+      m.location = self;
       move tool to point(to) over cycle / 3;
       m.location = to;
       move tool to base over cycle / 3;
@@ -76,8 +77,8 @@ system FurnitureLine {
     speed: Number; // floor units per second while milling
     setup: Duration;
     state program: Layout? = none;
-    place entry at first(path);
-    place end at last(path);
+    node entry at first(path);
+    node end at last(path);
     when $m.location == entry => {
       move $m to end along path over pathLength(path) / speed;
       $m.milled = program;
@@ -90,17 +91,16 @@ system FurnitureLine {
 
   // Shield gantry: a bridge riding a rail; its carriage moves along the rail and its lift goes down
   // to grip or set down and up to travel. It does not reach sideways.
-  device Gantry {
+  device Gantry carries Entity at carriage {
     rail: Path;
     speed: Number; // floor units per second along the rail
     liftTime: Duration;
     state carriage: Point;
     state lift: Number = 0; // 0 up, 1 down
-    place grip at carriage;
     action transfer(m: Entity, to: Location) {
       move carriage to point(m) over distance(carriage, point(m)) / speed;
       move lift to 1 over liftTime;
-      m.location = grip;
+      m.location = self;
       move lift to 0 over liftTime;
       move carriage to point(to) over distance(carriage, point(to)) / speed;
       move lift to 1 over liftTime;
@@ -116,7 +116,7 @@ system FurnitureLine {
     deckTime: Duration;
     state stop: RailStop? = none;
     state pos: Point;
-    place deck at pos;
+    node deck at pos;
     action drive(to: RailStop) {
       stop = none;
       move pos to point(to) over distance(pos, point(to)) / speed;
@@ -196,7 +196,7 @@ system FurnitureLine {
   }
 
   // Takes parts in from the MLL, chooses slots and robots, reserves stored parts for requests,
-  // and delivers parts to the place machining asks for. Knows nothing about furniture sets.
+  // and delivers parts to the node machining asks for. Knows nothing about furniture sets.
   module Warehouse {
     decides: store, allocate, deliver;
     owns: Allocation;
@@ -248,7 +248,7 @@ system FurnitureLine {
     formula { forall h in hops(Entity): edge(h.from, h.to, h.device) }
   }
   // The declared map agrees with the geometry: a robot edge stays within the robot's reach, for
-  // every place a node stands for (each slot of a rack).
+  // every node a group stands for (each slot of a rack).
   constraint EdgesWithinReach {
     kind: physical;
     formula {
@@ -286,7 +286,7 @@ system FurnitureLine {
   }
   constraint OneThingPerGrip {
     kind: resource;
-    formula { forall a in Arm: count(m in Entity where m.location == a.grip) <= 1 }
+    formula { forall a in Arm: count(m in Entity where m.location == a) <= 1 }
   }
   constraint OneThingPerConveyor {
     kind: resource;

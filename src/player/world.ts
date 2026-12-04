@@ -18,7 +18,7 @@ export function areaColors(run: Run): Map<string, string> {
 function areaOf(run: Run): (id: string) => string | undefined {
   const members = new Map<string, string>();
   for (const [area, exprs] of run.model.areas) for (const e of exprs) if (!members.has(e.src)) members.set(e.src, area);
-  return (id) => members.get(id) ?? members.get(run.places.get(id)?.device ?? '');
+  return (id) => members.get(id) ?? members.get(run.deviceNodes.get(id)?.device ?? '');
 }
 
 function bounds(run: Run): string {
@@ -163,7 +163,7 @@ function mapEdges(run: Run, t: number): string {
   const hue = (device: string) => Math.round((devices.indexOf(device) * 137.5) % 360);
   const out: string[] = [];
   const nodes = new Map<string, Point>();
-  // A node standing for several places (a rack) is drawn at their middle.
+  // A node standing for several nodes (a rack) is drawn at their middle.
   const at = (node: string): Point | null => {
     const members = run.nodeMembers.get(node);
     if (!members) return positionOf(run, node, t);

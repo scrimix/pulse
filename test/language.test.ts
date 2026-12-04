@@ -60,21 +60,29 @@ describe('Pulse language', () => {
     expect(model.scenario.rules.find((r) => r.label === 'startPallet')).toMatchObject({ module: 'Palletization', decision: 'startCargo' });
   });
 
-  test('entities have traits: located things move, carriers carry, places hold; a carrier is not a place', () => {
+  test('entities have traits: located things move, carriers carry, nodes hold; a carrier is not a node', () => {
     const model = furniture();
     expect(model.kinds.get('Part')).toMatchObject({ tag: 'entity', located: true, carries: undefined });
     expect(model.kinds.get('Cargo')).toMatchObject({ tag: 'entity', located: true, carries: ['Part', 'Shield'] });
     expect(model.kinds.get('FurnitureSet')).toMatchObject({ tag: 'entity', located: false });
-    expect(model.kinds.get('ShieldZone')).toMatchObject({ tag: 'place', holds: 'many' });
-    expect([isSubtype(model, 'Cargo', 'Place'), isSubtype(model, 'Cargo', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
+    expect(model.kinds.get('ShieldZone')).toMatchObject({ tag: 'node', holds: 'many' });
+    // An arm carries what it holds at its tool: no grip node.
+    expect(model.kinds.get('Arm')).toMatchObject({ tag: 'device', carries: ['Entity'], carryAt: { name: 'tool' }, nodes: [] });
+    expect([isSubtype(model, 'Cargo', 'Node'), isSubtype(model, 'Cargo', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
     // `Entity.location` makes known only the kinds that have a location, not every entity.
     const known = knownTypes(model, 'Warehouse');
-    expect(['Part', 'Shield', 'Cargo', 'Place'].every((k) => known.has(k))).toBe(true);
+    expect(['Part', 'Shield', 'Cargo', 'Node'].every((k) => known.has(k))).toBe(true);
     expect(known.has('FurnitureSet')).toBe(false);
   });
 
-  test('a layout map declares edges: each from to each to, by one device', () => {
+  test('the layout map is the logical view: it declares every node, the groups and the edges', () => {
     const model = furniture();
+    const nodes = model.instances.filter((i) => model.kinds.get(i.kind)?.tag === 'node');
+    expect(nodes.length).toBe(24);
+    expect(nodes.every((i) => i.inMap)).toBe(true);
+    expect(model.instances.filter((i) => i.inMap).every((i) => model.kinds.get(i.kind)?.tag === 'node')).toBe(true);
+    const moved = furniture(undefined, { layout: (s) => s.replace('    RailStop output at (792, 1300);\n', '').replace('layout FurnitureLine {', 'layout FurnitureLine {\n  RailStop output at (792, 1300);') });
+    expect(moved.findings).toEqual([{ kind: 'model', subject: 'output', detail: "node RailStop output is declared outside the layout's map" }]);
     expect(model.edges[0]).toMatchObject({ from: [{ k: 'name', name: 'mll' }], to: [{ k: 'member', field: 'entry' }], by: { name: 'MllRobot' } });
     expect(model.edges.find((e) => e.src.startsWith('rack1'))!.from).toHaveLength(2);
     expect(model.nodeGroups[0]).toMatchObject({ name: 'rack1', members: [{ name: 'R1S1' }, { name: 'R1S2' }] });

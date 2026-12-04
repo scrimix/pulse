@@ -63,7 +63,7 @@ describe('furniture line runtime', () => {
     expect(r.knowledgeViolations[0].module).toBe('Palletization');
     expect(r.knowledgeViolations[0].time).toBeCloseTo(106.667);
     expect(r.knowledgeViolations[0].problems).toContain('reads Left01.location = R2S1, outside its knowledge');
-    expect(r.knowledgeViolations[0].problems).toContain('names place R2S1, outside the areas it knows');
+    expect(r.knowledgeViolations[0].problems).toContain('names node R2S1, outside the areas it knows');
     expect(r.events.at(-1)!.label).toMatch(/CargoShipped/);
   });
 
@@ -78,7 +78,7 @@ describe('furniture line runtime', () => {
       module: 'Warehouse',
       problems: [
         'writes CabinetCargo.zone (Cargo), which is not knowledge it owns (CabinetCargo.zone = zone2)',
-        'names place zone2, outside the areas it knows',
+        'names node zone2, outside the areas it knows',
       ],
     });
     // Palletization owns the cargo's plan, not where it is: the world owns its location.
@@ -90,7 +90,7 @@ describe('furniture line runtime', () => {
       module: 'Machining',
       problems: [
         'sends CargoReady, which it does not declare',
-        'names place zone1, outside the areas it knows',
+        'names node zone1, outside the areas it knows',
       ],
     });
   });

@@ -89,7 +89,7 @@ export interface MapEdge { from: string; to: string; device: string }
 /**
  * A located thing arriving at a map node from another node (`from` is the node it last stood at;
  * things on a carrier are at the carrier's node). `device` made the move; none for a write by a
- * module or the world. Grips and transits are not nodes: they are passed through.
+ * module or the world. Devices carrying a thing (an arm's grip) and transits are not nodes: they are passed through.
  */
 export interface Hop { thing: string; from: string; to: string; device: string | null; time: number; event: number }
 
@@ -109,7 +109,7 @@ export interface Run {
   knowledgeViolations: KnowledgeViolation[];
   transitions: TransitionRecord[];
   edges: MapEdge[];
-  /** Map nodes that stand for several places → those places. */
+  /** Map nodes that stand for several nodes → those nodes. */
   nodeMembers: Map<string, string[]>;
   /** Drawing outlines of grouped nodes (layout geometry; nothing in a run reads them). */
   nodeOutlines: Map<string, Point[]>;
@@ -117,8 +117,8 @@ export interface Run {
   /** `Module.decision` → how many times a scenario step played it in this run. */
   decisions: Map<string, number>;
   usage: Usage;
-  /** Sub-places of devices: `upperIn.end` → its device and declaration. */
-  places: Map<string, { device: string; name: string }>;
+  /** Nodes devices bring with them: `upperFeed.end` → its device and declaration. */
+  deviceNodes: Map<string, { device: string; name: string }>;
 }
 
 interface Read { entity: string; kind: string; field: string; value: Value }
@@ -170,14 +170,14 @@ class Runtime {
   private readonly nodes = new Set<string>();
   private readonly nodeMembers = new Map<string, string[]>();
   private readonly nodeOutlines = new Map<string, Point[]>();
-  /** A place inside a grouped node → that node. */
+  /** A node inside a grouped node → that node. */
   private readonly memberOf = new Map<string, string>();
   /** Per located thing: its last location that resolved to a node. */
   private readonly lastAt = new Map<string, Value>();
   private readonly hops: Hop[] = [];
   private readonly decisions = new Map<string, number>();
   private readonly usage: Usage = { used: new Map() };
-  private readonly places = new Map<string, { device: string; name: string }>();
+  private readonly deviceNodes = new Map<string, { device: string; name: string }>();
   private readonly areas = new Map<string, Set<string>>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
   private readonly queue: { time: number; seq: number; run: () => void; meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> }[] = [];
@@ -213,7 +213,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      transitions: this.transitions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, places: this.places,
+      transitions: this.transitions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
 
@@ -228,7 +228,8 @@ class Runtime {
       if (kind.located) fields.location = null;
       for (const field of kind.fields) if (field.state) fields[field.name] = null;
       this.state.set(instance.name, { id: instance.name, kind: kind.name, fields });
-      for (const place of kind.places) this.places.set(`${instance.name}.${place.name}`, { device: instance.name, name: place.name });
+      for (const node of kind.nodes) this.deviceNodes.set(`${instance.name}.${node.name}`, { device: instance.name, name: node.name });
+      if (kind.tag === 'node') this.nodes.add(instance.name);
     });
     const initial = (): View => ({ index: 0, time: 0, state: this.state });
     const set = (id: string, field: string, value: Value) => {
@@ -254,7 +255,7 @@ class Runtime {
       const ids = new Set<string>();
       for (const member of members) {
         const value = this.eval(member, { view: initial(), prev: this.state, vars: new Map() });
-        if (!isRef(value)) throw new Error(`area ${area}: ${member.src} is not an instance or place`);
+        if (!isRef(value)) throw new Error(`area ${area}: ${member.src} is not an instance or node`);
         ids.add(value.ref);
       }
       this.areas.set(area, ids);
@@ -263,7 +264,7 @@ class Runtime {
       const members = group.members.map((e) => {
         const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
         const kind = isRef(value) ? this.model.kinds.get(this.state.get(value.ref)?.kind ?? '') : undefined;
-        if (!isRef(value) || (kind?.tag !== 'place' && !this.places.has(value.ref))) throw new Error(`map: ${e.src} in "${group.src}" is not a place`);
+        if (!isRef(value) || (kind?.tag !== 'node' && !this.deviceNodes.has(value.ref))) throw new Error(`map: ${e.src} in "${group.src}" is not a node`);
         if (this.memberOf.has(value.ref)) throw new Error(`map: ${value.ref} is in nodes ${this.memberOf.get(value.ref)} and ${group.name}`);
         this.memberOf.set(value.ref, group.name);
         return value.ref;
@@ -280,7 +281,7 @@ class Runtime {
       const resolve = (e: Expr) => {
         if (e.k === 'name' && this.nodeMembers.has(e.name)) return e.name;
         const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
-        if (!isRef(value) || (!this.state.has(value.ref) && !this.places.has(value.ref))) throw new Error(`map: ${e.src} in "${edge.src}" is not a place or device`);
+        if (!isRef(value) || (!this.state.has(value.ref) && !this.deviceNodes.has(value.ref))) throw new Error(`map: ${e.src} in "${edge.src}" is not a node or device`);
         if (this.memberOf.has(value.ref)) throw new Error(`map: ${value.ref} in "${edge.src}" is inside node ${this.memberOf.get(value.ref)}; use the node`);
         return value.ref;
       };
@@ -303,7 +304,7 @@ class Runtime {
     }
   }
 
-  /** The map node a location stands for: a node itself, the node a place is in, or the node its carrier is at. */
+  /** The map node a location stands for: a node itself, the group it is in, or the node its carrier is at. */
   private nodeOf(location: Value, depth = 0): string | null {
     if (!isRef(location) || depth > 8) return null;
     if (this.memberOf.has(location.ref)) return this.memberOf.get(location.ref)!;
@@ -475,7 +476,7 @@ class Runtime {
           const target = this.eval(step.target, live);
           if (isRef(target) && this.isLocated(target.ref)) {
             const to = this.eval(step.to, live);
-            if (!isRef(to)) throw new EvalError(`${step.src}: destination is not a place`);
+            if (!isRef(to)) throw new EvalError(`${step.src}: destination is not a location`);
             const path = step.along ? (this.eval(step.along, live) as Point[]) : [this.pointOf(target, live), this.pointOf(to, live)];
             if (path.some((p) => !isPoint(p))) throw new EvalError(`${step.src}: no path`);
             const transit = `${env.self ?? 'world'}~${++this.transits}`;
@@ -809,15 +810,15 @@ class Runtime {
     const known = knownTypes(model, ctx.module);
     for (const literal of ctx.literals) {
       const entity = this.state.get(literal);
-      if (entity && model.kinds.get(entity.kind)?.tag !== 'place' && model.kinds.get(entity.kind)?.tag !== 'device') {
+      if (entity && model.kinds.get(entity.kind)?.tag !== 'node' && model.kinds.get(entity.kind)?.tag !== 'device') {
         if (!typeKnown(model, known, entity.kind)) problems.push(`names ${literal} (${entity.kind}), which it has no knowledge about`);
         continue;
       }
       if (entity?.kind && model.kinds.get(entity.kind)?.tag === 'device') continue;
-      // A place: it must lie in an area the module knows positions in.
+      // A node: it must lie in an area the module knows positions in.
       const placeFacts = items.flatMap((name) => model.knowledge.get(name)?.facts ?? []).filter((f) => f.field === 'location');
       const visible = placeFacts.some((f) => !f.area || this.within(literal, f.area));
-      if (!visible) problems.push(`names place ${literal}, outside the areas it knows`);
+      if (!visible) problems.push(`names node ${literal}, outside the areas it knows`);
     }
     if (problems.length) {
       this.knowledgeViolations.push({ module: ctx.module, rule: rule.src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
@@ -828,7 +829,7 @@ class Runtime {
     const members = this.areas.get(area);
     if (!members || depth > 8) return false;
     if (members.has(id)) return true;
-    const sub = this.places.get(id);
+    const sub = this.deviceNodes.get(id);
     if (sub) return members.has(sub.device);
     const entity = this.state.get(id);
     if (entity?.kind === 'Transit') {
@@ -867,7 +868,7 @@ class Runtime {
   }
 
   private read(env: Env, id: string, field: string): Value {
-    const sub = this.places.get(`${id}.${field}`);
+    const sub = this.deviceNodes.get(`${id}.${field}`);
     if (sub) return ref(`${id}.${field}`);
     const entity = env.view.state.get(id);
     if (!entity) return null;
@@ -883,13 +884,13 @@ class Runtime {
     if (env.self) {
       const self = env.view.state.get(env.self);
       if (self && name in self.fields) return this.read({ ...env, ctx: undefined }, env.self, name);
-      if (this.places.has(`${env.self}.${name}`)) return ref(`${env.self}.${name}`);
+      if (this.deviceNodes.has(`${env.self}.${name}`)) return ref(`${env.self}.${name}`);
     }
-    if (env.view.state.has(name) || this.places.has(name)) {
+    if (env.view.state.has(name) || this.deviceNodes.has(name)) {
       env.ctx?.literals.add(name);
       return ref(name);
     }
-    if (this.model.kinds.has(name) || ['Entity', 'Place', 'Device'].includes(name)) return { kindOf: name };
+    if (this.model.kinds.has(name) || ['Entity', 'Node', 'Device'].includes(name)) return { kindOf: name };
     return name; // a symbol
   }
 
@@ -904,10 +905,10 @@ class Runtime {
     if (isPoint(v)) return v;
     if (isMotion(v)) return motionAt(v.motion, env.view.time);
     if (!isRef(v)) return null;
-    const sub = this.places.get(v.ref);
+    const sub = this.deviceNodes.get(v.ref);
     if (sub) {
       const device = env.view.state.get(sub.device)!;
-      const decl = this.model.kinds.get(device.kind)!.places.find((p) => p.name === sub.name)!;
+      const decl = this.model.kinds.get(device.kind)!.nodes.find((p) => p.name === sub.name)!;
       if (!decl.at) return this.pointOrNone(ref(sub.device), env, depth + 1);
       return this.pointOrNone(this.eval(decl.at, { ...env, vars: new Map(), self: sub.device, ctx: undefined }), env, depth + 1);
     }
@@ -917,8 +918,10 @@ class Runtime {
       const motion = entity.fields.motion;
       return isMotion(motion) ? motionAt(motion.motion, env.view.time) : null;
     }
-    const tag = this.model.kinds.get(entity.kind)?.tag;
-    if (this.model.kinds.get(entity.kind)?.located) return this.pointOrNone(entity.fields.location ?? null, env, depth + 1);
+    const kind = this.model.kinds.get(entity.kind);
+    if (kind?.located) return this.pointOrNone(entity.fields.location ?? null, env, depth + 1);
+    // A device that carries: carried things are at its carry point (an arm's tool).
+    if (kind?.carryAt) return this.pointOrNone(this.eval(kind.carryAt, { ...env, vars: new Map(), self: entity.id, ctx: undefined }), env, depth + 1);
     for (const field of ['at', 'pos', 'base']) {
       if (entity.fields[field] != null) return this.pointOrNone(entity.fields[field], env, depth + 1);
     }
@@ -986,7 +989,7 @@ class Runtime {
         if (!isRef(v)) return false;
         const entity = env.view.state.get(v.ref);
         if (entity) return isSubtype(this.model, entity.kind, e.type);
-        return this.places.has(v.ref) && e.type === 'Place';
+        return this.deviceNodes.has(v.ref) && e.type === 'Node';
       }
       case 'prefix': {
         const left = this.eval(e.left, env);
@@ -1044,7 +1047,7 @@ class Runtime {
       case 'in': {
         if (Array.isArray(b)) return b.some((item) => deepEqual(item, a));
         if (isRef(b) && isRef(a)) {
-          const sub = this.places.get(a.ref);
+          const sub = this.deviceNodes.get(a.ref);
           if (sub) return sub.device === b.ref;
           const entity = env.view.state.get(a.ref);
           if (entity?.kind === 'Transit') return deepEqual(entity.fields.device, b);
@@ -1221,25 +1224,27 @@ function pointIn(run: Run, view: View, v: Value, depth = 0): Point | null {
   if (isPoint(v)) return v;
   if (isMotion(v)) return motionAt(v.motion, view.time);
   if (!isRef(v)) return null;
-  const sub = run.places.get(v.ref);
+  const sub = run.deviceNodes.get(v.ref);
   if (sub) {
     const device = view.state.get(sub.device);
     if (!device) return null;
-    const decl = run.model.kinds.get(device.kind)!.places.find((p) => p.name === sub.name)!;
+    const decl = run.model.kinds.get(device.kind)!.nodes.find((p) => p.name === sub.name)!;
     if (!decl.at) return pointIn(run, view, ref(sub.device), depth + 1);
     return pointIn(run, view, placePoint(run, view, sub.device, decl.at), depth + 1);
   }
   const entity = view.state.get(v.ref);
   if (!entity) return null;
   if (entity.kind === 'Transit') return pointIn(run, view, entity.fields.motion ?? null, depth + 1);
-  if (run.model.kinds.get(entity.kind)?.located) return pointIn(run, view, entity.fields.location ?? null, depth + 1);
+  const kind = run.model.kinds.get(entity.kind);
+  if (kind?.located) return pointIn(run, view, entity.fields.location ?? null, depth + 1);
+  if (kind?.carryAt) return pointIn(run, view, placePoint(run, view, entity.id, kind.carryAt), depth + 1);
   for (const field of ['at', 'pos', 'base']) {
     if (entity.fields[field] != null) return pointIn(run, view, entity.fields[field], depth + 1);
   }
   return null;
 }
 
-/** Sub-place positions use a tiny subset of expressions: a field, first(field) or last(field). */
+/** Device node and carry positions use a tiny subset of expressions: a field, first(field) or last(field). */
 function placePoint(run: Run, view: View, device: string, at: Expr): Value {
   const fields = view.state.get(device)?.fields ?? {};
   if (at.k === 'name') return fields[at.name] ?? null;

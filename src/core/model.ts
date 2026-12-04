@@ -1,11 +1,11 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, PlaceDecl, Rule, Scenario, ScenarioFile,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 
-export type KindTag = 'place' | 'device' | 'entity';
+export type KindTag = 'node' | 'device' | 'entity';
 
 export interface Kind {
   name: string;
@@ -18,7 +18,10 @@ export interface Kind {
   /** A place that takes several things. */
   holds?: string[] | 'many';
   fields: FieldDecl[];
-  places: PlaceDecl[];
+  /** Nodes a device brings with it (`node entry at first(path);`). */
+  nodes: DeviceNodeDecl[];
+  /** For a device that carries: the point where carried things are (`carries Entity at tool`). */
+  carryAt?: Expr;
   actions: Map<string, ActionDecl>;
   rules: Rule[];
 }
@@ -62,16 +65,16 @@ export interface Model {
   /** Layout and scenario instances, in declaration order (layout first). */
   instances: Instance[];
   areas: Map<string, Expr[]>;
-  /** The layout's logical map (unresolved; the runtime resolves names to places and devices). */
+  /** The layout's logical map (unresolved; the runtime resolves names to nodes and devices). */
   edges: Edge[];
-  /** Map nodes that stand for several places. */
-  nodeGroups: LayoutFile['nodes'];
+  /** Map nodes that stand for several nodes. */
+  nodeGroups: LayoutFile['groups'];
   scenario: Scenario;
   findings: Finding[];
 }
 
-export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Bool', 'Point', 'Path', 'Text', 'Place', 'Location', 'Entity', 'Device']);
-const supertypes: Record<KindTag, string> = { place: 'Place', device: 'Device', entity: 'Entity' };
+export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
+const supertypes: Record<KindTag, string> = { node: 'Node', device: 'Device', entity: 'Entity' };
 
 export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string): Model {
   const scenario = resolveScenario(scenarios, scenarioName);
@@ -87,16 +90,16 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     instances: [...layout.instances, ...scenario.instances],
     areas: new Map(layout.areas.map((area) => [area.name, area.members])),
     edges: layout.edges ?? [],
-    nodeGroups: layout.nodes ?? [],
+    nodeGroups: layout.groups ?? [],
     scenario,
     findings: [],
   };
   for (const decl of system.decls) {
     switch (decl.d) {
       case 'type': case 'enum': model.types.set(decl.name, decl); break;
-      case 'place': case 'device': case 'entity':
+      case 'node': case 'device': case 'entity':
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, holds: decl.holds, fields: decl.fields, places: decl.places,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, fields: decl.fields, nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
@@ -161,7 +164,7 @@ export function isSubtype(model: Model, kind: string, type: string): boolean {
   const decl = model.kinds.get(kind);
   if (!decl) return false;
   if (supertypes[decl.tag] === type) return true;
-  return type === 'Location' && (decl.tag === 'place' || Boolean(decl.carries));
+  return type === 'Location' && (decl.tag === 'node' || Boolean(decl.carries));
 }
 
 function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Set<string>()): Set<string> {
@@ -171,9 +174,9 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
     case 'symbol': return into;
     case 'named': {
-      if (builtinTypes.has(type.name) && !['Place', 'Location'].includes(type.name)) return into;
+      if (builtinTypes.has(type.name) && !['Node', 'Location'].includes(type.name)) return into;
       into.add(type.name);
-      if (type.name === 'Location') into.add('Place');
+      if (type.name === 'Location') into.add('Node');
       const decl = model.types.get(type.name);
       if (decl && !seen.has(type.name)) {
         seen.add(type.name);
@@ -269,6 +272,12 @@ function check(model: Model): void {
     for (const message of [...module.receives, ...module.sends]) {
       if (!model.messages.has(message)) finding('model', module.name, `unknown message ${message}`);
     }
+  }
+  // The layout's map is the logical view: every node instance is declared in it, nothing else is.
+  for (const instance of model.instances) {
+    const tag = model.kinds.get(instance.kind)?.tag;
+    if (tag === 'node' && !instance.inMap) finding('model', instance.name, `node ${instance.kind} ${instance.name} is declared outside the layout's map`);
+    if (tag && tag !== 'node' && instance.inMap) finding('model', instance.name, `${instance.kind} ${instance.name} is not a node; declare it outside the map`);
   }
   for (const [name, lifecycle] of model.lifecycles) {
     if (!model.kinds.has(lifecycle.kind)) finding('model', name, `unknown kind ${lifecycle.kind}`);

@@ -88,7 +88,7 @@
           }
         },
         {
-          "match": "\\b(place|entity|type|enum|message|knowledge|constraint|area|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(node|entity|type|enum|message|knowledge|constraint|area|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.pulse"
@@ -264,7 +264,7 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries)\\b"
+          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|outline)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",

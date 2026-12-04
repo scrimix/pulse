@@ -64,12 +64,13 @@ export interface Rule {
 }
 
 export interface FieldDecl { name: string; type: TypeRef; state: boolean; init?: Expr; at: SourceLocation }
-export interface PlaceDecl { name: string; at?: Expr; along?: Expr }
+/** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
+export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
 export interface Fact { kind: string; field?: string; area?: string; src: string }
 export interface CommandRight { kind: string; action: string; area?: string }
 
-export type KindTag = 'place' | 'device' | 'entity';
+export type KindTag = 'node' | 'device' | 'entity';
 
 /** What causes a lifecycle transition: a module decision, a message, or a fact becoming true. */
 export type TransitionCause =
@@ -82,7 +83,7 @@ export interface Transition { from: string; to: string; cause: TransitionCause; 
 export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
   | { d: 'enum'; values: string[] }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; holds?: string[] | 'many'; fields: FieldDecl[]; places: PlaceDecl[]; actions: ActionDecl[]; rules: Rule[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   | { d: 'knowledge'; owner: string; facts: Fact[] }
   | { d: 'module'; decides: string[]; owns: string[]; needs: string[]; receives: string[]; sends: string[]; commands: CommandRight[] }
   | { d: 'lifecycle'; field: string; transitions: Transition[] }
@@ -94,6 +95,8 @@ export interface SystemFile { name: string; decls: Decl[] }
 
 export interface Instance {
   kind: string;
+  /** Declared inside the layout's `map` (node instances are, everything else is not). */
+  inMap?: boolean;
   name: string;
   at?: Expr;
   in?: Expr;
@@ -108,10 +111,10 @@ export interface LayoutFile {
   name: string;
   instances: Instance[];
   areas: { name: string; members: Expr[] }[];
-  /** The logical map: places are nodes, edges are declared moves of devices. */
+  /** The logical map: node instances (in `instances`, marked `inMap`), groups, and edges (declared moves of devices). */
   edges: Edge[];
-  /** `node rack1: R1S1, R1S2 [outline path];` — one map node standing for several places; the outline is drawing only. */
-  nodes: { name: string; members: Expr[]; outline?: Expr; src: string }[];
+  /** `node rack1: R1S1, R1S2 [outline path];` — one map node standing for several nodes; the outline is drawing only. */
+  groups: { name: string; members: Expr[]; outline?: Expr; src: string }[];
 }
 
 export interface Arrival { parts: string[]; place: Expr; from: Expr; every: Expr; seed: number }

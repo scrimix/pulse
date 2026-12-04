@@ -2,7 +2,7 @@
 
 import type {
   ActionDecl, Arrival, BinaryOp, CommandRight, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  PlaceDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Transition, TransitionCause, Trigger, TypeRef,
+  DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Transition, TransitionCause, Trigger, TypeRef,
 } from './ast.ts';
 import { lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 
@@ -160,7 +160,7 @@ class Parser {
         this.punct('}');
         return { ...base, d: 'enum', values };
       }
-      case 'place': case 'device': case 'entity':
+      case 'node': case 'device': case 'entity':
         return this.kindDecl(keyword, base);
       case 'knowledge': {
         let owner = '';
@@ -267,27 +267,32 @@ class Parser {
 
   private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
     // Traits: `located` (has a location and moves continuously), `carries …` (other entities can be
-    // located on it), `holds …` (a place that takes several things).
+    // located on it; a device that carries says at which point: `carries Entity at tool`), `holds …`
+    // (a node that takes several things).
     let located = false;
     let carries: string[] | 'many' | undefined;
+    let carryAt: Expr | undefined;
     let holds: string[] | 'many' | undefined;
     while (true) {
       if (this.optW('located')) located = true;
-      else if (this.optW('carries')) carries = this.optW('many') ? 'many' : this.names();
+      else if (this.optW('carries')) {
+        carries = this.optW('many') ? 'many' : this.names();
+        if (this.optW('at')) carryAt = this.postfix();
+      }
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located, carries, holds, fields: [] as FieldDecl[], places: [] as PlaceDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
+    const decl = { ...base, d: tag, located, carries, carryAt, holds, fields: [] as FieldDecl[], nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
-      if (this.isW('place') && this.peek()?.kind === 'name') {
+      if (this.isW('node') && this.peek()?.kind === 'name') {
         this.i++;
-        const place: PlaceDecl = { name: this.ident() };
-        if (this.optW('at')) place.at = this.expr();
-        if (this.optW('along')) place.along = this.expr();
+        const node: DeviceNodeDecl = { name: this.ident() };
+        if (this.optW('at')) node.at = this.expr();
+        if (this.optW('along')) node.along = this.expr();
         this.punct(';');
-        decl.places.push(place);
+        decl.nodes.push(node);
       } else if (this.isW('action')) {
         this.i++;
         const name = this.ident();
@@ -443,7 +448,7 @@ class Parser {
     const instances: Instance[] = [];
     const areas: LayoutFile['areas'] = [];
     const edges: Edge[] = [];
-    const nodes: LayoutFile['nodes'] = [];
+    const groups: LayoutFile['groups'] = [];
     while (!this.isP('}')) {
       if (this.isW('map') && this.isP('{', 1)) {
         this.i += 2;
@@ -456,7 +461,12 @@ class Parser {
             const members = this.list(() => this.postfix());
             const outline = this.optW('outline') ? this.postfix() : undefined;
             this.punct(';');
-            nodes.push({ name, members, outline, src: this.src(start).replace(/;$/, '') });
+            groups.push({ name, members, outline, src: this.src(start).replace(/;$/, '') });
+            continue;
+          }
+          // A node instance: `Kind name [at point] [{ fields }]`.
+          if (this.current?.kind === 'name' && this.peek()?.kind === 'name' && !this.isW('by', 1)) {
+            instances.push({ ...this.instance(), inMap: true });
             continue;
           }
           const at = this.loc();
@@ -475,11 +485,11 @@ class Parser {
         this.punct(':');
         areas.push({ name: area, members: this.list(() => this.postfix()) });
         this.punct(';');
-      } else instances.push(this.instance());
+      } else instances.push({ ...this.instance(), inMap: false });
     }
     this.punct('}');
     this.end();
-    return { name, instances, areas, edges, nodes };
+    return { name, instances, areas, edges, groups };
   }
 
   private instance(): Instance {
