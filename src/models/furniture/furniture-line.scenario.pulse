@@ -84,30 +84,36 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
     and Shield01.location == chariot.deck after 1s
       => chariot.shift(Shield01, Stack01);
 
-    // Intake and storage. Top01 continues to the second section because racks 3-4 have room.
-    Warehouse.store: when $p.location == mll after 1s => MllRobot.transfer(mll, rackFeed12.entry);
-    Warehouse.store: when Right01.location == rackFeed12.end after 1s
+    // Warehouse's tracking, from signals: a part is where the MLL handed it over, and whatever it
+    // believed at the start of a move is at its end once the device says so. It sees nothing else.
+    Warehouse: on PartIn(part: $p, node: $n) => WarehouseStock.at [$p] = $n;
+    Warehouse: on TransferDone(from: $from, to: $to) when WarehouseStock.at [$p] == $from
+      => WarehouseStock.at [$p] = $to;
+    Warehouse: on Arrived(device: $d, node: $n) when WarehouseStock.at [$p] == $d.entry
+      => WarehouseStock.at [$p] = $n;
+
+    // Intake and storage, decided on the stock. Top01 continues to the second section because racks
+    // 3-4 have room.
+    Warehouse.store: when WarehouseStock.at [$p] == mll after 1s
+      => MllRobot.transfer(mll, rackFeed12.entry);
+    Warehouse.store: when WarehouseStock.at [Right01] == rackFeed12.end after 1s
       => WarehouseRobot1.transfer(rackFeed12.end, R1S2);
-    Warehouse.store: when Left01.location == rackFeed12.end after 1s
+    Warehouse.store: when WarehouseStock.at [Left01] == rackFeed12.end after 1s
       => WarehouseRobot1.transfer(rackFeed12.end, R2S1);
-    Warehouse.store: when Top01.location == rackFeed12.end => rackFeed12.release(Top01);
-    Warehouse.store: when Top01.location == rackFeed34.end after 1s
+    Warehouse.store: when WarehouseStock.at [Top01] == rackFeed12.end => {
+      rackFeed12.release(Top01);
+      WarehouseStock.at [Top01] = rackFeed34.entry;
+    }
+    Warehouse.store: when WarehouseStock.at [Top01] == rackFeed34.end after 1s
       => WarehouseRobot2.transfer(rackFeed34.end, R3S1);
 
-    // Allocation: each stored part is recorded in the stock and reserved for the request with its
-    // spec.
-    Warehouse.allocate: when Left01.location == R2S1 => {
-      WarehouseStock.at [Left01] = R2S1;
-      send Palletization.PartAllocated(request: CabinetLeft, part: Left01);
-    }
-    Warehouse.allocate: when Right01.location == R1S2 => {
-      WarehouseStock.at [Right01] = R1S2;
-      send Palletization.PartAllocated(request: CabinetRight, part: Right01);
-    }
-    Warehouse.allocate: when Top01.location == R3S1 => {
-      WarehouseStock.at [Top01] = R3S1;
-      send Palletization.PartAllocated(request: CabinetTop, part: Top01);
-    }
+    // Allocation: each part in a slot is reserved for the request with its spec.
+    Warehouse.allocate: when WarehouseStock.at [Left01] == R2S1
+      => send Palletization.PartAllocated(request: CabinetLeft, part: Left01);
+    Warehouse.allocate: when WarehouseStock.at [Right01] == R1S2
+      => send Palletization.PartAllocated(request: CabinetRight, part: Right01);
+    Warehouse.allocate: when WarehouseStock.at [Top01] == R3S1
+      => send Palletization.PartAllocated(request: CabinetTop, part: Top01);
     Palletization: on PartAllocated(request: $r, part: $p) => CabinetCargo.assigned[$r] = $p;
     Palletization: when CabinetCargo.status == Active and length(CabinetCargo.assigned) == 3
       => CabinetCargo.status = Ready;
@@ -246,12 +252,12 @@ scenarios for "furniture-line.pulse" layout "furniture-line.layout.pulse" {
   // the part jumps from the rack to the belt without being carried. Palletization still starts the
   // cargo from the allocation messages, and the start guard finds Left01 no longer on a shelf.
   scenario Teleport extends CabinetShift {
-    Warehouse: when Left01.location == R2S1 after 1s => rackFeed12.release(Left01);
+    Warehouse: when WarehouseStock.at [Left01] == R2S1 after 1s => rackFeed12.release(Left01);
   }
 
   // ------------------------------------------------------------------ disturbances
   // `world:` steps are things no module does: an operator, a fault. They are not checked against any
-  // module's knowledge. Warehouse keeps its stock from its own decisions and does not notice them.
+  // module's knowledge. They send no signal, so Warehouse's stock does not notice them.
 
   // An operator takes Left01 out of its slot after Warehouse recorded it. Warehouse's stock still says
   // R2S1: the robot reaches into an empty slot, carries nothing, and the cargo waits for a part that

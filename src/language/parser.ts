@@ -175,19 +175,26 @@ class Parser {
         return { ...base, d: 'knowledge', owner, facts };
       }
       case 'module': {
-        const module = { decides: [] as string[], owns: [] as string[], needs: [] as string[], receives: [] as string[], sends: [] as string[], commands: [] as CommandRight[] };
+        const module = { decides: [] as string[], owns: [] as string[], needs: [] as string[], receives: [] as string[], receiveAreas: {} as Record<string, string>, sends: [] as string[], commands: [] as CommandRight[] };
         this.entries({
           decides: () => { module.decides = this.names(); },
           owns: () => { module.owns = this.names(); },
           needs: () => { module.needs = this.names(); },
-          receives: () => { module.receives = this.names(); },
+          // `Signal within area`: the module is wired to that signal only from devices and nodes in the area.
+          receives: () => {
+            module.receives = this.list(() => {
+              const message = this.ident();
+              if (this.optW('within')) module.receiveAreas[message] = this.ident();
+              return message;
+            });
+          },
           sends: () => { module.sends = this.names(); },
           commands: () => { module.commands = this.list(() => this.commandRight()); },
         });
         return { ...base, d: 'module', ...module };
       }
-      case 'message':
-        return { ...base, d: 'message', fields: this.fieldBlock() };
+      case 'message': case 'signal':
+        return { ...base, d: 'message', signal: keyword === 'signal', fields: this.fieldBlock() };
       case 'lifecycle': {
         this.punct('.');
         const field = this.ident();
@@ -395,6 +402,10 @@ class Parser {
       const message = this.ident();
       return finish({ s: 'send', module, message, args: this.namedArgs() });
     }
+    if (this.optW('emit')) {
+      const message = this.ident();
+      return finish({ s: 'emit', message, args: this.namedArgs() });
+    }
     if (this.optW('forall')) {
       const name = this.ident();
       this.word('in');
@@ -438,7 +449,7 @@ class Parser {
       const fields = this.isP('(')
         ? this.namedArgs().map(({ name, value }) => ({ name, pattern: value }))
         : [];
-      trigger = { t: 'on', message, fields };
+      trigger = { t: 'on', message, fields, when: this.optW('when') ? this.expr() : undefined };
     } else {
       this.word('when');
       trigger = { t: 'when', cond: this.expr() };

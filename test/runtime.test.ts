@@ -184,6 +184,34 @@ describe('furniture line runtime', () => {
     expect(swapped.knowledgeViolations).toEqual([]);
   });
 
+  test('signals: devices and nodes tell the modules wired to them; Warehouse keeps its stock from them', () => {
+    const r = run();
+    const signals = r.messages.filter((m) => m.emitter);
+    expect(signals.every((m) => m.from === 'world' && m.to === 'Warehouse')).toBe(true);
+    // Only devices and nodes in storage reach Warehouse: no PalletRobot or upperFeed signal.
+    expect([...new Set(signals.map((m) => m.emitter))]).toEqual(['mll', 'MllRobot', 'rackFeed12', 'WarehouseRobot1', 'rackFeed34', 'WarehouseRobot2']);
+    // Identity enters only at the MLL; other signals carry devices and nodes.
+    expect(signals.filter((m) => m.type === 'PartIn').map((m) => m.payload.part)).toEqual([{ ref: 'Right01' }, { ref: 'Top01' }, { ref: 'Left01' }]);
+    expect(signals.find((m) => m.type === 'Arrived')!.payload).toEqual({ device: { ref: 'rackFeed12' }, node: { ref: 'rackFeed12.end' } });
+    // The stock follows every move by signal, at the instant it happens: no drift, no decision on drift.
+    expect(r.drifts).toEqual([]);
+    expect(r.driftDecisions).toEqual([]);
+    expect(r.views.at(-1)!.state.get('WarehouseStock')!.fields.at).toEqual({ Right01: null, Top01: null, Left01: null });
+  });
+
+  test('a module that sees only signals cannot read positions, and a missed signal leaves its copy behind', () => {
+    // Warehouse reading where a part is: outside its knowledge now.
+    const reads = run('Teleport', { scenarios: (s) => s.replace('when WarehouseStock.at [Left01] == R2S1 after 1s', 'when Left01.location == R2S1 after 1s') });
+    expect(reads.knowledgeViolations.map((v) => v.problems[0])).toEqual(['reads Left01.location = R2S1, outside its knowledge']);
+    // The rack feed sensors are not wired to Warehouse: the stock still says rackFeed12.entry when
+    // the first part waits at the end. Nothing is stored; nothing reports a stall yet.
+    const deaf = run(undefined, { system: (s) => s.replace('Arrived within storage,', '') });
+    expect(deaf.drifts[0]).toMatchObject({ entity: 'WarehouseStock', key: 'Right01', believed: { ref: 'rackFeed12.entry' }, actual: { ref: 'rackFeed12.end' } });
+    expect(deaf.drifts[0].start.time).toBeCloseTo(30.333, 3);
+    expect(deaf.drifts[0].end).toBeUndefined();
+    expect(deaf.events.some((e) => e.label.startsWith('store · when WarehouseStock.at [Right01]'))).toBe(false);
+  });
+
   test('the map: things move node to node along declared edges; grips, transits and carriers are passed through', () => {
     const r = run();
     const hops = (thing: string) => r.hops.filter((h) => h.thing === thing).map((h) => `${h.from} -> ${h.to} by ${h.device}`);

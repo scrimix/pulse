@@ -36,6 +36,8 @@ export interface ModuleDef {
   owns: string[];
   needs: string[];
   receives: string[];
+  /** Signals the module is wired to only from devices and nodes in an area. */
+  receiveAreas: Record<string, string>;
   sends: string[];
   commands: { kind: string; action: string; area?: string }[];
 }
@@ -43,7 +45,8 @@ export interface ModuleDef {
 /** States and allowed transitions of one state field (`Cargo.status`). The first state is initial. */
 export interface LifecycleDef { kind: string; field: string; doc: string; states: string[]; transitions: Transition[] }
 
-export interface MessageDef { name: string; fields: FieldDecl[] }
+/** A message between modules, or a signal: sent by the world, from a device or node (`emit`). */
+export interface MessageDef { name: string; signal: boolean; fields: FieldDecl[] }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
@@ -113,8 +116,8 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         });
         break;
       case 'knowledge': model.knowledge.set(decl.name, { name: decl.name, owner: decl.owner, facts: decl.facts, doc: decl.doc }); break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, decides: decl.decides, owns: decl.owns, needs: decl.needs, receives: decl.receives, sends: decl.sends, commands: decl.commands }); break;
-      case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, decides: decl.decides, owns: decl.owns, needs: decl.needs, receives: decl.receives, receiveAreas: decl.receiveAreas, sends: decl.sends, commands: decl.commands }); break;
+      case 'message': model.messages.set(decl.name, { name: decl.name, signal: decl.signal, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
       case 'lifecycle': {
         const states: string[] = [];
@@ -239,6 +242,8 @@ export function knownTypes(model: Model, module: string): Set<string> {
   for (const item of moduleItems(model, module)) {
     for (const fact of model.knowledge.get(item)?.facts ?? []) factTypes(model, fact).forEach((type) => known.add(type));
   }
+  // A module knows the kinds of the devices it may command.
+  for (const right of model.modules.get(module)?.commands ?? []) known.add(right.kind);
   return known;
 }
 
@@ -287,6 +292,13 @@ function check(model: Model): void {
     }
     for (const message of [...module.receives, ...module.sends]) {
       if (!model.messages.has(message)) finding('model', module.name, `unknown message ${message}`);
+    }
+    for (const message of module.sends) {
+      if (model.messages.get(message)?.signal) finding('model', module.name, `sends signal ${message}; only the world emits signals`);
+    }
+    for (const [message, area] of Object.entries(module.receiveAreas)) {
+      if (!model.messages.get(message)?.signal) finding('model', module.name, `receives ${message} within ${area}, but only signals are wired by area`);
+      if (!model.areas.has(area)) finding('model', module.name, `receives ${message} within unknown area ${area}`);
     }
   }
   for (const [name, kind] of model.created) {

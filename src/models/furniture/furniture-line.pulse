@@ -44,7 +44,11 @@ system FurnitureLine {
 
   // Node kinds. The nodes themselves, their points and the edges between them are the layout's map:
   // the logical view of the floor.
-  node Source; // where parts enter the line
+  // Where parts enter the line. The MLL hands each part's data over with the part: the one place
+  // where identity enters with a signal.
+  node Source {
+    when $p.location == self => emit PartIn(part: $p, node: self);
+  }
   node ShelfSlot; // which rack a slot is in: the layout's map
   node ShieldZone holds many; // where empty shields are piled
   node PalletizationZone { dock: RailStop; } // where a stack is built
@@ -55,22 +59,25 @@ system FurnitureLine {
   // are simulated transitions, interpolated for the view and the constraints; `x.location = p` is an
   // instant transition. Devices do what they are told: no guards. `when` lines are device physics.
 
-  // Belts run continuously: a thing put on the entry rides to the end and waits there.
-  // `release` lets it pass onto the next section: the node the belt's edge from its end leads to in
+  // Belts run continuously: a thing put on the entry rides to the end and waits there; a sensor at
+  // the end signals that something arrived, not what. `release` lets it pass onto the next section: the node the belt's edge from its end leads to in
   // the layout's map.
   device Conveyor {
     path: Path;
     speed: Number; // floor units per second
     node entry at first(path);
     node end at last(path);
-    when $m.location == entry => move $m to end along path over pathLength(path) / speed;
+    when $m.location == entry => {
+      move $m to end along path over pathLength(path) / speed;
+      emit Arrived(device: self, node: end);
+    }
     action release(m: Entity) { m.location = nextNode(end, self); }
   }
 
   // A robot: it reaches to a location, picks up whatever is on top there (nothing, if it is empty),
   // carries it at its tool and puts it down at another location. It does not know what it picks:
-  // identity is the business of whoever commands it. A full cycle (reach, carry, return) takes
-  // `cycle`.
+  // identity is the business of whoever commands it. It signals when it has put down, with the
+  // locations it was told, not what it carried. A full cycle (reach, carry, return) takes `cycle`.
   device Arm carries Entity at tool {
     base: Point;
     reach: Length;
@@ -81,6 +88,7 @@ system FurnitureLine {
       forall m in top(from): m.location = self;
       move tool to point(to) over cycle / 3;
       forall m in carried(self): m.location = to;
+      emit TransferDone(device: self, from: from, to: to);
       move tool to base over cycle / 3;
     }
   }
@@ -155,6 +163,8 @@ system FurnitureLine {
   knowledge PartSpecs { owner: world; facts: Part.spec; }
   knowledge MachiningResult { owner: world; facts: Part.milled; }
   knowledge StoragePosition { owner: world; facts: Entity.location within storage; }
+  // The storage part of the map: its nodes, not what is on them.
+  knowledge StorageMap { owner: world; facts: Node within storage; }
   knowledge LinePosition { owner: world; facts: Entity.location within machining, CncLine.program; }
   knowledge PackingPosition { owner: world; facts: Entity.location within packing; }
   knowledge ShippingPosition { owner: world; facts: Entity.location within shipping, Chariot.stop; }
@@ -187,8 +197,8 @@ system FurnitureLine {
     Outputting -> Done on StackShipped;
   }
   entity Reservation { request: RequestId; part: Part; }
-  // Warehouse's record of where it put each part: its own copy of the world, kept by its decisions.
-  // The run compares it with where the parts really are (drift).
+  // Warehouse's record of where each part is, from intake until it delivers it: its own copy of the
+  // world, kept from signals. The run compares it with where the parts really are (drift).
   entity Stock {
     state at: map Part to Location = {}
     mirrors key.location;
@@ -216,12 +226,15 @@ system FurnitureLine {
   }
 
   // Takes parts in from the MLL, chooses slots and robots, reserves stored parts for requests,
-  // and delivers parts to the node machining asks for. Knows nothing about furniture sets.
+  // and delivers parts to the node machining asks for. Knows nothing about furniture sets. It does
+  // not see where things are: it knows the storage map and is told by the signals of its area, and
+  // its stock is all it has about where parts are.
   module Warehouse {
     decides: store, allocate, deliver;
     owns: Allocation;
-    needs: PartSpecs, StoragePosition;
-    receives: RetrievePart, Deliver;
+    needs: PartSpecs, StorageMap;
+    receives: RetrievePart, Deliver, PartIn within storage, Arrived within storage,
+      TransferDone within storage;
     sends: PartAllocated;
     commands: Arm.transfer within storage, Conveyor.release within storage;
   }
@@ -255,6 +268,12 @@ system FurnitureLine {
   message NeedShield { stack: Stack; zone: PalletizationZone; }
   message StackReady { stack: Stack; zone: PalletizationZone; }
   message StackShipped { stack: Stack; }
+
+  // Signals: what the world tells the modules wired to it, as a controller does. They carry devices
+  // and nodes, not identity, except the part data that comes with a part from the MLL.
+  signal PartIn { part: Part; node: Source; }
+  signal Arrived { device: Conveyor; node: Node; }
+  signal TransferDone { device: Arm; from: Location; to: Location; }
 
   // ------------------------------------------------------------------ constraints
   // Checked at every transition, never enforced.

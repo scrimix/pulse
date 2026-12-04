@@ -7,7 +7,9 @@ describe('Pulse language', () => {
   test('parses the furniture line system, layout and scenarios', () => {
     const model = furniture();
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
-    expect(model.messages.size).toBe(9);
+    expect(model.messages.size).toBe(12);
+    expect([...model.messages.values()].filter((m) => m.signal).map((m) => m.name)).toEqual(['PartIn', 'Arrived', 'TransferDone']);
+    expect(model.modules.get('Warehouse')).toMatchObject({ needs: ['PartSpecs', 'StorageMap'], receiveAreas: { PartIn: 'storage', Arrived: 'storage', TransferDone: 'storage' } });
     expect(model.constraints.map((c) => c.name)).toContain('StackMatchesCargo');
     expect(model.knowledge.get('StoragePosition')).toMatchObject({ owner: 'world', facts: [{ kind: 'Entity', field: 'location', area: 'storage' }] });
     expect(model.modules.get('Warehouse')?.doc).toMatch(/Knows nothing about furniture sets/);
@@ -72,7 +74,7 @@ describe('Pulse language', () => {
     expect(model.kinds.get('Arm')).toMatchObject({ tag: 'device', carries: ['Entity'], carryAt: { name: 'tool' }, nodes: [] });
     expect([isSubtype(model, 'Stack', 'Node'), isSubtype(model, 'Stack', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
     // `Entity.location` makes known only the kinds that have a location, not every entity.
-    const known = knownTypes(model, 'Warehouse');
+    const known = knownTypes(model, 'Shipping');
     expect(['Part', 'Shield', 'Stack', 'Node'].every((k) => known.has(k))).toBe(true);
     expect(known.has('FurnitureSet')).toBe(false);
     expect(known.has('Cargo')).toBe(false);

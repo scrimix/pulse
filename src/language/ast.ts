@@ -43,6 +43,8 @@ export type Step = (
   | { s: 'assign'; target: Expr; value: Expr }
   | { s: 'forall'; name: string; source: Expr; where?: Expr; body: Step[] }
   | { s: 'send'; module: string; message: string; args: { name: string; value: Expr }[] }
+  /** `emit Signal(field: value, …)`: a device or node tells every module wired to it. */
+  | { s: 'emit'; message: string; args: { name: string; value: Expr }[] }
   | { s: 'command'; device: Expr; action: string; args: Expr[] }
   /** `create Kind Name [in location] { field: value; … }`: a decision brings a new entity into being. */
   | { s: 'create'; kind: string; name: string; in?: Expr; fields: { name: string; value: Expr }[] }
@@ -50,7 +52,7 @@ export type Step = (
 
 export type Trigger =
   | { t: 'at'; time: Expr }
-  | { t: 'on'; message: string; fields: { name: string; pattern: Expr }[] }
+  | { t: 'on'; message: string; fields: { name: string; pattern: Expr }[]; when?: Expr }
   | { t: 'when'; cond: Expr };
 
 export interface Rule {
@@ -92,9 +94,10 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   | { d: 'knowledge'; owner: string; facts: Fact[] }
-  | { d: 'module'; decides: string[]; owns: string[]; needs: string[]; receives: string[]; sends: string[]; commands: CommandRight[] }
+  | { d: 'module'; decides: string[]; owns: string[]; needs: string[]; receives: string[]; receiveAreas: Record<string, string>; sends: string[]; commands: CommandRight[] }
   | { d: 'lifecycle'; field: string; transitions: Transition[] }
-  | { d: 'message'; fields: FieldDecl[] }
+  /** A message between modules, or a signal (`signal`): sent by the world, from a device or node. */
+  | { d: 'message'; signal: boolean; fields: FieldDecl[] }
   | { d: 'constraint'; kind: string; formula: Expr }
 );
 

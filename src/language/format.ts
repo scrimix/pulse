@@ -53,7 +53,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after', 'send',
-  'move', 'wait', 'forall', 'exists', 'let', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline', 'mirrors',
+  'move', 'wait', 'forall', 'exists', 'let', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline', 'mirrors', 'emit', 'signal',
 ]);
 
 // ---------------------------------------------------------------- structure

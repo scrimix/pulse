@@ -16,7 +16,7 @@ const CHAR = 6.8;
 /** Rows younger than this (simulated seconds) are drawn bright. */
 const FRESH = 3;
 
-type Row = { time: number; order: number; kind: 'message' | 'command' | 'write' | 'knowledge' | 'constraint'; from: string; to?: string; text: string; title: string };
+type Row = { time: number; order: number; kind: 'message' | 'signal' | 'command' | 'write' | 'knowledge' | 'constraint'; from: string; to?: string; text: string; title: string };
 
 function args(values: Record<string, unknown>, keys?: Set<string>): string {
   return Object.entries(values).map(([k, v]) => `${k}: ${show(v, keys)}`).join(', ');
@@ -28,7 +28,10 @@ function rows(run: Run): Row[] {
   for (const e of run.events) {
     if (e.kind === 'message' && e.message !== undefined) {
       const m = run.messages.find((x) => x.id === e.message);
-      if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: `${m.type}(${args(m.payload, run.model.keyFields)})`, title: `${m.from} → ${m.to}: ${m.type}(${args(m.payload, run.model.keyFields)})` });
+      const text = m && `${m.type}(${args(m.payload, run.model.keyFields)})`;
+      // A signal comes from the world (a device or node), drawn from the left edge.
+      if (m?.emitter) out.push({ time: e.time, order: e.index, kind: 'signal', from: m.emitter, to: m.to, text: `${m.emitter}: ${text}`, title: `signal from ${m.emitter} → ${m.to}: ${text}` });
+      else if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: text!, title: `${m.from} → ${m.to}: ${text}` });
     }
     if (e.kind === 'decision' && e.module) {
       // Only the module's own state; device and location changes come from its commands.
@@ -108,6 +111,11 @@ export function renderSystem(run: Run, svg: SVGSVGElement, t: number): void {
       const color = fresh ? '#3fd0c9' : '#5f8f8c';
       g(`<line x1="${a}" y1="${y + 6}" x2="${b}" y2="${y + 6}" stroke="${color}" stroke-width="${fresh ? 2 : 1.4}" marker-end="url(#seq-arrow)"/>`
         + `<text x="${left + 6}" y="${y + 1}" class="sl" fill="${color}">${esc(cut(r.text, W - left - 10))}</text>`);
+    } else if (r.kind === 'signal' && r.to) {
+      const b = x.get(r.to)!;
+      const color = fresh ? '#9fb4c8' : '#66727f';
+      g(`<line x1="${GUTTER}" y1="${y + 6}" x2="${b}" y2="${y + 6}" stroke="${color}" stroke-width="${fresh ? 1.8 : 1.2}" stroke-dasharray="5 4" marker-end="url(#seq-arrow)"/>`
+        + `<text x="${GUTTER + 6}" y="${y + 1}" class="sl" fill="${color}">${esc(cut(r.text, W - GUTTER - 10))}</text>`);
     } else if (r.kind === 'constraint') {
       g(`<rect x="${GUTTER}" y="${y - 10}" width="${W - GUTTER - 4}" height="${ROW - 8}" rx="4" fill="#3a1d1f" stroke="#ff5d5d"/>`
         + `<text x="${GUTTER + 8}" y="${y + 5}" class="sl" fill="#ff8a8a" style="stroke:#3a1d1f">${esc(cut(r.text, W - GUTTER - 20))}</text>`);

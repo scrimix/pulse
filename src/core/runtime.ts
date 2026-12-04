@@ -36,6 +36,8 @@ export interface MessageRecord {
   payload: Record<string, Value>;
   sent: number;
   time: number;
+  /** A signal: sent by the world (`from` is `world`), emitted by this device or node. */
+  emitter?: string;
 }
 
 export interface ActionRecord {
@@ -89,7 +91,7 @@ export interface TransitionRecord {
  * it is: how a module keeps its copy (optimistically on command, or on confirmation) decides how much
  * drift it has.
  */
-export interface Drift { entity: string; field: string; key?: string; believed: Value; actual: Value; start: Moment; end?: Moment }
+export interface Drift { entity: string; field: string; key?: string; believed: Value; actual: Value; start: Moment; end?: Moment; read?: boolean }
 
 /** A decision that read a copy while it disagreed with the world. */
 export interface DriftDecision { module: string; rule: string; time: number; event: number; drifts: string[] }
@@ -504,7 +506,8 @@ class Runtime {
             const path = step.along ? (this.eval(step.along, live) as Point[]) : [this.pointOf(target, live), this.pointOf(to, live)];
             if (path.some((p) => !isPoint(p))) throw new EvalError(`${step.src}: no path`);
             const transit = `${env.self ?? 'world'}~${++this.transits}`;
-            this.state.set(transit, { id: transit, kind: 'Transit', fields: { device: env.self ? ref(env.self) : null, motion: null } });
+            const before = this.state.get(target.ref)!.fields.location ?? null;
+            this.state.set(transit, { id: transit, kind: 'Transit', fields: { device: env.self ? ref(env.self) : null, from: before, to, motion: null } });
             this.write(transit, 'motion', { motion: { points: path, t0: this.now, t1: roundTime(this.now + d) } });
             this.write(target.ref, 'location', ref(transit));
             this.continueAt(d, env, `${target.ref} reaches ${to.ref}`, () => {
@@ -557,6 +560,13 @@ class Runtime {
           const from = env.ctx?.module ?? env.self ?? 'world';
           if (env.ctx) this.checkSend(env.ctx.module, step.module, step.message, problems);
           this.send(from, step.module, step.message, payload);
+          break;
+        }
+        case 'emit': {
+          const payload: Record<string, Value> = {};
+          for (const arg of step.args) payload[arg.name] = this.eval(arg.value, live);
+          if (env.ctx || !env.self) problems.push(`emits ${step.message}; only devices and nodes emit signals`);
+          else this.emit(env.self, step.message, payload);
           break;
         }
         case 'create': {
@@ -624,10 +634,10 @@ class Runtime {
     });
   }
 
-  private send(from: string, to: string, type: string, payload: Record<string, Value>): void {
-    const record: MessageRecord = { id: this.messages.length, from, to, type, payload, sent: this.current!.index, time: this.now };
+  private send(from: string, to: string, type: string, payload: Record<string, Value>, emitter?: string): void {
+    const record: MessageRecord = { id: this.messages.length, from, to, type, payload, sent: this.current!.index, time: this.now, emitter };
     this.messages.push(record);
-    const label = `${from} -> ${type}(${Object.entries(payload).map(([k, v]) => `${k}: ${this.show(v)}`).join(', ')}) -> ${to}`;
+    const label = `${emitter ?? from} -> ${type}(${Object.entries(payload).map(([k, v]) => `${k}: ${this.show(v)}`).join(', ')}) -> ${to}`;
     this.schedule(this.now, { kind: 'message', label, module: to, cause: this.current?.index, message: record.id }, () => {
       for (const rule of this.model.scenario.rules) {
         if (rule.module !== to || rule.trigger.t !== 'on' || rule.trigger.message !== type) continue;
@@ -643,9 +653,40 @@ class Runtime {
           }
           return deepEqual(this.eval(pattern, env), value);
         });
-        if (matches) this.fire(rule, vars, undefined, undefined, ctx);
+        if (!matches) continue;
+        const guard = rule.trigger.when;
+        if (!guard) {
+          this.fire(rule, vars, undefined, undefined, ctx);
+          continue;
+        }
+        // `on Message(…) when condition`: the condition is read by the module; its free variables
+        // not bound by the message range over located entities, as in `when` triggers.
+        for (const binding of this.bindings(guard, vars, env.view.state)) {
+          const guardCtx: Ctx = { module: to, reads: [...ctx.reads], literals: new Set(ctx.literals) };
+          if (this.truthy(this.eval(guard, { ...env, vars: binding, ctx: guardCtx }))) this.fire(rule, binding, undefined, undefined, guardCtx);
+        }
       }
     });
+  }
+
+  /** A device or node emits a signal: every module wired to it (within its area, if given) receives it. */
+  private emit(emitter: string, type: string, payload: Record<string, Value>): void {
+    for (const module of this.model.modules.values()) {
+      if (!module.receives.includes(type)) continue;
+      const area = module.receiveAreas[type];
+      if (area && !this.within(emitter, area)) continue;
+      this.send('world', module.name, type, payload, emitter);
+    }
+  }
+
+  /** Every binding of an expression's free variables (beyond those given) to located entities. */
+  private bindings(e: Expr, given: Map<string, Value>, state: State): Map<string, Value>[] {
+    let out: Map<string, Value>[] = [new Map(given)];
+    for (const name of freeVars(e)) {
+      if (given.has(name)) continue;
+      out = out.flatMap((binding) => this.located(state).map((id) => new Map([...binding, [name, ref(id)]])));
+    }
+    return out;
   }
 
   private lvalue(expr: Expr, env: Env): { entity: string; field: string; update: (value: Value) => Value } {
@@ -782,7 +823,7 @@ class Runtime {
         if (!field.mirrors) continue;
         const value = entity.fields[field.name] ?? null;
         const compare = (believed: Value, actual: Value, key?: string) => {
-          if (believed === null || deepEqual(believed, actual)) return;
+          if (believed === null || this.agrees(believed, actual, env.view.state)) return;
           current.set(`${entity.id}.${field.name}[${key ?? ''}]`, { entity: entity.id, field: field.name, key, believed, actual });
         };
         const world = (key?: string) => {
@@ -809,16 +850,43 @@ class Runtime {
       open.end = moment;
       this.openDrifts.delete(id);
       this.driftNow.delete(id);
+      // A copy kept by the signal of the same change (put down, then told) never disagreed for any
+      // time; it is not a drift unless a decision read it in between.
+      if (open.end.time === open.start.time && !open.read) this.drifts.splice(this.drifts.indexOf(open), 1);
     }
   }
 
-  /** A decision that read a copy while it drifted: record which entries were wrong. */
+  /**
+   * Does a copy agree with the world? Equal values agree. A copy cannot see inside a move: while a
+   * device moves a thing (a transit, or the thing carried by it), believing where the move started or
+   * where it goes agrees, and so does believing the device itself.
+   */
+  private agrees(believed: Value, actual: Value, state: State): boolean {
+    if (deepEqual(believed, actual)) return true;
+    if (!isRef(actual)) return false;
+    const holder = state.get(actual.ref);
+    if (!holder) return false;
+    if (holder.kind === 'Transit') {
+      const { device, from, to } = holder.fields;
+      return [device, from, to].some((v) => v != null && deepEqual(v, believed));
+    }
+    if (this.model.kinds.get(holder.kind)?.tag !== 'device') return false;
+    const running = this.actions.filter((a) => a.device === holder.id && !a.end);
+    return running.some((a) => Object.values(a.args).some((v) => deepEqual(v, believed)));
+  }
+
+  /**
+   * A decision that read a copy while it drifted: record which entries were wrong. Only steps that
+   * play a declared decision count; bookkeeping (a copy kept from signals) reads an entry to update it.
+   */
   private checkDriftReads(rule: Rule, ctx: Ctx): void {
+    if (!rule.decision) return;
     const drifts: string[] = [];
     for (const read of ctx.reads) {
       for (const [id, open] of this.openDrifts) {
         if (open.entity !== read.entity || open.field !== read.field) continue;
         if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
+        open.read = true;
         const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
         if (!drifts.includes(text)) drifts.push(text);
       }
@@ -931,10 +999,23 @@ class Runtime {
         continue;
       }
       if (entity?.kind && model.kinds.get(entity.kind)?.tag === 'device') continue;
-      // A node: it must lie in an area the module knows positions in.
-      const placeFacts = items.flatMap((name) => model.knowledge.get(name)?.facts ?? []).filter((f) => f.field === 'location');
-      const visible = placeFacts.some((f) => !f.area || this.within(literal, f.area));
-      if (!visible) problems.push(`names node ${literal}, outside the areas it knows`);
+      // A node: it must lie in an area the module knows positions in, or knows the map of (a fact on
+      // the node's kind: `Node within storage`). Device nodes are of their device's kind.
+      const nodeKind = entity?.kind ?? this.state.get(this.deviceNodes.get(literal)?.device ?? '')?.kind ?? '';
+      const covers = (f: { kind: string; field?: string; area?: string }) =>
+        (f.field === 'location' || (!f.field && (f.kind === 'Node' || isSubtype(model, nodeKind, f.kind))))
+        && (!f.area || this.within(literal, f.area));
+      // Prefer a map item (nodes) over a position item for the usage record.
+      const item = items.find((name) => model.knowledge.get(name)?.facts.some((f) => !f.field && covers(f)))
+        ?? items.find((name) => model.knowledge.get(name)?.facts.some(covers));
+      if (!item) {
+        problems.push(`names node ${literal}, outside the areas it knows`);
+        continue;
+      }
+      if (model.knowledge.get(item)?.facts.some((f) => !f.field && covers(f))) {
+        if (!used.has(item)) used.set(item, new Set());
+        used.get(item)!.add(`node ${literal}`);
+      }
     }
     if (problems.length) {
       this.knowledgeViolations.push({ module: ctx.module, rule: rule.src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
