@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { compile, scenarioNames } from '../src/core/compile';
+import { simulate } from '../src/core/runtime';
+import { renderDataflow } from '../src/player/dataflow';
+import { models } from '../src/player/models';
+import { renderState } from '../src/player/state';
 import { renderSystem } from '../src/player/system';
 import { renderLive, renderStatic } from '../src/player/world';
 import { run } from './helpers';
@@ -32,5 +37,37 @@ describe('player views', () => {
     expect(world.live.innerHTML).toContain('ArmReach');
     renderSystem(r, system as unknown as SVGSVGElement, 3.5);
     expect(system.innerHTML).toContain('RetrievePart');
+  });
+});
+
+const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', setAttribute() {} });
+
+describe('views for any model', () => {
+  test('every model is listed', () => {
+    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding']);
+  });
+  for (const m of models) {
+    for (const name of scenarioNames(m.sources)) {
+      test(`${m.label} ${name}: data flow and state draw`, () => {
+        const run = simulate(compile(m.sources, name));
+        const svg = element();
+        renderDataflow(run, svg as unknown as SVGSVGElement, run.until / 2);
+        for (const module of run.model.modules.keys()) expect(svg.innerHTML).toContain(`>${module}</text>`);
+        for (const item of run.model.knowledge.keys()) expect(svg.innerHTML).toContain(item.slice(0, 6));
+        const el = element();
+        renderState(run, el as unknown as HTMLElement, run.until / 2);
+        expect(el.innerHTML).toContain('<table>');
+        expect(svg.innerHTML + el.innerHTML).not.toMatch(/NaN|undefined/);
+      });
+    }
+  }
+
+  test('a read outside declared knowledge is drawn orange, not red: Wiki reads the HR record', () => {
+    const m = models.find((x) => x.label === 'offboarding/offboarding')!;
+    const run = simulate(compile(m.sources, 'WikiAsksHR'));
+    const svg = element();
+    renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
+    expect(svg.innerHTML).toMatch(/stroke="#ff9f43"[^>]*marker-end="url\(#df-bad\)"/);
+    expect(svg.innerHTML).not.toContain("#ff5d5d");
   });
 });

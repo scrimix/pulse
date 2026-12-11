@@ -31,6 +31,43 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
   return rows;
 }
 
+export interface Distribution {
+  /** Concepts (entity kinds) some module touched, most widely spread first. */
+  concepts: string[];
+  modules: string[];
+  /** Concept → module → the facts of it the module read or wrote. */
+  cells: Map<string, Map<string, Set<string>>>;
+}
+
+/**
+ * How the system's concepts are spread over its modules, measured from the run: which facts of each
+ * concept each module's decisions read or wrote. A heuristic for the designer (a concept every
+ * module touches, a module that touches everything), not a rule.
+ */
+export function knowledgeDistribution(run: Run): Distribution {
+  const cells = new Map<string, Map<string, Set<string>>>();
+  const add = (concept: string, module: string, fact: string) => {
+    if (!cells.has(concept)) cells.set(concept, new Map());
+    const row = cells.get(concept)!;
+    if (!row.has(module)) row.set(module, new Set());
+    row.get(module)!.add(fact);
+  };
+  for (const e of run.events) {
+    if (e.kind !== 'decision' || !e.module || !run.model.modules.has(e.module)) continue;
+    for (const r of e.reads ?? []) {
+      const fact = r.fact.split(' = ')[0];
+      add(fact.split('.')[0], e.module, fact);
+    }
+    for (const w of e.writes) {
+      if (w.module !== e.module) continue;
+      const kind = run.views[e.index]?.state.get(w.entity)?.kind;
+      if (kind && kind !== 'Transit') add(kind, e.module, `${kind}.${w.field}`);
+    }
+  }
+  const concepts = [...cells.keys()].sort((a, b) => cells.get(b)!.size - cells.get(a)!.size || a.localeCompare(b));
+  return { concepts, modules: [...run.model.modules.keys()], cells };
+}
+
 /** Knowledge items needed by more than one module (shared knowledge). */
 export function sharedItems(run: Run): Map<string, string[]> {
   const byItem = new Map<string, string[]>();
@@ -62,10 +99,10 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
       out.push(`  ${''.padStart(8)}  !! ${v.constraint} [${v.key}] ${v.detail}`);
     }
     for (const v of run.knowledgeViolations.filter((x) => x.event === event.index)) {
-      out.push(`  ${''.padStart(8)}  !! knowledge ${v.module}: ${v.problems.join('; ')}`);
+      out.push(`  ${''.padStart(8)}  ?? outside declared knowledge, ${v.module}: ${v.problems.join('; ')}`);
     }
     for (const d of run.drifts.filter((x) => x.start.moment === event.index)) {
-      out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${show(d.believed, model.keyFields)}, world ${show(d.actual, model.keyFields)}`);
+      out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
     }
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} decided on drift: ${d.drifts.join('; ')}`);
@@ -81,7 +118,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     const span = v.end ? `${time(v.start.time)}–${time(v.end.time)}` : `${time(v.start.time)}–end`;
     out.push(`  ${v.constraint} (${v.kind}) [${v.key}] ${span}: ${v.detail}`);
   }
-  out.push('', 'Knowledge violations');
+  out.push('', 'Outside declared knowledge (for the designer to judge: a missing need, or knowledge in the wrong place)');
   if (!run.knowledgeViolations.length) out.push('  none');
   for (const v of run.knowledgeViolations) {
     out.push(`  ${time(v.time)} ${v.rule}`);
@@ -94,11 +131,11 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(t.time)} ${t.entity}: ${show(t.from)} -> ${show(t.to)}${t.module ? ` by ${t.module}${t.decision ? `.${t.decision}` : ''}` : ''}`);
     for (const problem of t.problems) out.push(`      ${problem}`);
   }
-  out.push('', 'Drift (module copies that disagreed with the world)');
+  out.push('', 'Drift (module copies that disagreed with the modelled world)');
   if (!run.drifts.length) out.push('  none');
   for (const d of run.drifts) {
     const span = d.end ? `${time(d.start.time)}–${time(d.end.time)}` : `${time(d.start.time)}–end`;
-    out.push(`  ${driftName(d)} ${span}: believed ${show(d.believed, model.keyFields)}, world ${show(d.actual, model.keyFields)}`);
+    out.push(`  ${driftName(d)} ${span}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
   }
   out.push('', 'Decisions made on drift');
   if (!run.driftDecisions.length) out.push('  none');
@@ -124,6 +161,14 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     }
     const used = row.used.length ? row.used.join(', ') : 'unused';
     out.push(`    ${row.relation} ${row.item}${row.owner === module ? '' : ` (${row.owner})`}: ${used}`);
+  }
+  const distribution = knowledgeDistribution(run);
+  if (distribution.concepts.length) {
+    out.push('', 'Knowledge distribution (facts of each concept each module read or wrote in this run)');
+    for (const concept of distribution.concepts) {
+      const cells = distribution.modules.map((m) => [m, distribution.cells.get(concept)?.get(m)?.size ?? 0] as const).filter(([, n]) => n);
+      out.push(`  ${concept}: ${cells.map(([m, n]) => `${m} ${n}`).join(', ')}${cells.length > 1 ? `  (${cells.length} modules)` : ''}`);
+    }
   }
   const shared = sharedItems(run);
   if (shared.size) {

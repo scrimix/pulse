@@ -2,7 +2,6 @@
 // current time (messages as arrows, commands and own-state writes on the deciding module,
 // knowledge and constraint alerts in red). The newest row is at the bottom; older rows scroll up.
 
-import { isSubtype } from '../core/model';
 import type { Run } from '../core/runtime';
 import { show } from '../core/values';
 
@@ -30,13 +29,13 @@ function rows(run: Run): Row[] {
       const m = run.messages.find((x) => x.id === e.message);
       const text = m && `${m.type}(${args(m.payload, run.model.keyFields)})`;
       // A signal comes from the world (a device or node), drawn from the left edge.
-      if (m?.emitter) out.push({ time: e.time, order: e.index, kind: 'signal', from: m.emitter, to: m.to, text: `${m.emitter}: ${text}`, title: `signal from ${m.emitter} → ${m.to}: ${text}` });
+      // A message a world step sends (a person, a fault) is drawn like a signal, from the world.
+      if (m?.emitter || m?.from === 'world') out.push({ time: e.time, order: e.index, kind: 'signal', from: m.emitter ?? 'world', to: m.to, text: `${m.emitter ?? 'world'}: ${text}`, title: `${m.emitter ? `signal from ${m.emitter}` : 'from the modelled world'} → ${m.to}: ${text}` });
       else if (m) out.push({ time: e.time, order: e.index, kind: 'message', from: m.from, to: m.to, text: text!, title: `${m.from} → ${m.to}: ${text}` });
     }
     if (e.kind === 'decision' && e.module) {
-      // Only the module's own state; device and location changes come from its commands.
-      const state = run.views[e.index]?.state;
-      const own = e.writes.filter((w) => { const kind = state?.get(w.entity)?.kind; return kind !== undefined && isSubtype(run.model, kind, 'Entity'); });
+      // Only what the module's step wrote; device changes come from its commands, defaults from nobody.
+      const own = e.writes.filter((w) => w.module === e.module);
       for (const w of own) out.push({ time: e.time, order: e.index + 0.2, kind: 'write', from: e.module, text: `${w.entity}.${w.field} = ${show(w.after)}`, title: e.label });
     }
   }
@@ -46,7 +45,7 @@ function rows(run: Run): Row[] {
     out.push({ time: a.start.time, order: a.start.moment + 0.1, kind: 'command', from: a.module, text, title: decisions.get(a.start.moment)!.label });
   }
   for (const v of run.knowledgeViolations) {
-    out.push({ time: v.time, order: v.event + 0.3, kind: 'knowledge', from: v.module, text: `knowledge: ${v.problems[0]}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}`, title: [v.rule, ...v.problems].join('\n') });
+    out.push({ time: v.time, order: v.event + 0.3, kind: 'knowledge', from: v.module, text: `outside declared knowledge: ${v.problems[0]}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}`, title: [v.rule, ...v.problems].join('\n') });
   }
   for (const v of run.driftDecisions) {
     out.push({ time: v.time, order: v.event + 0.33, kind: 'knowledge', from: v.module, text: `decided on drift: ${v.drifts[0]}`, title: [v.rule, ...v.drifts].join('\n') });
@@ -89,7 +88,7 @@ export function renderSystem(run: Run, svg: SVGSVGElement, t: number): void {
     const def = run.model.modules.get(m)!;
     const knowledge = [...def.owns.map((k) => `■ ${k}`), ...def.needs.map((k) => `□ ${k}`)].join('\n');
     out.push(`<line x1="${cx}" y1="${HEAD}" x2="${cx}" y2="${H}" stroke="#2f3a40" stroke-dasharray="3 4"/>`);
-    out.push(`<rect x="${cx - span / 2 + 3}" y="4" width="${span - 6}" height="${HEAD - 12}" rx="6" fill="#1d2326" stroke="${bad ? '#ff5d5d' : active ? '#f0b445' : '#43534f'}" stroke-width="${bad || active ? 2 : 1}"><title>${esc(`${def.doc}\n\n${knowledge}`)}</title></rect>`);
+    out.push(`<rect x="${cx - span / 2 + 3}" y="4" width="${span - 6}" height="${HEAD - 12}" rx="6" fill="#1d2326" stroke="${bad ? '#ff9f43' : active ? '#f0b445' : '#43534f'}" stroke-width="${bad || active ? 2 : 1}"><title>${esc(`${def.doc}\n\n${knowledge}`)}</title></rect>`);
     out.push(`<text x="${cx}" y="${HEAD / 2 + 2}" class="sh" text-anchor="middle">${esc(cut(m, span - 10))}</text>`);
   }
 
@@ -121,7 +120,7 @@ export function renderSystem(run: Run, svg: SVGSVGElement, t: number): void {
         + `<text x="${GUTTER + 8}" y="${y + 5}" class="sl" fill="#ff8a8a" style="stroke:#3a1d1f">${esc(cut(r.text, W - GUTTER - 20))}</text>`);
     } else {
       const cx = x.get(r.from)!;
-      const color = r.kind === 'knowledge' ? '#ff8a8a' : r.kind === 'command' ? '#f0b445' : '#c3a6ff';
+      const color = r.kind === 'knowledge' ? '#ff9f43' : r.kind === 'command' ? '#f0b445' : '#c3a6ff';
       const mark = r.kind === 'command' ? `<rect x="${cx - 5}" y="${y - 3}" width="10" height="10" fill="${color}"/>` : `<circle cx="${cx}" cy="${y + 2}" r="5" fill="${color}"/>`;
       // Text goes to whichever side of the lifeline has more room.
       const right = W - cx > cx - GUTTER;

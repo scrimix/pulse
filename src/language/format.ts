@@ -10,7 +10,8 @@
 // - Expressions break at `=>` / `or` / `and` (leading operator), after `forall … :`, after `let … in`,
 //   and inside brackets.
 // - Rules (`Module: trigger => decision`) keep a line break before `=>` when the source has one;
-//   otherwise they break there only when too long.
+//   otherwise they break there only when too long. A long `on Message(…) when condition` breaks
+//   before `when`.
 
 import { lex, type Token as Tok } from './lexer.ts';
 
@@ -215,10 +216,19 @@ function statementDoc(parts: Part[]): Doc {
 function rule(tokens: Tok[], beforeBlock: boolean): Doc {
   const arrow = topLevel(tokens, (t) => isPunct(t, '=>'));
   if (arrow < 0) return transition(tokens);
-  const head = expression(tokens.slice(0, arrow));
+  const head = triggerHead(tokens.slice(0, arrow));
   if (beforeBlock && arrow === tokens.length - 1) return [head, ' =>'];
   const brk = tokens[arrow].newlines > 0 ? hardline : line;
   return group([head, indent([brk, '=> ', expression(tokens.slice(arrow + 1))])]);
+}
+
+/** `on Message(…) when condition`: too long, it breaks before `when` (and then in the condition). */
+function triggerHead(tokens: Tok[]): Doc {
+  const on = topLevel(tokens, (t) => isName(t, 'on'));
+  const when = on < 0 ? -1 : topLevel(tokens.slice(on + 1), (t) => isName(t, 'when'));
+  if (when < 0) return expression(tokens);
+  const split = on + 1 + when;
+  return group([inline(tokens.slice(0, split)), indent([line, 'when ', expression(tokens.slice(split + 1))])]);
 }
 
 /** A map node: `node name: members` and, when too long, its outline on the next line. */

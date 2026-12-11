@@ -1,0 +1,202 @@
+# Pulse language reference
+
+A model is two or three files in one folder:
+
+| File | Holds |
+|---|---|
+| `x.pulse` | `system X { … }`: types, entities, nodes, devices, knowledge, modules, messages, signals, lifecycles, constraints. No instances, no coordinates. |
+| `x.layout.pulse` (optional) | `layout X { … }`: device and node instances with their geometry and timing, the logical `map`, and `area`s. Leave it out for a system with no floor. Keep it, without a map, to declare an installed base and its partitions. |
+| `x.scenario.pulse` | `scenarios for "x.pulse" [layout "x.layout.pulse"] { scenario … }`: initial state, world inputs, example decisions, horizon, variations. |
+
+`//` comments. A comment block right above a declaration is its doc: say in words what a module decides there. Format with the formatter, not by hand.
+
+## System file
+
+```pulse
+system Offboarding {
+  type Name = symbol;                         // alias; `symbol` = any bare name
+  type Size = (Length, Length);               // tuple
+  type Lining { plastic: Plastic; side: Side; }   // record type
+  enum Side { left, right }
+
+  entity Employee {                           // a thing with identity and state, physical or not
+    name: Name;                               // set at creation, fixed
+    state employed: Bool = true;              // `state`: changes during a run
+  }
+  entity Account {
+    holder: Employee;
+    state enabled: Bool = true;
+    state disabledAt: Number? = none;         // `?` optional; `list T`; `map K to V`
+  }
+  // A module's own copy of another owner's fact: the run measures drift against the expression.
+  entity WikiSession {
+    account: Account;
+    state valid: Bool = true mirrors account.enabled;
+  }
+  entity Stock { state at: map Part to Location = {} mirrors key.location; }  // per entry: `key`
+}
+```
+
+Built-in types: `Number`, `Length`, `Duration`, `Bool`, `Point`, `Path`, `Text`, `Node`, `Location`, `Entity`, `Device`. A record type can name a key field (`key article: Article;`), and reports show the record by it.
+
+### Physical things (only if the domain has them)
+
+```pulse
+entity Part located { spec: PartSpec; }        // has a `location`, moves continuously
+entity Stack located carries Part, Shield;     // others can be located on it and move with it
+node ShelfSlot;                                // a kind of place in the map; instances are in the layout
+node ShieldZone holds many;
+node Source { when $p.location == self => emit PartIn(part: $p, node: self); }
+```
+
+### Devices: world equipment with timed actions
+
+```pulse
+device Battery {
+  capacity: Number;                            // set per instance in the layout or scenario
+  state soc: Number;
+  state power: Number = 0;
+  action discharge(kw: Number, d: Duration) {
+    power = kw;                                            // instant transition
+    move soc to max(0, soc - kw * d / 3600) over min(d, soc * 3600 / kw);  // simulated, interpolated
+    power = 0;                                             // runs after the move ends
+  }
+  action meter() { emit Reading(battery: self, soc: soc); }
+}
+device Conveyor {
+  path: Path; speed: Number;
+  node entry at first(path);                   // device nodes: `belt.entry`
+  node end at last(path);
+  when $m.location == entry => {               // physics: reacts to state, no module involved
+    move $m to end along path over pathLength(path) / speed;
+    emit Arrived(device: self, node: end);
+  }
+}
+device Arm carries Entity at tool { … forall m in top(from): m.location = self; … }
+```
+
+Action steps: `field = v`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `forall x in S [where c]: step`, `emit Signal(…)`. Actions have no guards: a device does what it is told.
+
+### Knowledge, modules, messages
+
+```pulse
+knowledge Staff { owner: HR; facts: Employee; }                     // a whole kind
+knowledge Orders { owner: Ward; facts: Order.patient, Order.drug; }   // fields
+knowledge Dispensing { owner: Pharmacy; facts: Order.status, PharmacyProfile; }
+knowledge Site2Battery { owner: world; facts: Battery.soc within site2; } // restricted to an area
+knowledge StorageMap { owner: world; facts: Node within storage; }  // knowing places, not contents
+
+// Verifies each order against its own profile of the patient, then dispenses it.
+module Pharmacy {
+  decides: verify, dispense;            // the questions it answers; scenarios play them
+  owns: Dispensing;
+  needs: Orders;                        // world items are sensed instantly; module items via messages
+  receives: NewOrder, AllergyRecorded, Arrived within storage;  // a signal only from that area
+  sends: ReadyToGive, OrderRejected;
+  commands: Battery.discharge within site2, CncLine.load;
+}
+
+message NewOrder { order: Order; }
+signal Reading { battery: Battery; soc: Number; }   // sent by the world (a device or node emits it)
+```
+
+Static checks: owners and facts exist, **each fact has one owner** (`owned-twice`), and lifecycle decisions are declared. A message field whose type the receiver has no knowledge of is a **leak**; a field the sender cannot know is an **unknowable send**.
+
+### Lifecycles
+
+```pulse
+lifecycle Order.status {                        // adds `status` to Order, starting in the first state
+  Ordered -> Verified by Pharmacy.verify;       // a decision
+  Ordered -> Rejected by Pharmacy.verify;
+  Verified -> Dispensed by Pharmacy.dispense guard <condition>;
+  Active -> Ready when length(assigned) == length(target);   // a consequence of a fact
+  Outputting -> Done on StackShipped;           // a consequence of a message
+}
+```
+
+Scenario steps write the status, and the run checks each write against these transitions. It never performs or blocks a transition.
+
+### Constraints
+
+```pulse
+constraint NoReportedAllergenGiven {
+  kind: quality;                                // physical | resource | obligation | quality
+  formula { forall a in Administration: a.given => not (a.order.class in a.order.patient.reported) }
+}
+constraint DoseOnTime {
+  kind: obligation;
+  formula {
+    forall o in Order:
+      now() >= o.due + 1800 and o.status != Rejected
+      => exists a in Administration where a.order == o and a.given
+  }
+}
+constraint OneActionPerDevice {
+  kind: resource;
+  formula { forall d in Device: count(a in actions(d) where running(a)) <= 1 }
+}
+```
+
+Constraints are checked after every event and at the horizon. A top-level `forall` reports one violation per failing item, keyed by the item. A violation opens when the item fails and closes when it holds again.
+
+## Layout file
+
+```pulse
+layout FurnitureLine {
+  map {                                               // the logical view: nodes and who moves between them
+    ShelfSlot R1S1 at (1673, 446);
+    PalletizationZone zone1 at (912, 615) { dock: zone1Dock; }
+    node rack1: R1S1, R1S2;                           // a group node
+    rackFeed12.end -> rack1, rack2 by WarehouseRobot1;   // each from to each to, by a device
+  }
+  Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; }
+  Battery B1 { capacity: 10; maxPower: 5; soc: 8; }   // no geometry needed
+  area storage: R1S1, R1S2, WarehouseRobot1, rackFeed12;
+}
+```
+
+Edges are declared, never derived. Use `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)` and `members(node)` in constraints to check moves and geometry.
+
+## Scenario file
+
+```pulse
+scenarios for "offboarding.pulse" {
+  // What this scenario shows, in words: it is printed with the run.
+  scenario AliceLeaves {
+    run until 1200s;
+
+    Employee Alice { name: alice; }               // initial instances: `Kind Name [in loc] { … }`
+    Account AliceLogin { holder: Alice; }
+    arrivals Left01, Right01 at mll from 5s every 30s seed 7;   // located things entering
+
+    HR.offboard: at 100s => {                     // Module.decision: trigger => body
+      Alice.employed = false;
+      send Identity.Leaver(employee: Alice);
+    }
+    Identity.disable: on Leaver(employee: $e) after 60s => { … }   // `$e` binds a message field
+    Wiki.revoke[wikiRevoke]: on AccountDisabled(account: AliceLogin) => AliceWiki.valid = false;
+    Payroll.serve: on Open(account: AliceLogin) when AlicePayroll.valid and now() < 500
+      => create PayrollAccess Payslip1 { account: AliceLogin; time: now(); };
+    Warehouse.store: when WarehouseStock.at [$p] == mll after 1s
+      => MllRobot.transfer(mll, rackFeed12.entry);   // command a device
+    Payroll: on AccountState(account: AliceLogin, enabled: $e) => AlicePayroll.valid = $e;  // bookkeeping
+
+    world: at 600s => send Payroll.Open(account: AliceLogin);   // a person or a fault: unchecked
+  }
+
+  scenario ShortTokens extends AliceLeaves {      // a variation: same scenario, some steps changed
+    without wikiRevoke;                           // drop labelled steps
+    Payroll.refresh: at 240s => send Identity.CheckAccount(account: AliceLogin);
+  }
+}
+```
+
+Triggers: `at t`, `on Message(field: pattern, …) [when c]`, `when c` (fires each time `c` becomes true), with an optional `after d`. In `on M when c after d`, `c` is judged when the decision is made, `d` after the message; if it no longer holds, nothing happens. Free `$x` in a condition range over located entities, or over a kind when the condition says `$x is Kind`. Bodies: `send M.Msg(…)`, `device.action(args)`, `entity.field = v`, `map[key] = v`, `create Kind Name { … }` (or `create Kind { … }`, named `Kind1`, `Kind2`, … by the run), `forall`. A step without `.decision` is bookkeeping. `world:` steps are disturbances.
+
+## Expressions
+
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (list, map values, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `min(…)`, `max(…)`, `abs(x)`, `length(x)`, `first(list)`, `last(list)`.
+
+Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
+
+Geometry and history: `point(x)`, `distance(a, b)`, `distanceToPath(p, path)`, `pathLength(path)`, `entryOrder(place, Kind)`, `actions(Kind.action)` / `actions(device)`, `running(a)`, `start(a)`, `top(location)`, `carried(device)`, `nextNode(node, device)`, `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)`, `members(node)`.

@@ -1,0 +1,40 @@
+// Screenshots of the player, for checking a view without opening a browser.
+// Usage: pnpm shot [--model energy/battery-fleet.scenario.pulse] [--scenario Name] [--view dataflow|floor|state]
+//                  [--time 1200] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
+// Starts the dev server unless --url names a running one. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
+// (the dev container does this when it is built).
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, a, k, all) => (a.startsWith('--') ? [...pairs, [a.slice(2), all[k + 1]]] : pairs), []));
+const out = resolve(args.out ?? 'shot.png');
+let server;
+let url = args.url;
+if (!url) {
+  server = spawn('npx', ['vite', '--port', '4318', '--strictPort'], { cwd: resolve(import.meta.dirname, '..'), stdio: 'ignore' });
+  url = 'http://localhost:4318/';
+}
+try {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  for (let tries = 0; ; tries++) {
+    try { await page.goto(url); break; } catch (e) { if (tries > 40) throw e; await page.waitForTimeout(250); }
+  }
+  await page.waitForSelector('#model option', { state: 'attached' });
+  if (args.model) await page.selectOption('#model', args.model);
+  if (args.scenario) await page.selectOption('#scenario', args.scenario);
+  if (args.view) await page.click(`.views button[data-view="${args.view}"]`);
+  if (args.time) await page.$eval('#time', (el, t) => { el.value = t; el.dispatchEvent(new Event('input')); }, args.time);
+  if (args.tab) await page.click(`.tabs nav button[data-tab="${args.tab}"]`);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: out, fullPage: Boolean(args.tab) });
+  await browser.close();
+  console.log(out);
+  if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
+} finally {
+  server?.kill();
+}

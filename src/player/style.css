@@ -59,6 +59,7 @@ figure.system { display: flex; flex-direction: column; }
 .k-decision { color: var(--amber); } .k-message { color: var(--teal); } .k-arrival { color: #5fd38d; }
 .k-action, .k-physics { color: var(--muted); }
 .bad { color: var(--red); }
+.odd { color: #ff9f43; }
 .item { padding: 5px 8px; border-left: 3px solid var(--line); margin: 4px 0; cursor: pointer; border-radius: 3px; }
 .item.constraint { border-left-color: var(--red); }
 .item.knowledge { border-left-color: var(--amber); }
@@ -77,3 +78,30 @@ figure.system { display: flex; flex-direction: column; }
 .usage p b { color: var(--text); font-weight: 500; }
 .usage .unused { color: #d88; }
 .muted { color: var(--muted); }
+.views { display: flex; gap: 4px; }
+.floor-only[hidden] { display: none; }
+.views button { font-size: 12px; padding: 3px 9px; }
+.views button.on { border-color: var(--amber); background: #2a2417; }
+.views button:disabled { opacity: .35; cursor: default; }
+#view-doc { flex: 1; }
+.stage > svg, .stage > .state { display: none; }
+.stage[data-view="floor"] > #world, .stage[data-view="dataflow"] > #dataflow { display: block; }
+.stage[data-view="state"] > .state { display: block; }
+#dataflow { background: #16181c; border-radius: 6px; height: 680px; }
+.state { background: #16181c; border-radius: 6px; height: 680px; overflow: auto; padding: 6px 10px; font-size: 12px; }
+.state h3 { font-size: 13px; margin: 10px 0 4px; }
+.state table { border-collapse: collapse; width: 100%; }
+.state th, .state td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; font-variant-numeric: tabular-nums; }
+.state th { color: var(--muted); font-weight: 500; }
+.state th.row { color: var(--text); width: 140px; }
+.state td.recent { background: #2b2440; color: #e2d6ff; }
+.state td.drift { background: #2a2417; color: #ffe7b8; }
+.state td small { color: inherit; opacity: .8; }
+figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
+.dist-head { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
+.dist-head small { display: block; margin-top: 2px; }
+.dist { border-collapse: collapse; font-size: 12px; }
+.dist th, .dist td { border-bottom: 1px solid var(--line); padding: 4px 10px; text-align: center; }
+.dist th { color: var(--muted); font-weight: 500; }
+.dist th.row { text-align: left; color: var(--text); }
+.dist td.spread { color: var(--muted); }

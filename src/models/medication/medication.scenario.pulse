@@ -1,0 +1,111 @@
+// Example decisions for medication safety. Times are seconds into the shift.
+
+scenarios for "medication.pulse" {
+  // Bob is admitted with no known allergies. At 5 minutes the doctor orders amoxicillin (a
+  // penicillin); the EHR's check finds nothing. At 10 minutes Bob tells the nurse penicillin gives
+  // him a rash; she records it as a coded allergy, and the interface carries it to the pharmacy
+  // system a minute later. The pharmacist reaches the order in the queue after 20 minutes, sees the
+  // allergy and rejects it; the doctor orders doxycycline, which is verified, dispensed and given.
+  scenario LateAllergy {
+    run until 9000s;
+
+    Patient Bob { name: bob; }
+    PharmacyProfile BobProfile { patient: Bob; }
+
+    Ward.prescribe: at 300s => {
+      create Order O1 { patient: Bob; drug: amoxicillin; class: penicillin; due: 3600; };
+      send Pharmacy.NewOrder(order: O1);
+    }
+    world: at 600s => {
+      Bob.reported = [penicillin];
+      send Ward.AllergyReported(patient: Bob, class: penicillin);
+    }
+    Ward.recordAllergy[coded]: on AllergyReported(patient: $p, class: $c) after 120s => {
+      $p.allergies = [$c];
+      send Pharmacy.AllergyUpdate(patient: $p, allergies: $p.allergies, notes: $p.allergyNotes);
+    }
+    // The pharmacy system imports the coded entries of the EHR's list.
+    Pharmacy[interface]: on AllergyUpdate(patient: $p, allergies: $a) after 60s
+      => forall pr in PharmacyProfile where pr.patient == $p: pr.allergies = $a;
+
+    // The pharmacist verifies each order when reaching it in the queue, on the profile as it is then.
+    Pharmacy.verify[accept]: on NewOrder(order: $o)
+      when not (
+        exists pr in PharmacyProfile where pr.patient == $o.patient: $o.class in pr.allergies
+      ) after 1200s
+      => $o.status = Verified;
+    Pharmacy.verify: on NewOrder(order: $o)
+      when exists pr in PharmacyProfile where pr.patient == $o.patient:
+        $o.class in pr.allergies after 1200s => {
+      $o.status = Rejected;
+      send Ward.OrderRejected(order: $o);
+    }
+    Pharmacy.dispense: when $o is Order and $o.status == Verified after 300s => {
+      $o.status = Dispensed;
+      send Ward.ReadyToGive(order: $o);
+    }
+
+    // The doctor picks a drug of another class; the EHR's check passes it.
+    Ward.prescribe: on OrderRejected(order: O1) after 300s => {
+      create Order O2 { patient: Bob; drug: doxycycline; class: tetracycline; due: 3600; };
+      send Pharmacy.NewOrder(order: O2);
+    }
+
+    // At the bedside the nurse scans Bob and the dose; the EHR checks the coded allergies. A dose
+    // that passes is given, one that fails is held (and the doctor called).
+    Ward.administer: on ReadyToGive(order: $o)
+      when not ($o.class in $o.patient.allergies) after 300s
+      => create Administration { order: $o; given: true; time: now(); };
+    Ward.administer: on ReadyToGive(order: $o) when $o.class in $o.patient.allergies after 300s
+      => create Administration { order: $o; given: false; time: now(); };
+  }
+
+  // ------------------------------------------------------------------ variations
+
+  // The interface is down for the afternoon: the allergy is in the EHR but never reaches the
+  // pharmacy system. The pharmacist verifies amoxicillin on a stale profile and it is dispensed;
+  // the bedside check, on the EHR's list, holds it. Bob is safe and the held dose is recorded, but
+  // no step asks the doctor for another drug, so Bob goes without an antibiotic. Hole: no
+  // constraint yet says a held dose must lead to a review.
+  scenario InterfaceDown extends LateAllergy {
+    without interface;
+  }
+
+  // The nurse records the allergy as free text ("pcn - rash"), as nurses do when the coded list
+  // has no good match or the entry is rushed. No check can match a note: not the pharmacy's, not
+  // the bedside's. Bob is given amoxicillin.
+  scenario FreeTextAllergy extends LateAllergy {
+    without coded;
+    Ward.recordAllergy: on AllergyReported(patient: $p) after 120s => {
+      $p.allergyNotes = [pcnRash];
+      send Pharmacy.AllergyUpdate(patient: $p, allergies: $p.allergies, notes: $p.allergyNotes);
+    }
+  }
+
+  // Sketch 2 for free text: the interface carries notes too. The pharmacist does not verify an
+  // order for a patient with an allergy note nobody has coded: the order is rejected, the
+  // pharmacist calls the ward, and the doctor codes the allergy (clearing the note) before
+  // reordering. Without that last step every later order would be rejected too.
+  scenario NotesReviewed extends FreeTextAllergy {
+    without interface, accept;
+    Pharmacy: on AllergyUpdate(patient: $p, allergies: $a, notes: $n) after 60s => {
+      forall pr in PharmacyProfile where pr.patient == $p: pr.allergies = $a;
+      forall pr in PharmacyProfile where pr.patient == $p: pr.notes = $n;
+    }
+    Pharmacy.verify: on NewOrder(order: $o)
+      when exists pr in PharmacyProfile where pr.patient == $o.patient:
+        length(pr.notes) == 0 and not ($o.class in pr.allergies) after 1200s
+      => $o.status = Verified;
+    Pharmacy.verify: on NewOrder(order: $o)
+      when exists pr in PharmacyProfile where pr.patient == $o.patient:
+        length(pr.notes) > 0 after 1200s => {
+      $o.status = Rejected;
+      send Ward.OrderRejected(order: $o);
+    }
+    Ward.recordAllergy: on OrderRejected(order: O1) after 120s => {
+      Bob.allergies = [penicillin];
+      Bob.allergyNotes = [];
+      send Pharmacy.AllergyUpdate(patient: Bob, allergies: Bob.allergies, notes: Bob.allergyNotes);
+    }
+  }
+}

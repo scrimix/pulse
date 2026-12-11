@@ -9,6 +9,7 @@
   <body>
     <header>
       <div class="brand">Pulse</div>
+      <select id="model" aria-label="Model"></select>
       <select id="scenario" aria-label="Scenario"></select>
       <p id="scenario-doc"></p>
     </header>
@@ -28,12 +29,19 @@
     <main>
       <figure class="pane world">
         <figcaption>
-          Floor <small>recorded state, motion interpolated between transitions</small>
-          <label class="toggle"><input id="show-map" type="checkbox" /> map</label>
-          <label class="toggle"><input id="show-areas" type="checkbox" /> knowledge areas <span id="legend"></span></label>
+          <nav class="views">
+            <button data-view="dataflow" type="button">Data flow</button>
+            <button data-view="floor" type="button">Floor</button>
+            <button data-view="state" type="button">State</button>
+          </nav>
+          <small id="view-doc"></small>
+          <span class="floor-only toggle"><label><input id="show-map" type="checkbox" /> map</label></span>
+          <span class="floor-only toggle"><label><input id="show-areas" type="checkbox" /> knowledge areas</label> <span id="legend"></span></span>
         </figcaption>
         <div class="stage">
-          <svg id="world" role="img" aria-label="Factory floor"></svg>
+          <svg id="world" role="img" aria-label="Floor"></svg>
+          <svg id="dataflow" role="img" aria-label="Data flow diagram"></svg>
+          <div id="state" class="state"></div>
           <div id="alerts" aria-live="polite"></div>
         </div>
       </figure>
@@ -53,6 +61,8 @@
       <div id="tab-knowledge" class="tab" hidden>
         <p class="muted">■ owns · □ needs · faded: declared but not used in this run · hover a cell for the facts used</p>
         <div class="knowledge"><div id="knowledge-matrix"></div><div id="knowledge-usage"></div></div>
+        <h3 class="dist-head">How concepts are spread over modules <small>facts of each concept that each module's decisions read or wrote in this run · a heuristic, not a rule: a concept every module touches can mean fragmentation, a module that touches everything can mean too much in one place</small></h3>
+        <div id="knowledge-distribution"></div>
       </div>
       <div id="tab-alerts" class="tab" hidden></div>
       <div id="tab-findings" class="tab" hidden></div>

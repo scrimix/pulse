@@ -388,10 +388,12 @@ class Parser {
       return finish({ s: 'move', target, to, along, over: this.expr() });
     }
     if (this.optW('wait')) return finish({ s: 'wait', over: this.expr() });
-    if (this.isW('create') && this.peek()?.kind === 'name' && this.peek(2)?.kind === 'name') {
+    // `create Kind Name …` or, unnamed, `create Kind { … }` / `create Kind in place …`.
+    const third = this.peek(2);
+    if (this.isW('create') && this.peek()?.kind === 'name' && (third?.kind === 'name' || (third?.kind === 'punct' && third.text === '{'))) {
       this.i++;
       const kind = this.ident();
-      const name = this.ident();
+      const name = this.isW('in') || this.isP('{') ? undefined : this.ident();
       const location = this.optW('in') ? this.postfix() : undefined;
       const fields = this.isP('{') ? this.recordFields() : [];
       return finish({ s: 'create', kind, name, in: location, fields });
@@ -544,8 +546,7 @@ class Parser {
     this.word('scenarios');
     this.word('for');
     const system = this.string();
-    this.word('layout');
-    const layout = this.string();
+    const layout = this.optW('layout') ? this.string() : undefined;
     this.punct('{');
     const scenarios: Scenario[] = [];
     while (!this.isP('}')) scenarios.push(this.scenario());

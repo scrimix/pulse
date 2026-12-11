@@ -47,7 +47,7 @@ export type Step = (
   | { s: 'emit'; message: string; args: { name: string; value: Expr }[] }
   | { s: 'command'; device: Expr; action: string; args: Expr[] }
   /** `create Kind Name [in location] { field: value; … }`: a decision brings a new entity into being. */
-  | { s: 'create'; kind: string; name: string; in?: Expr; fields: { name: string; value: Expr }[] }
+  | { s: 'create'; kind: string; /** Omitted: the run names it Kind1, Kind2, … */ name?: string; in?: Expr; fields: { name: string; value: Expr }[] }
 ) & { at: SourceLocation; src: string };
 
 export type Trigger =
@@ -140,4 +140,5 @@ export interface Scenario {
   without: string[];
 }
 
-export interface ScenarioFile { system: string; layout: string; scenarios: Scenario[] }
+/** `layout` is absent for a system with no floor (no geometry, no map). */
+export interface ScenarioFile { system: string; layout?: string; scenarios: Scenario[] }

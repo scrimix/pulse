@@ -53,6 +53,18 @@ function belt(path: Point[], body: string, roller: string, width = 62): string {
     + `<path d="M-9,-10 L5,0 L-9,10" fill="none" stroke="${roller}" stroke-width="3" transform="translate(${mid[0]},${mid[1]}) rotate(${angle})"/>`;
 }
 
+/** Whether the layout has geometry to draw (a floor); records-only systems have none. */
+export function hasFloor(run: Run): boolean {
+  if (run.nodeOutlines.size) return true;
+  for (const entity of run.views[0].state.values()) {
+    for (const field of ['at', 'base', 'pos', 'carriage', 'path', 'rail']) {
+      const v = entity.fields[field];
+      if (isPoint(v) || (Array.isArray(v) && v.length && isPoint(v[0]))) return true;
+    }
+  }
+  return false;
+}
+
 /** Static plant: racks, belts, CNC lines, rails, palletization zones, shield zones, robot bases. */
 export function renderStatic(run: Run, svg: SVGSVGElement): void {
   svg.setAttribute('viewBox', bounds(run));

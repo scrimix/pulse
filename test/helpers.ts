@@ -28,3 +28,17 @@ export function run(scenario?: string, patch?: Parameters<typeof furniture>[1]):
 
 /** `Constraint/key` for every violation, in order of appearance. */
 export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v.key}`);
+
+/** Every `.pulse` file under src/models, by path (`../src/models/energy/battery-fleet.pulse`). */
+export const modelFiles = import.meta.glob<string>('../src/models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
+
+/** Run one scenario of a model under src/models (`energy/battery-fleet.scenario.pulse`). */
+export function runModel(scenarioPath: string, scenario?: string): Run {
+  const dir = `../src/models/${scenarioPath.slice(0, scenarioPath.lastIndexOf('/'))}`;
+  const scenarioFile = scenarioPath.slice(scenarioPath.lastIndexOf('/') + 1);
+  const files: Record<string, string> = {};
+  for (const [path, source] of Object.entries(modelFiles)) {
+    if (path.startsWith(`${dir}/`)) files[path.slice(dir.length + 1)] = source;
+  }
+  return simulate(compile({ scenarioFile, files }, scenario));
+}

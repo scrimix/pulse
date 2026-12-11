@@ -9,9 +9,11 @@
     "scenario": "node scripts/run-scenario.mjs",
     "format": "node scripts/format-pulse.mjs",
     "test": "vitest run",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "shot": "node scripts/screenshot.mjs"
   },
   "devDependencies": {
+    "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { formatPulse, PulseFormatError, pulseTokens } from '../src/language/format';
-import { sources } from './helpers';
+import { modelFiles } from './helpers';
 
-const files = Object.entries(sources);
+// Every model file in the repo, not only the furniture line.
+const files = Object.entries(modelFiles).map(([path, source]) => [path.replace('../src/models/', ''), source] as const);
 
 describe('Pulse formatter', () => {
   test.each(files)('%s is formatted (run pnpm format)', (_name, source) => {

@@ -1,0 +1,121 @@
+// Battery fleet in a balancing market: an aggregator pools home batteries and sells their
+// flexibility to the grid operator. When the grid operator activates a bid, the fleet must deliver
+// the promised power for the whole window. Each home also has its own energy manager, which uses
+// the same battery for the house (evening peak, self-consumption). Nothing moves: the state is
+// energy and power, and the shared resource is the energy left in a battery.
+//
+// The design question: who must know a battery's commitments and its charge, and how fresh. The
+// aggregator sees the fleet only through meter readings every 30 minutes; the home sees its own
+// battery live but knows nothing of the market.
+// Installed base and sites: battery-fleet.layout.pulse. Example decisions: battery-fleet.scenario.pulse.
+
+system BatteryFleet {
+  // ------------------------------------------------------------------ world: devices
+  // Energy in kWh, power in kW (positive: discharging into the grid), time in seconds.
+
+  // A home battery. Discharging runs for the time it is told or until it is empty, whichever comes
+  // first: the battery management stops it at zero, whatever was promised.
+  device Battery {
+    capacity: Number;
+    maxPower: Number;
+    state soc: Number; // energy left
+    state power: Number = 0;
+    action discharge(kw: Number, d: Duration) {
+      power = kw;
+      move soc to max(0, soc - kw * d / 3600) over min(d, soc * 3600 / kw);
+      power = 0;
+    }
+    // The meter reports the charge; it does not say who used it.
+    action meter() { emit Reading(battery: self, soc: soc); }
+  }
+
+  // ------------------------------------------------------------------ knowledge
+
+  knowledge Market { owner: GridOperator; facts: Activation; }
+  knowledge FleetPlan { owner: Aggregator; facts: Fleet; }
+  knowledge SitePlan2 { owner: Home2; facts: Site; }
+  // The home's energy manager sees its own battery live.
+  knowledge Site2Battery {
+    owner: world;
+    facts: Battery.soc within site2, Battery.power within site2;
+  }
+  // The batteries of the fleet, not their state.
+  knowledge Batteries { owner: world; facts: Battery; }
+
+  // A balancing activation: the grid operator's record of what it called for.
+  entity Activation {
+    volume: Number; // kW
+    start: Number;
+    duration: Duration;
+  }
+  // The aggregator's view of its fleet: its copy of each battery's charge, kept from meter
+  // readings, and what it sold.
+  entity Fleet {
+    state soc: map Battery to Number = {}
+    mirrors key.soc;
+    state sold: Number = 0; // kW promised to the grid
+  }
+  // A home's own plan: the energy it must leave in its battery (0 unless someone tells it).
+  entity Site {
+    state reserve: Number = 0;
+  }
+
+  // ------------------------------------------------------------------ system modules
+
+  // Accepts offers and activates them when the grid is short. Knows what was offered and what it
+  // called for; not batteries, not homes.
+  module GridOperator {
+    decides: accept, activate;
+    owns: Market;
+    receives: Offer;
+    sends: Accepted, Activate;
+  }
+
+  // Offers the fleet's flexibility, and when activated, splits the volume across batteries. Knows
+  // its batteries and its own copy of their charge; does not see what homes do with them.
+  module Aggregator {
+    decides: offer, dispatch, reserve;
+    owns: FleetPlan;
+    needs: Batteries;
+    receives: Accepted, Activate, Reading;
+    sends: Offer, Reserve;
+    commands: Battery.discharge;
+  }
+
+  // The energy manager of home 2: discharges its battery for the house at the evening peak. Knows
+  // its own battery live; knows nothing of the market unless told.
+  module Home2 {
+    decides: selfUse;
+    owns: SitePlan2;
+    needs: Site2Battery;
+    receives: Reserve;
+    commands: Battery.discharge within site2;
+  }
+
+  message Offer { volume: Number; duration: Duration; }
+  message Accepted { volume: Number; }
+  message Activate { volume: Number; start: Number; duration: Duration; }
+  message Reserve { battery: Battery; energy: Number; }
+  signal Reading { battery: Battery; soc: Number; }
+
+  // ------------------------------------------------------------------ constraints
+
+  // During an activation window the fleet delivers at least the volume called for.
+  constraint ActivationDelivered {
+    kind: obligation;
+    formula {
+      forall a in Activation:
+        now() >= a.start and now() < a.start + a.duration
+        => sum(map(b in Battery: b.power)) >= a.volume
+    }
+  }
+  constraint WithinPowerRating {
+    kind: physical;
+    formula { forall b in Battery: b.power <= b.maxPower }
+  }
+  // One controller at a time per battery: two would fight over its power setpoint.
+  constraint OneActionPerDevice {
+    kind: resource;
+    formula { forall d in Device: count(a in actions(d) where running(a)) <= 1 }
+  }
+}

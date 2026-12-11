@@ -1,0 +1,89 @@
+// Example decisions for the battery fleet. `world:` steps are the meters: they report every 30
+// minutes on their own.
+
+scenarios for "battery-fleet.pulse" layout "battery-fleet.layout.pulse" {
+  // The aggregator sells 8 kW for an hour on a fleet it believes holds 14 kWh. Home 2 then runs its
+  // battery for the evening peak between two readings. When the activation comes, the aggregator
+  // splits it evenly on a copy 1700 s old: B2 runs empty 3000 s into the hour, and the fleet
+  // delivers half the volume for the last 600 s.
+  scenario EveningPeak {
+    run until 7500s;
+
+    Fleet Pool;
+    Site Home2Site;
+
+    // ---------------------------------------------------------------- meters
+
+    world: at 0s => {
+      B1.meter();
+      B2.meter();
+    }
+    world[meter1800]: at 1800s => {
+      B1.meter();
+      B2.meter();
+    }
+    world: at 3600s => {
+      B1.meter();
+      B2.meter();
+    }
+    Aggregator: on Reading(battery: $b, soc: $s) => Pool.soc[$b] = $s;
+
+    // ---------------------------------------------------------------- decisions
+
+    Aggregator.offer: at 10s => {
+      Pool.sold = 8;
+      send GridOperator.Offer(volume: 8, duration: 3600);
+    }
+    GridOperator.accept: on Offer(volume: $v, duration: $d) after 5s
+      => send Aggregator.Accepted(volume: $v);
+
+    // The house wants 4 kW for 40 minutes at its evening peak, from its own battery.
+    Home2.selfUse[peak]: at 950s => B2.discharge(4, 2400);
+
+    // The grid is short: activate the bid from 3500 s for an hour.
+    GridOperator.activate: at 3400s => {
+      create Activation Act1 { volume: 8; start: 3500; duration: 3600; };
+      send Aggregator.Activate(volume: 8, start: 3500, duration: 3600);
+    }
+    // Half each, on what the meters last said (B1 8, B2 about 5.06: enough for 4 kWh each).
+    Aggregator.dispatch[evenSplit]: on Activate(volume: 8, start: $t, duration: $d)
+      when Pool.soc[B2] >= 4 after 100s => {
+      B1.discharge(4, $d);
+      B2.discharge(4, $d);
+    }
+  }
+
+  // ------------------------------------------------------------------ variations
+
+  // A meter reading just before the activation: the aggregator sees that B2 holds about 3.3 kWh and
+  // puts the rest on B1. Fresher data, same boundaries: it fixes this case, not the cause. (The
+  // reading must come before the activation message: a `when` on a message is judged on delivery.)
+  scenario FreshReading extends EveningPeak {
+    without evenSplit;
+    world: at 3390s => {
+      B1.meter();
+      B2.meter();
+    }
+    Aggregator.dispatch: on Activate(volume: 8, start: $t, duration: $d)
+      when Pool.soc[B2] < 4 after 100s => {
+      B1.discharge(5, $d);
+      B2.discharge(3, $d);
+    }
+  }
+
+  // Sketch 2: the aggregator tells the home what it sold: B2 must keep 4 kWh. The home's own plan
+  // now limits its evening use to the 2 kWh above the reserve (30 minutes at 4 kW), and the even
+  // split holds.
+  scenario ReserveAtHome extends EveningPeak {
+    without peak;
+    Aggregator.reserve: on Accepted(volume: 8) => send Home2.Reserve(battery: B2, energy: 4);
+    Home2: on Reserve(battery: B2, energy: $e) => Home2Site.reserve = $e;
+    Home2.selfUse: at 950s => B2.discharge(4, (B2.soc - Home2Site.reserve) * 3600 / 4);
+  }
+
+  // The home does not wait: it starts its evening peak during the activation, on the same battery
+  // the aggregator is dispatching. Two controllers, one setpoint.
+  scenario HomeDuringActivation extends ReserveAtHome {
+    Home2.selfUse: at 4000s => B2.discharge(2, 1200);
+  }
+}

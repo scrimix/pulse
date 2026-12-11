@@ -1,0 +1,31 @@
+# Sprint 1: Large example systems
+
+**Goal.** Examples at the scale Pulse is for: whole systems with many modules and many flows between them, at a high level of abstraction (what each part decides and knows; no databases, protocols, formats). A reader should see a system's structure and how knowledge spreads through it, and each example should show findings typical of its industry.
+
+**Status.** todo.
+
+## How each example is built
+
+1. **Find out how the real system works** before modeling: the roles, the check points, what crosses each interface, how it fails in practice. Do not shape the model around the language. Where the language cannot say something, change the language (a general primitive, recorded in `docs/design.md`).
+2. **Draft the boundary**: modules, knowledge items with owners, messages, constraints. **Decision:** the designer reviews the boundary and the domain policies before scenarios are written. Anything assumed is marked as an assumption or a hole.
+3. **Scenarios**: one clean run, then variations that each provoke one finding. Keep surprising findings.
+4. **Tests** pin each finding; **screenshots** of the data flow view and the Knowledge tab are looked at.
+5. **Sketch history**: if the design changes in response to a finding, keep the earlier sketch as a variation and say why it changed.
+
+## Tasks
+
+| Id | Task | Status |
+|---|---|---|
+| S1.1 | **Decision:** confirm the set of systems below, or replace some | todo |
+| S1.2 | **Online shop, order to cash**: catalog, pricing, checkout, payments, fraud, stock, warehouse, carrier, returns, customer service, accounting. Typical findings: overselling, a price that changed between cart and payment, a refund without a return, money and goods that do not add up | todo |
+| S1.3 | **Card payments**: merchant, payment processor, card network, issuing bank, fraud, authorization holds, clearing and settlement, chargebacks, ledger. Typical findings: a charge captured twice, an authorization hold that outlives the order, a chargeback against a settled payment | todo |
+| S1.4 | **Hospital medication, scaled up**: admissions, prescribing with its allergy check, lab results that change doses, pharmacy verification, dispensing, ward administration, allergy reconciliation, discharge. Keeps the current findings (free-text allergies, the interface down) | todo |
+| S1.5 | **Grid balancing, scaled up**: grid operator, local network operator (congestion), balancing market, aggregator, forecasting, a home energy manager per site, metering data hub, settlement | todo |
+| S1.6 | **Identity lifecycle, scaled up from offboarding**: HR, identity provider, account provisioning, apps, device management, access reviews, security monitoring, payroll | todo |
+| S1.7 | Language gaps the examples hit, added as general primitives only when an example needs them. Likely first: module roles with many instances (one energy manager per home, many merchants) | todo |
+| S1.8 | Update `docs/design.md` with what the examples showed | todo |
+
+## Notes
+
+- The current small models stay until their large versions replace them, so the tests keep pinning their findings.
+- At this size the views from sprint 2 will likely not be readable as they are; sprint 2 runs alongside.

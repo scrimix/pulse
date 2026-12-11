@@ -1,0 +1,74 @@
+// Example decisions for offboarding. `world:` steps are Alice herself, opening apps: no module
+// decides them, and nothing checks them against knowledge.
+
+scenarios for "offboarding.pulse" {
+  // Alice leaves at 100 s. Wiki is told and stops at once; Payroll only learns it at its next token
+  // refresh at 900 s and serves her twice before that, the second time outside the policy.
+  scenario AliceLeaves {
+    run until 1200s;
+
+    Employee Alice { name: alice; }
+    Account AliceLogin { holder: Alice; }
+    WikiSession AliceWiki { account: AliceLogin; }
+    PayrollSession AlicePayroll { account: AliceLogin; }
+
+    // ---------------------------------------------------------------- decisions
+
+    HR.offboard: at 100s => {
+      Alice.employed = false;
+      send Identity.Leaver(employee: Alice);
+    }
+    Identity.disable: on Leaver(employee: Alice) after 60s => {
+      AliceLogin.enabled = false;
+      AliceLogin.disabledAt = 160;
+      send Wiki.AccountDisabled(account: AliceLogin);
+    }
+    Wiki.revoke[wikiRevoke]: on AccountDisabled(account: AliceLogin) => AliceWiki.valid = false;
+
+    // Each app serves on its own session, never asking Identity. `create` needs a literal name, so
+    // each served request is its own step.
+    Wiki.serve: on Open(account: AliceLogin) when AliceWiki.valid and now() < 500
+      => create WikiAccess WikiVisit1 { account: AliceLogin; time: now(); };
+    Wiki.serve: on Open(account: AliceLogin) when AliceWiki.valid and now() >= 500
+      => create WikiAccess WikiVisit2 { account: AliceLogin; time: now(); };
+    Payroll.serve[payslip1]: on Open(account: AliceLogin) when AlicePayroll.valid and now() < 500
+      => create PayrollAccess Payslip1 { account: AliceLogin; time: now(); };
+    Payroll.serve[payslip2]: on Open(account: AliceLogin) when AlicePayroll.valid and now() >= 500
+      => create PayrollAccess Payslip2 { account: AliceLogin; time: now(); };
+
+    // Payroll's token expires every 15 minutes; it asks Identity then.
+    Payroll.refresh[refresh900]: at 900s => send Identity.CheckAccount(account: AliceLogin);
+    Identity: on CheckAccount(account: $a)
+      => send Payroll.AccountState(account: $a, enabled: $a.enabled);
+    Payroll: on AccountState(account: AliceLogin, enabled: $e) => AlicePayroll.valid = $e;
+
+    // ---------------------------------------------------------------- Alice
+
+    world: at 200s => send Wiki.Open(account: AliceLogin);
+    world: at 300s => send Payroll.Open(account: AliceLogin);
+    world: at 600s => send Payroll.Open(account: AliceLogin);
+  }
+
+  // ------------------------------------------------------------------ variations
+
+  // Payroll refreshes every 4 minutes instead: its copy lags less than the policy allows.
+  scenario ShortTokens extends AliceLeaves {
+    without refresh900;
+    Payroll.refresh: at 240s => send Identity.CheckAccount(account: AliceLogin);
+    Payroll.refresh: at 480s => send Identity.CheckAccount(account: AliceLogin);
+  }
+
+  // Wiki misses the revocation (a dropped event). Nothing tells it again: its session stays valid
+  // for good, and it serves Alice at 700 s on a copy that has been wrong since 160 s.
+  scenario RevocationLost extends AliceLeaves {
+    without wikiRevoke;
+    world: at 700s => send Wiki.Open(account: AliceLogin);
+  }
+
+  // Wiki skips Identity and decides on HR's record: "is she still employed?" It is the faster
+  // signal, but it is HR's knowledge, which Wiki has no business reading.
+  scenario WikiAsksHR extends AliceLeaves {
+    without wikiRevoke;
+    Wiki.revoke: when Alice.employed == false => AliceWiki.valid = false;
+  }
+}

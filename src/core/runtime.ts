@@ -14,19 +14,24 @@ export interface Entity { id: string; kind: string; fields: Record<string, Value
 export type State = Map<string, Entity>;
 export interface View { index: number; time: number; state: State }
 
-export interface Write { entity: string; field: string; before: Value; after: Value }
+/** `module`: the module whose step wrote it (an assignment or a created entity's given field); none for device actions, physics, defaults and the world. */
+export interface Write { entity: string; field: string; before: Value; after: Value; module?: string }
 
 export interface TraceEvent {
   index: number;
   time: number;
-  kind: 'start' | 'arrival' | 'decision' | 'message' | 'action' | 'physics' | 'disturbance';
+  kind: 'start' | 'arrival' | 'decision' | 'message' | 'action' | 'physics' | 'disturbance' | 'end';
   label: string;
   module?: string;
   device?: string;
   cause?: number;
   writes: Write[];
   message?: number;
+  /** Knowledge a decision read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
+  reads?: EventRead[];
 }
+
+export interface EventRead { item?: string; fact: string; outside: boolean }
 
 export interface MessageRecord {
   id: number;
@@ -201,7 +206,7 @@ class Runtime {
   private readonly deviceNodes = new Map<string, { device: string; name: string }>();
   private readonly areas = new Map<string, Set<string>>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
-  private readonly queue: { time: number; seq: number; run: () => void; meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> }[] = [];
+  private readonly queue: { time: number; seq: number; run: () => void | boolean; meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> }[] = [];
   private readonly triggers = new Map<string, boolean>();
   private readonly order = new Map<string, number>();
   private seq = 0;
@@ -227,10 +232,18 @@ class Runtime {
       const next = this.queue.shift()!;
       this.now = next.time;
       this.current = { ...next.meta, index: this.views.length, time: next.time, writes: [] };
-      next.run();
+      // A delayed decision whose condition no longer holds does nothing: no event is recorded.
+      if (next.run() === false) continue;
       this.commit();
       this.settle();
     }
+    // The horizon is an event: constraints are checked once more at `until`, so an obligation whose
+    // deadline passed after the last event (a train that never arrives) is still judged.
+    this.now = this.until;
+    this.current = { index: this.views.length, time: this.until, kind: 'end', label: 'horizon', writes: [] };
+    this.commit();
+    this.checkConstraints();
+    this.checkMirrors();
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
@@ -380,7 +393,7 @@ class Runtime {
 
   // ------------------------------------------------------------ events and state
 
-  private schedule(time: number, meta: Omit<TraceEvent, 'index' | 'time' | 'writes'>, run: () => void): void {
+  private schedule(time: number, meta: Omit<TraceEvent, 'index' | 'time' | 'writes'>, run: () => void | boolean): void {
     const entry = { time: roundTime(time), seq: this.seq++, run, meta };
     let lo = 0;
     let hi = this.queue.length;
@@ -399,13 +412,13 @@ class Runtime {
     this.events.push(event);
   }
 
-  private write(id: string, field: string, value: Value): void {
+  private write(id: string, field: string, value: Value, module?: string): void {
     const entity = this.state.get(id);
     if (!entity) throw new Error(`write to unknown ${id}`);
     const before = entity.fields[field] ?? null;
     if (deepEqual(before, value)) return;
     this.state.set(id, { ...entity, fields: { ...entity.fields, [field]: value } });
-    this.current!.writes.push({ entity: id, field, before, after: value });
+    this.current!.writes.push(module ? { entity: id, field, before, after: value, module } : { entity: id, field, before, after: value });
     this.writeLog.push({ index: this.current!.index, entity: id, field, after: value });
   }
 
@@ -440,6 +453,16 @@ class Runtime {
     return [...state.values()].filter((e) => isLocated(this.model, e.kind)).map((e) => e.id);
   }
 
+  /**
+   * What a free variable of a condition ranges over: the entities of a kind when the condition says
+   * `$x is Kind` (as one of its top-level `and` terms), otherwise the located entities.
+   */
+  private domain(cond: Expr, name: string, state: State): string[] {
+    const kind = typeOf(cond, name);
+    if (!kind) return this.located(state);
+    return [...state.values()].filter((e) => isSubtype(this.model, e.kind, kind)).map((e) => e.id);
+  }
+
   private evaluateTrigger(rule: Rule, base: Env, self: string | undefined): void {
     if (rule.trigger.t !== 'when') return;
     const cond = rule.trigger.cond;
@@ -447,7 +470,7 @@ class Runtime {
     const bindings: Map<string, Value>[] = [new Map()];
     for (const name of free) {
       const next: Map<string, Value>[] = [];
-      for (const binding of bindings) for (const id of this.located(base.view.state)) next.push(new Map([...binding, [name, ref(id)]]));
+      for (const binding of bindings) for (const id of this.domain(cond, name, base.view.state)) next.push(new Map([...binding, [name, ref(id)]]));
       bindings.splice(0, bindings.length, ...next);
     }
     for (const vars of bindings) {
@@ -461,7 +484,7 @@ class Runtime {
   }
 
   /** Schedule a rule's body (a decision on behalf of a module, or device physics). */
-  private fire(rule: Rule, vars: Map<string, Value>, self: string | undefined, at?: number, triggerCtx?: Ctx): void {
+  private fire(rule: Rule, vars: Map<string, Value>, self: string | undefined, at?: number, triggerCtx?: Ctx, guard?: Expr): void {
     const delay = rule.delay ? this.num(this.staticEval(rule.delay)) : 0;
     const time = (at ?? this.now) + delay;
     const cause = this.current?.index;
@@ -472,6 +495,14 @@ class Runtime {
       const ctx: Ctx | undefined = isModule(rule.module)
         ? { module: rule.module!, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []), rule }
         : undefined;
+      if (guard) {
+        // `on Message when condition after d`: the module decides d after hearing the message, on
+        // what is true then. Free variables of the condition range over located entities.
+        const env = this.live(vars, self, ctx);
+        const binding = this.bindings(guard, vars, this.state).find((b) => this.truthy(this.eval(guard, { ...env, vars: b })));
+        if (!binding) return false;
+        vars = binding;
+      }
       if (rule.module && rule.decision) {
         const key = `${rule.module}.${rule.decision}`;
         this.decisions.set(key, (this.decisions.get(key) ?? 0) + 1);
@@ -541,7 +572,7 @@ class Runtime {
           if (env.ctx) this.checkWrite(env.ctx, slot.entity, slot.field, problems, step.src);
           const lifecycle = this.lifecycleOf(slot.entity, slot.field);
           if (lifecycle) this.checkTransition(lifecycle, slot.entity, value, env.ctx);
-          this.write(slot.entity, slot.field, slot.update(value));
+          this.write(slot.entity, slot.field, slot.update(value), env.ctx?.module);
           if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
         }
@@ -593,25 +624,27 @@ class Runtime {
   private create(step: Extract<Step, { s: 'create' }>, env: Env, ctx: Ctx | undefined, problems: string[]): void {
     const kind = this.model.kinds.get(step.kind);
     if (!kind) throw new EvalError(`${step.src}: unknown kind ${step.kind}`);
-    if (this.state.has(step.name)) throw new EvalError(`${step.src}: ${step.name} already exists`);
+    let name = step.name ?? '';
+    if (!step.name) for (let n = 1; !name || this.state.has(name) || this.model.created.has(name); n++) name = `${kind.name}${n}`;
+    if (this.state.has(name)) throw new EvalError(`${step.src}: ${name} already exists`);
     const values = step.fields.map((f) => [f.name, this.eval(f.value, env)] as const);
     const location = step.in ? this.eval(step.in, env) : null;
     if (ctx) {
-      for (const [field] of values) this.checkWrite(ctx, step.name, field, problems, step.src, step.kind);
-      if (step.in) this.checkWrite(ctx, step.name, 'location', problems, step.src, step.kind);
+      for (const [field] of values) this.checkWrite(ctx, name, field, problems, step.src, step.kind);
+      if (step.in) this.checkWrite(ctx, name, 'location', problems, step.src, step.kind);
       const owned = (this.model.modules.get(ctx.module)?.owns ?? []).some((item) =>
         this.model.knowledge.get(item)?.facts.some((fact) => isSubtype(this.model, step.kind, fact.kind)));
-      if (!owned) problems.push(`creates ${step.name} (${step.kind}), which is not knowledge it owns (${step.src})`);
+      if (!owned) problems.push(`creates ${name} (${step.kind}), which is not knowledge it owns (${step.src})`);
     }
-    this.order.set(step.name, this.order.size);
-    this.state.set(step.name, { id: step.name, kind: kind.name, fields: {} });
-    if (kind.located) this.write(step.name, 'location', location);
-    for (const [field, value] of values) this.write(step.name, field, value);
+    this.order.set(name, this.order.size);
+    this.state.set(name, { id: name, kind: kind.name, fields: {} });
+    if (kind.located) this.write(name, 'location', location, step.in ? ctx?.module : undefined);
+    for (const [field, value] of values) this.write(name, field, value, ctx?.module);
     for (const field of kind.fields) {
       if (values.some(([name]) => name === field.name)) continue;
-      this.write(step.name, field.name, field.init ? this.eval(field.init, this.live(new Map(), step.name)) : null);
+      this.write(name, field.name, field.init ? this.eval(field.init, this.live(new Map(), name)) : null);
     }
-    if (kind.located && this.nodeOf(location)) this.lastAt.set(step.name, location);
+    if (kind.located && this.nodeOf(location)) this.lastAt.set(name, location);
   }
 
   private continueAt(d: number, env: Env, label: string, run: () => void): void {
@@ -659,6 +692,10 @@ class Runtime {
           this.fire(rule, vars, undefined, undefined, ctx);
           continue;
         }
+        if (rule.delay) {
+          this.fire(rule, vars, undefined, undefined, ctx, guard);
+          continue;
+        }
         // `on Message(…) when condition`: the condition is read by the module; its free variables
         // not bound by the message range over located entities, as in `when` triggers.
         for (const binding of this.bindings(guard, vars, env.view.state)) {
@@ -684,7 +721,7 @@ class Runtime {
     let out: Map<string, Value>[] = [new Map(given)];
     for (const name of freeVars(e)) {
       if (given.has(name)) continue;
-      out = out.flatMap((binding) => this.located(state).map((id) => new Map([...binding, [name, ref(id)]])));
+      out = out.flatMap((binding) => this.domain(e, name, state).map((id) => new Map([...binding, [name, ref(id)]])));
     }
     return out;
   }
@@ -887,7 +924,7 @@ class Runtime {
         if (open.entity !== read.entity || open.field !== read.field) continue;
         if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
         open.read = true;
-        const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
+        const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, modelled world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
         if (!drifts.includes(text)) drifts.push(text);
       }
     }
@@ -984,6 +1021,9 @@ class Runtime {
     for (const read of ctx.reads) {
       const item = items.find((name) => model.knowledge.get(name)?.facts.some((fact) => this.factMatches(fact, read)));
       const fact = `${read.kind}.${read.field}${read.field === 'location' ? ` = ${show(read.value)}` : ''}`;
+      const reads = (this.current!.reads ??= []);
+      const holder = item ?? [...model.knowledge.values()].find((k) => k.facts.some((f) => this.factMatches(f, read)))?.name;
+      if (!reads.some((r) => r.item === holder && r.fact === fact)) reads.push({ item: holder, fact, outside: !item });
       if (!item) {
         problems.push(`reads ${read.entity}.${read.field} = ${show(read.value)}, outside its knowledge`);
         continue;
@@ -1278,6 +1318,15 @@ class Runtime {
     const arg = (k: number) => this.eval(args[k], env);
     switch (fn) {
       case 'point': return this.pointOrNone(arg(0), env);
+      // The time of the state being judged: the event's instant, or a past instant under `at`.
+      case 'now': return env.view.time;
+      case 'abs': return Math.abs(this.num(arg(0)));
+      case 'sum': return this.items(arg(0), env).reduce<number>((total, v) => total + this.num(v), 0);
+      case 'min': case 'max': {
+        const values = (args.length === 1 ? this.items(arg(0), env) : args.map((_, k) => arg(k))).map((v) => this.num(v));
+        if (!values.length) return null;
+        return fn === 'min' ? Math.min(...values) : Math.max(...values);
+      }
       case 'distance': {
         const a = this.pointOrNone(arg(0), env);
         const b = this.pointOrNone(arg(1), env);
@@ -1419,6 +1468,13 @@ function isModule(name: string | undefined): boolean {
 /** Short name for a quantified item: a record with an id shows as its id. */
 function label(item: Value): string {
   return isObject(item) && !isRef(item) && 'id' in item ? show(item.id) : show(item);
+}
+
+/** The kind a condition gives a variable with a top-level `$x is Kind` term. */
+function typeOf(e: Expr, name: string): string | undefined {
+  if (e.k === 'is' && e.e.k === 'var' && e.e.name === name) return e.type;
+  if (e.k === 'binary' && e.op === 'and') return typeOf(e.left, name) ?? typeOf(e.right, name);
+  return undefined;
 }
 
 function freeVars(e: Expr, into = new Set<string>()): Set<string> {

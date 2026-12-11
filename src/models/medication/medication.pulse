@@ -1,0 +1,108 @@
+// Medication safety in a hospital whose pharmacy runs its own system. Doctors order and nurses chart
+// and give drugs in the hospital record (the EHR); pharmacists verify and dispense in the pharmacy
+// system, which keeps its own patient profile, fed by an interface from the EHR. Allergies are
+// checked three times: by the EHR when the doctor orders, by the pharmacist when verifying (on the
+// pharmacy's profile), and by the EHR's barcode check at the bedside before the nurse gives a dose.
+//
+// The design question: one allergy list or two, what crosses the interface, and which check sees
+// which copy. Example decisions: medication.scenario.pulse.
+
+system Medication {
+  type Name = symbol;
+  type Drug = symbol;
+  type DrugClass = symbol;
+  type Note = symbol;
+
+  entity Patient {
+    name: Name;
+    // What the patient (or family) has told staff they react to: the world's fact, not a record.
+    state reported: list DrugClass = [];
+    // The EHR's allergy list: coded entries the checks can match against drugs, and free-text
+    // entries ("pcn - rash") that only a person can read.
+    state allergies: list DrugClass = [];
+    state allergyNotes: list Note = [];
+  }
+  // An order: what the doctor wants given, and when it is due (seconds into the run). Its status
+  // records the pharmacy's part only; giving or holding it is the nurse's record.
+  entity Order {
+    patient: Patient;
+    drug: Drug;
+    class: DrugClass;
+    due: Number;
+  }
+  lifecycle Order.status {
+    Ordered -> Verified by Pharmacy.verify;
+    Ordered -> Rejected by Pharmacy.verify;
+    Verified -> Dispensed by Pharmacy.dispense;
+  }
+  // The pharmacy system's patient profile: its copy of the EHR's allergy list, kept by the
+  // interface.
+  entity PharmacyProfile {
+    patient: Patient;
+    state allergies: list DrugClass = [] mirrors patient.allergies;
+    state notes: list Note = [] mirrors patient.allergyNotes;
+  }
+  // The medication administration record: a dose given, or held at the bedside.
+  entity Administration {
+    order: Order;
+    given: Bool;
+    time: Number;
+  }
+
+  // ------------------------------------------------------------------ knowledge
+
+  knowledge Chart { owner: Ward; facts: Patient.name, Patient.allergies, Patient.allergyNotes; }
+  knowledge Orders { owner: Ward; facts: Order.patient, Order.drug, Order.class, Order.due; }
+  knowledge MAR { owner: Ward; facts: Administration; }
+  knowledge Dispensing { owner: Pharmacy; facts: Order.status, PharmacyProfile; }
+
+  // ------------------------------------------------------------------ system modules
+
+  // The ward on the EHR: doctors order (the EHR checks the order against the chart's coded
+  // allergies), nurses record what patients report and give doses after the bedside barcode check
+  // (against the same list). The EHR sends new orders and allergy changes over the interface.
+  module Ward {
+    decides: prescribe, recordAllergy, administer;
+    owns: Chart, Orders, MAR;
+    receives: AllergyReported, OrderRejected, ReadyToGive;
+    sends: NewOrder, AllergyUpdate;
+  }
+
+  // The pharmacy on its own system: a pharmacist verifies each order from a work queue, against
+  // the pharmacy's profile of the patient, then dispenses it to the ward.
+  module Pharmacy {
+    decides: verify, dispense;
+    owns: Dispensing;
+    needs: Orders;
+    receives: NewOrder, AllergyUpdate;
+    sends: ReadyToGive, OrderRejected;
+  }
+
+  // A patient tells a nurse about an allergy (a person: a world step).
+  message AllergyReported { patient: Patient; class: DrugClass; }
+  // The interface's allergy message: the EHR's whole list, coded entries and notes.
+  message AllergyUpdate { patient: Patient; allergies: list DrugClass; notes: list Note; }
+  message NewOrder { order: Order; }
+  message ReadyToGive { order: Order; }
+  message OrderRejected { order: Order; }
+
+  // ------------------------------------------------------------------ constraints
+
+  // No patient is given a drug of a class they had told staff they react to.
+  constraint NoReportedAllergenGiven {
+    kind: quality;
+    formula {
+      forall a in Administration: a.given => not (a.order.class in a.order.patient.reported)
+    }
+  }
+  // Every order the pharmacy has not rejected is given or held (a recorded decision) within an hour
+  // of its due time.
+  constraint DoseOnTime {
+    kind: obligation;
+    formula {
+      forall o in Order:
+        now() >= o.due + 3600 and o.status != Rejected
+        => exists a in Administration where a.order == o
+    }
+  }
+}

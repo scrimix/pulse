@@ -137,7 +137,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   }
   const collect = (steps: Step[]) => {
     for (const step of steps) {
-      if (step.s === 'create') model.created.set(step.name, step.kind);
+      if (step.s === 'create' && step.name) model.created.set(step.name, step.kind);
       if (step.s === 'forall') collect(step.body);
     }
   };

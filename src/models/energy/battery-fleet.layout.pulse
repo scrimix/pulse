@@ -1,0 +1,12 @@
+// The installed base of battery-fleet.pulse: two home batteries, each at its own site. There is no
+// floor and no map; areas are the sites, so a home's knowledge and command rights stop at its own
+// battery.
+// Units: kWh, kW. Assumed: both batteries are 10 kWh, 5 kW.
+
+layout BatteryFleet {
+  Battery B1 { capacity: 10; maxPower: 5; soc: 8; }
+  Battery B2 { capacity: 10; maxPower: 5; soc: 6; }
+
+  area site1: B1;
+  area site2: B2;
+}

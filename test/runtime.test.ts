@@ -64,7 +64,7 @@ describe('furniture line runtime', () => {
     expect(r.knowledgeViolations[0].time).toBeCloseTo(106.667);
     expect(r.knowledgeViolations[0].problems).toContain('reads Left01.location = R2S1, outside its knowledge');
     expect(r.knowledgeViolations[0].problems).toContain('names node R2S1, outside the areas it knows');
-    expect(r.events.at(-1)!.label).toMatch(/StackShipped/);
+    expect(r.events.at(-2)!.label).toMatch(/StackShipped/);
   });
 
   test('commands, sends and writes outside a module boundary are knowledge violations', () => {
@@ -170,13 +170,13 @@ describe('furniture line runtime', () => {
       { entity: 'WarehouseStock', field: 'at', key: 'Left01', believed: { ref: 'R2S1' }, actual: null, start: { time: 105 }, end: { time: expect.closeTo(106.667, 3) } },
     ]);
     expect(removed.driftDecisions).toMatchObject([
-      { module: 'Warehouse', time: expect.closeTo(106.667, 3), drifts: ['WarehouseStock.at[Left01] = R2S1, world: none'] },
+      { module: 'Warehouse', time: expect.closeTo(106.667, 3), drifts: ['WarehouseStock.at[Left01] = R2S1, modelled world: none'] },
     ]);
     expect(removed.events.find((e) => e.kind === 'disturbance')).toMatchObject({ time: 105, label: 'at 105s => Left01.location = none;' });
 
     const swapped = run('PartsSwapped');
     expect(swapped.drifts.map((d) => [d.key, d.end ? 'closed' : 'open'])).toEqual([['Right01', 'open'], ['Left01', 'closed']]);
-    expect(swapped.driftDecisions.map((d) => d.drifts)).toEqual([['WarehouseStock.at[Left01] = R2S1, world: R1S2']]);
+    expect(swapped.driftDecisions.map((d) => d.drifts)).toEqual([['WarehouseStock.at[Left01] = R2S1, modelled world: R1S2']]);
     // The robot delivers what is in the slot: Right01, where Left01 should be.
     expect(violated(swapped)).toContain('StackMatchesCargo/CabinetCargo');
     expect(swapped.violations.find((v) => v.constraint === 'StackMatchesCargo')!.detail).toBe('[CAB600R] is not a prefix of [CAB600L, CAB600R, CAB600T]');

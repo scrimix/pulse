@@ -1,0 +1,14 @@
+{
+  "name": "pulse",
+  "owner": {
+    "name": "Pulse"
+  },
+  "description": "Pulse: a system design language used as a process. Sketch, run, read the findings, revise.",
+  "plugins": [
+    {
+      "name": "pulse",
+      "source": "./plugins/pulse",
+      "description": "The Pulse system design skill: sketch, run, read the findings, revise."
+    }
+  ]
+}

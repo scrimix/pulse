@@ -1,0 +1,5 @@
+{
+  "name": "pulse",
+  "version": "0.1.0",
+  "description": "Design a system by running a sketch of it: write a Pulse model (modules, knowledge, constraints, example decisions), run it, and let broken constraints, knowledge violations and drifting copies show where the architecture is wrong."
+}

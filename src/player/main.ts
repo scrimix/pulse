@@ -1,21 +1,25 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { compile, scenarioNames, type Sources } from '../core/compile';
-import { knowledgeMatrix } from '../core/report';
+import { knowledgeDistribution, knowledgeMatrix } from '../core/report';
 import { simulate, type Run } from '../core/runtime';
 import { show } from '../core/values';
-import layout from '../models/furniture/furniture-line.layout.pulse?raw';
-import system from '../models/furniture/furniture-line.pulse?raw';
-import scenarios from '../models/furniture/furniture-line.scenario.pulse?raw';
+import { renderDataflow } from './dataflow';
+import { models } from './models';
+import { renderState } from './state';
 import { renderSystem } from './system';
-import { areaColors, renderLive, renderStatic } from './world';
+import { areaColors, hasFloor, renderLive, renderStatic } from './world';
 
-const sources: Sources = {
-  scenarioFile: 'furniture-line.scenario.pulse',
-  files: { 'furniture-line.scenario.pulse': scenarios, 'furniture-line.pulse': system, 'furniture-line.layout.pulse': layout },
+let sources: Sources = models[0].sources;
+type View = 'dataflow' | 'floor' | 'state';
+let view: View = 'floor';
+const VIEW_DOC: Record<View, string> = {
+  dataflow: 'modules, knowledge stores and the modelled world · flows as declared and as used up to now',
+  floor: 'recorded state, motion interpolated between transitions',
+  state: 'every entity at the current time · recent writes, copies that disagree with the modelled world',
 };
 
-/** How long a knowledge violation stays up as an alert (simulated seconds). */
+/** How long a read outside declared knowledge stays up as an alert (simulated seconds). */
 const KNOWLEDGE_ALERT = 30;
 
 const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -32,7 +36,11 @@ function load(name: string) {
   t = 0;
   $('scenario-doc').textContent = run.model.scenario.doc;
   ($('time') as HTMLInputElement).max = String(run.until);
-  renderStatic(run, $<SVGSVGElement>('world'));
+  const floor = hasFloor(run);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) if (b.dataset.view === 'floor') b.disabled = !floor;
+  if (!floor && view === 'floor') view = 'dataflow';
+  setView(view);
+  if (floor) renderStatic(run, $<SVGSVGElement>('world'));
   $('world').classList.toggle('areas', ($('show-areas') as HTMLInputElement).checked);
   $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
   $('legend').innerHTML = [...areaColors(run)].map(([area, color]) => `<span><i style="background:${color}"></i>${esc(area)}</span>`).join('');
@@ -76,6 +84,19 @@ function renderKnowledge() {
     return `<tr><th class="row" title="${esc(run.model.modules.get(module)!.doc)}">${esc(module)}</th>${cells}</tr>`;
   }).join('');
   $('knowledge-matrix').innerHTML = `<table><tr><th class="row"></th>${head}</tr>${body}</table>`;
+  const dist = knowledgeDistribution(run);
+  const most = Math.max(1, ...dist.concepts.flatMap((c) => [...(dist.cells.get(c)?.values() ?? [])].map((s) => s.size)));
+  $('knowledge-distribution').innerHTML = dist.concepts.length
+    ? `<table class="dist"><tr><th class="row">concept</th>${dist.modules.map((m) => `<th>${esc(m)}</th>`).join('')}<th>modules</th></tr>${dist.concepts.map((c) => {
+      const row = dist.cells.get(c)!;
+      return `<tr><th class="row">${esc(c)}</th>${dist.modules.map((m) => {
+        const facts = row.get(m);
+        if (!facts) return '<td></td>';
+        const alpha = 0.18 + 0.7 * (facts.size / most);
+        return `<td style="background:rgba(63,208,201,${alpha.toFixed(2)})" title="${esc([...facts].sort().join('\n'))}">${facts.size}</td>`;
+      }).join('')}<td class="spread">${row.size}</td></tr>`;
+    }).join('')}<tr><th class="row">concepts</th>${dist.modules.map((m) => `<td class="spread">${dist.concepts.filter((c) => dist.cells.get(c)!.has(m)).length}</td>`).join('')}<td></td></tr></table>`
+    : '<p class="muted">No decisions read or wrote anything in this run.</p>';
   $('knowledge-usage').innerHTML = `<div class="usage">${modules.map((module) => {
     const lines = rows.filter((r) => r.module === module).map((r) => r.used.length
       ? `<p><b>${esc(r.item)}</b>: ${esc(r.used.join(', '))}</p>`
@@ -90,13 +111,13 @@ function renderAlertList() {
   const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
     <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
   const knowledge = run.knowledgeViolations.map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(v.module)}</b> <small>knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
+    <b>${esc(v.module)}</b> <small>outside declared knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(transitionText(v))}</b> <small>lifecycle</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const decided = run.driftDecisions.map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(v.module)}</b> <small>decided on drift</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
   const drift = run.drifts.map((d) => `<div class="item" data-t="${d.start.time}">
-    <b>${esc(`${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`)}</b> <small>drift</small> <span class="when">${fmt(d.start.time)}–${d.end ? fmt(d.end.time) : 'end'}</span><br>believed ${esc(show(d.believed, run.model.keyFields))}, world ${esc(show(d.actual, run.model.keyFields))}</div>`);
+    <b>${esc(`${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`)}</b> <small>drift</small> <span class="when">${fmt(d.start.time)}–${d.end ? fmt(d.end.time) : 'end'}</span><br>believed ${esc(show(d.believed, run.model.keyFields))}, modelled world ${esc(show(d.actual, run.model.keyFields))}</div>`);
   $('tab-alerts').innerHTML = [...constraint, ...knowledge, ...lifecycle, ...decided, ...drift].join('') || '<p class="muted">No alerts in this run.</p>';
 }
 
@@ -112,7 +133,7 @@ function renderTrace() {
   $('tab-trace').innerHTML = run.events.map((e) => {
     const flags = [
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
-      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ knowledge ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
+      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
@@ -128,7 +149,7 @@ function renderAlerts() {
   const decided = run.driftDecisions.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   $('alerts').innerHTML = [
     ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
-    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on knowledge it lacks<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
@@ -137,7 +158,9 @@ function renderAlerts() {
 function frame() {
   ($('time') as HTMLInputElement).value = String(t);
   $('clock').textContent = fmt(t);
-  renderLive(run, $<SVGSVGElement>('world'), t);
+  if (view === 'floor') renderLive(run, $<SVGSVGElement>('world'), t);
+  if (view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t);
+  if (view === 'state') renderState(run, $('state'), t);
   renderSystem(run, $<SVGSVGElement>('system'), t);
   renderAlerts();
   let now = -1;
@@ -170,9 +193,26 @@ function jump(direction: 1 | -1) {
   frame();
 }
 
+function setView(next: View) {
+  view = next;
+  ($('world').parentElement as HTMLElement).dataset.view = view;
+  $('view-doc').textContent = VIEW_DOC[view];
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) b.classList.toggle('on', b.dataset.view === view);
+  for (const el of document.querySelectorAll<HTMLElement>('.floor-only')) el.hidden = view !== 'floor';
+  if (run) frame();
+}
+
+const modelSelect = $('model') as HTMLSelectElement;
+modelSelect.innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
 const select = $('scenario') as HTMLSelectElement;
-select.innerHTML = scenarioNames(sources).map((name) => `<option>${esc(name)}</option>`).join('');
+function pickModel(id: string) {
+  sources = models.find((m) => m.id === id)!.sources;
+  select.innerHTML = scenarioNames(sources).map((name) => `<option>${esc(name)}</option>`).join('');
+  load(select.value);
+}
+modelSelect.addEventListener('change', () => pickModel(modelSelect.value));
 select.addEventListener('change', () => load(select.value));
+for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) b.addEventListener('click', () => setView(b.dataset.view as View));
 $('play').addEventListener('click', () => {
   playing = !playing;
   $('play').textContent = playing ? 'Pause' : 'Play';
@@ -200,5 +240,6 @@ document.addEventListener('click', (e) => {
 
 // The system view draws in screen pixels, so redraw it when its pane changes size.
 new ResizeObserver(() => { if (run) renderSystem(run, $<SVGSVGElement>('system'), t); }).observe($('system'));
+new ResizeObserver(() => { if (run && view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t); }).observe($('dataflow'));
 
-load(select.value);
+pickModel(models[0].id);

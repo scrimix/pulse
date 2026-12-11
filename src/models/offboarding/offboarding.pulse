@@ -1,0 +1,110 @@
+// Offboarding: when someone leaves, every app must stop serving them within five minutes. HR
+// decides who leaves, Identity owns the accounts and disables them, and each app decides whether to
+// serve a request. Nothing moves and there is no floor: the system is records and messages.
+//
+// Apps do not ask Identity on every request. Each keeps its own session for an account, a copy of
+// whether the account may be served, and the run measures how long each copy lags. The two apps
+// use the two usual designs: Wiki is told (Identity pushes a revocation), Payroll asks (it checks the
+// account when its session token expires, every 15 minutes).
+// Example decisions: offboarding.scenario.pulse.
+
+system Offboarding {
+  type Name = symbol;
+
+  // HR's record of a person's employment.
+  entity Employee {
+    name: Name;
+    state employed: Bool = true;
+  }
+  // Identity's record of a login, and when it was disabled (seconds into the run).
+  entity Account {
+    holder: Employee;
+    state enabled: Bool = true;
+    state disabledAt: Number? = none;
+  }
+
+  // Each app's session for an account: its own copy of whether the account may be served.
+  entity WikiSession {
+    account: Account;
+    state valid: Bool = true mirrors account.enabled;
+  }
+  entity PayrollSession {
+    account: Account;
+    state valid: Bool = true mirrors account.enabled;
+  }
+  // A request an app served: the audit trail the security policy is judged on. One kind per app:
+  // the language has no shared supertype for "an access by any app".
+  entity WikiAccess { account: Account; time: Number; }
+  entity PayrollAccess { account: Account; time: Number; }
+
+  // ------------------------------------------------------------------ knowledge
+
+  knowledge Staff { owner: HR; facts: Employee; }
+  knowledge Accounts { owner: Identity; facts: Account; }
+  knowledge WikiSessions { owner: Wiki; facts: WikiSession, WikiAccess; }
+  knowledge PayrollSessions { owner: Payroll; facts: PayrollSession, PayrollAccess; }
+
+  // ------------------------------------------------------------------ system modules
+
+  // Decides that a person leaves, and when. Knows people, not their logins.
+  module HR {
+    decides: offboard;
+    owns: Staff;
+    sends: Leaver;
+  }
+
+  // Disables the leaver's accounts and answers apps that ask about an account. Pushes revocations
+  // to the apps subscribed to them (only Wiki is).
+  module Identity {
+    decides: disable;
+    owns: Accounts;
+    needs: Staff;
+    receives: Leaver, CheckAccount;
+    sends: AccountDisabled, AccountState;
+  }
+
+  // Serves pages to a session's account while its session is valid; drops a session when told.
+  module Wiki {
+    decides: serve, revoke;
+    owns: WikiSessions;
+    receives: Open, AccountDisabled;
+  }
+
+  // Serves payslips while its session is valid; checks the account with Identity when its token
+  // expires.
+  module Payroll {
+    decides: serve, refresh;
+    owns: PayrollSessions;
+    receives: Open, AccountState;
+    sends: CheckAccount;
+  }
+
+  message Leaver { employee: Employee; }
+  message AccountDisabled { account: Account; }
+  message CheckAccount { account: Account; }
+  message AccountState { account: Account; enabled: Bool; }
+  // A person opening an app: sent by the world, as people are not modules.
+  message Open { account: Account; }
+
+  // ------------------------------------------------------------------ constraints
+
+  // Security policy: no app serves an account more than 300 s after it was disabled.
+  constraint RevokedWithinFiveMinutes {
+    kind: quality;
+    formula {
+      (forall a in WikiAccess: a.account.disabledAt == none or a.time <= a.account.disabledAt + 300)
+      and forall a in PayrollAccess: a.account.disabledAt == none
+      or a.time <= a.account.disabledAt + 300
+    }
+  }
+  // A leaver's accounts are disabled within an hour of them leaving.
+  constraint LeaverDisabled {
+    kind: obligation;
+    formula {
+      forall acc in Account:
+        acc.holder.employed == false
+        and now() >= (first time acc.holder.employed == false).time + 3600
+        => acc.enabled == false
+    }
+  }
+}

@@ -1,0 +1,279 @@
+// Data flow view: the system as a data flow diagram. Modules are processes, knowledge items are data
+// stores (under the module that owns them; the world's along the top), the world is the one
+// external entity (people, devices, operators). Flows are declared (sends/receives, owns/needs,
+// commands) and measured: what the run actually sent, read and wrote up to the current time, with a
+// dot travelling along each flow as it happens. Undeclared flows (reads and writes outside declared knowledge) are orange: for the designer to judge, not errors. The world box is the modelled world: the designer's assumptions about people, devices and the environment.
+// Drawn in screen pixels, like the sequence diagram.
+
+import { isSubtype, type Model } from '../core/model';
+import type { Run } from '../core/runtime';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const FALLBACK = { w: 900, h: 640 };
+const MOD = { w: 128, h: 46 };
+const STORE = { h: 26, gap: 8 };
+const CHAR = 6.6;
+
+type Kind = 'message' | 'signal' | 'command' | 'write' | 'read';
+interface Flow {
+  from: string;
+  to: string;
+  kind: Kind;
+  declared: boolean;
+  /** Label → times it happened in the run. */
+  uses: Map<string, number[]>;
+  /** Labels it is declared with (messages). */
+  labels: Set<string>;
+  bad: boolean;
+}
+
+const WORLD = 'world';
+const store = (item: string) => `store:${item}`;
+
+/** The knowledge item that holds a fact (`Order.status`), field-specific items first. */
+export function itemFor(model: Model, kind: string, field: string): string | undefined {
+  const items = [...model.knowledge.values()];
+  const match = (exact: boolean) => items.find((k) => k.facts.some((f) =>
+    isSubtype(model, kind, f.kind) && (exact ? f.field === field : !f.field)));
+  return (match(true) ?? match(false))?.name;
+}
+
+function flows(run: Run): Flow[] {
+  const { model } = run;
+  const all = new Map<string, Flow>();
+  const flow = (from: string, to: string, kind: Kind) => {
+    const key = `${from}|${to}|${kind}`;
+    if (!all.has(key)) all.set(key, { from, to, kind, declared: false, uses: new Map(), labels: new Set(), bad: false });
+    return all.get(key)!;
+  };
+  const use = (f: Flow, label: string, time: number) => {
+    if (!f.uses.has(label)) f.uses.set(label, []);
+    f.uses.get(label)!.push(time);
+  };
+  const modules = [...model.modules.values()];
+
+  // Declared.
+  const sent = new Set(modules.flatMap((m) => m.sends));
+  for (const m of modules) {
+    for (const type of m.sends) for (const r of modules.filter((x) => x.receives.includes(type))) {
+      const f = flow(m.name, r.name, 'message');
+      f.declared = true;
+      f.labels.add(type);
+    }
+    for (const type of m.receives.filter((x) => !sent.has(x))) {
+      const f = flow(WORLD, m.name, 'signal');
+      f.declared = true;
+      f.labels.add(type);
+    }
+    if (m.commands.length) {
+      const f = flow(m.name, WORLD, 'command');
+      f.declared = true;
+      for (const c of m.commands) f.labels.add(`${c.kind}.${c.action}`);
+    }
+    for (const item of m.owns) {
+      flow(m.name, store(item), 'write').declared = true;
+      flow(store(item), m.name, 'read').declared = true;
+    }
+    for (const item of m.needs) flow(store(item), m.name, 'read').declared = true;
+  }
+
+  // Measured.
+  for (const msg of run.messages) {
+    const f = flow(msg.from, msg.to, msg.from === WORLD ? 'signal' : 'message');
+    if (!f.declared) f.bad = msg.from !== WORLD;
+    use(f, msg.emitter ? `${msg.type} (${msg.emitter})` : msg.type, msg.time);
+  }
+  for (const a of run.actions) if (a.module) use(flow(a.module, WORLD, 'command'), `${a.device}.${a.action}`, a.start.time);
+  for (const e of run.events) {
+    if (e.kind === 'decision' || e.kind === 'disturbance') {
+      for (const w of e.writes) {
+        // Only what a step wrote itself: not device actions it started, physics or defaults.
+        const writer = e.kind === 'disturbance' ? WORLD : w.module;
+        if (!writer) continue;
+        const entity = run.views[e.index]?.state.get(w.entity);
+        const item = entity && itemFor(model, entity.kind, w.field);
+        if (!item) continue;
+        const f = flow(writer, store(item), 'write');
+        if (!f.declared && writer !== WORLD) f.bad = true;
+        use(f, `${entity.kind}.${w.field}`, e.time);
+      }
+    }
+    if (e.module) {
+      for (const r of e.reads ?? []) {
+        if (!r.item) continue;
+        const f = flow(store(r.item), e.module, 'read');
+        if (r.outside) f.bad = true;
+        use(f, r.fact, e.time);
+      }
+    }
+  }
+  return [...all.values()];
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+type P = [number, number];
+
+function layout(run: Run, W: number, H: number) {
+  const { model } = run;
+  const modules = [...model.modules.keys()];
+  const boxes = new Map<string, Box>();
+  // The world's stores along the top, either side of the world box, wrapping onto more rows.
+  const worldStores = [...model.knowledge.values()].filter((k) => k.owner === WORLD).map((k) => k.name);
+  const worldBox: Box = { x: W / 2 - 60, y: 10, w: 120, h: 40 };
+  const SW = 150;
+  const slots: number[] = [];
+  for (let x = 8; x + SW <= W - 8; x += SW + 8) if (x + SW < worldBox.x - 4 || x > worldBox.x + worldBox.w + 4) slots.push(x);
+  worldStores.forEach((n, k) => boxes.set(store(n), { x: slots[k % slots.length], y: 64 + Math.floor(k / slots.length) * (STORE.h + 8), w: SW, h: STORE.h }));
+  const storeRows = Math.ceil(worldStores.length / Math.max(1, slots.length));
+  const rowY = Math.max(Math.round(H * 0.42), 64 + storeRows * (STORE.h + 8) + 150);
+  const span = W / modules.length;
+  const mw = Math.min(MOD.w, span - 16);
+  modules.forEach((m, k) => boxes.set(m, { x: span * (k + 0.5) - mw / 2, y: rowY - MOD.h / 2, w: mw, h: MOD.h }));
+  boxes.set(WORLD, worldBox);
+  // A module's stores in a column under it.
+  for (const m of modules) {
+    const mine = [...model.knowledge.values()].filter((k) => k.owner === m).map((k) => k.name);
+    const b = boxes.get(m)!;
+    const w = Math.min(150, span - 12);
+    mine.forEach((n, k) => boxes.set(store(n), { x: b.x + b.w / 2 - w / 2, y: rowY + 120 + k * (STORE.h + STORE.gap), w, h: STORE.h }));
+  }
+  return { boxes, rowY, modules };
+}
+
+const quad = (a: P, c: P, b: P, f: number): P => [
+  (1 - f) ** 2 * a[0] + 2 * (1 - f) * f * c[0] + f ** 2 * b[0],
+  (1 - f) ** 2 * a[1] + 2 * (1 - f) * f * c[1] + f ** 2 * b[1],
+];
+
+/** Endpoints and control point of a flow's curve. */
+function geometry(f: Flow, boxes: Map<string, Box>, order: string[]): [P, P, P] | undefined {
+  const a = boxes.get(f.from);
+  const b = boxes.get(f.to);
+  if (!a || !b) return undefined;
+  const cx = (x: Box) => x.x + x.w / 2;
+  const top = (x: Box, dx = 0): P => [cx(x) + dx, x.y];
+  const bottom = (x: Box, dx = 0): P => [cx(x) + dx, x.y + x.h];
+  if (f.kind === 'message') {
+    const forward = order.indexOf(f.from) < order.indexOf(f.to);
+    const d = Math.abs(cx(b) - cx(a));
+    // Left to right above the row, right to left below it.
+    if (forward) {
+      const s = top(a, 12), e = top(b, -12);
+      return [s, [(s[0] + e[0]) / 2, a.y - 24 - d * 0.22], e];
+    }
+    const s = bottom(a, -12), e = bottom(b, 12);
+    return [s, [(s[0] + e[0]) / 2, a.y + a.h + 18 + Math.min(70, d * 0.12)], e];
+  }
+  if (f.kind === 'signal') { const s = bottom(a, -16), e = top(b, -26); return [s, [(s[0] + e[0]) / 2 - 20, (s[1] + e[1]) / 2], e]; }
+  if (f.kind === 'command') { const s = top(a, 26), e = bottom(b, 16); return [s, [(s[0] + e[0]) / 2 + 20, (s[1] + e[1]) / 2], e]; }
+  // Store flows: a store above the row (the world's) connects to the module's top, one below to its bottom.
+  const storeBox = f.kind === 'write' ? b : a;
+  const mod = f.kind === 'write' ? a : b;
+  const above = storeBox.y < mod.y;
+  const dx = f.kind === 'write' ? -8 : 8;
+  const sp: P = above ? bottom(storeBox, dx) : top(storeBox, dx);
+  const mp: P = above ? top(mod, dx * 3) : bottom(mod, dx * 3);
+  const [s, e] = f.kind === 'write' ? [mp, sp] : [sp, mp];
+  return [s, [(s[0] + e[0]) / 2 + dx * 2, (s[1] + e[1]) / 2], e];
+}
+
+const COLORS: Record<Kind, string> = { message: '#3fd0c9', signal: '#9fb4c8', command: '#f0b445', write: '#c3a6ff', read: '#7fa7d9' };
+
+export function renderDataflow(run: Run, svg: SVGSVGElement, t: number): void {
+  const W = svg.clientWidth || FALLBACK.w;
+  const H = svg.clientHeight || FALLBACK.h;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const { model } = run;
+  const { boxes, modules } = layout(run, W, H);
+  const win = Math.max(2, run.until / 120);
+  const out: string[] = [
+    '<style>.dn{fill:#e6e6e6;font-size:13px;font-weight:650}.ds{fill:#c9ccd2;font-size:11.5px}.do{fill:#7d838d;font-size:10px}',
+    '.dl{font-size:11px;paint-order:stroke;stroke:#16181c;stroke-width:4px;stroke-linejoin:round}</style>',
+    '<defs>',
+    ...Object.entries({ ...COLORS, bad: '#ff9f43', faint: '#3a4048' }).map(([k, c]) =>
+      `<marker id="df-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`),
+    '</defs>',
+  ];
+
+  // Flows under the boxes.
+  const dots: string[] = [];
+  const labels: string[] = [];
+  for (const f of flows(run)) {
+    const g = geometry(f, boxes, modules);
+    if (!g) continue;
+    const [a, c, b] = g;
+    const past = [...f.uses].map(([label, times]) => [label, times.filter((x) => x <= t + 1e-9)] as const).filter(([, times]) => times.length);
+    const fresh = [...f.uses.values()].flat().filter((x) => x <= t + 1e-9 && t - x < win);
+    const used = past.length > 0;
+    const everUsed = f.uses.size > 0;
+    const color = f.bad && used ? '#ff9f43' : used ? COLORS[f.kind] : '#3a4048';
+    const marker = f.bad && used ? 'bad' : used ? f.kind : 'faint';
+    const dash = !f.declared ? '6 4' : !everUsed ? '2 5' : '';
+    const width = fresh.length ? 2.6 : used ? 1.6 : 1;
+    const title = [
+      `${f.from.replace('store:', '')} → ${f.to.replace('store:', '')} (${f.kind}${f.declared ? '' : ', outside declared knowledge'})`,
+      ...past.map(([label, times]) => `${label} ×${times.length}`),
+      ...(!everUsed ? ['declared, never used in this run'] : []),
+    ].join('\n');
+    out.push(`<path d="M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}" fill="none" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ''} marker-end="url(#df-${marker})" opacity="${used ? 1 : 0.7}"><title>${esc(title)}</title></path>`);
+    for (const x of fresh) {
+      const p = quad(a, c, b, Math.min(1, (t - x) / win));
+      dots.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${color}" stroke="#16181c" stroke-width="1.5"/>`);
+    }
+    // Labels on module-to-module and world flows: what crossed, how often.
+    if (f.kind === 'message' || f.kind === 'signal' || f.kind === 'command') {
+      const names = used ? past.map(([label, times]) => (times.length > 1 ? `${label} ×${times.length}` : label)) : [...f.labels];
+      const text = names.join(', ');
+      const m = quad(a, c, b, 0.5);
+      const room = f.kind === 'message' ? Math.max(60, Math.abs(b[0] - a[0]) - 10) : 150;
+      const n = Math.max(6, Math.floor(room / CHAR));
+      const shown = text.length > n ? `${text.slice(0, n - 1)}…` : text;
+      labels.push(`<text x="${m[0]}" y="${m[1] + (f.kind === 'message' && c[1] < a[1] ? -4 : 12)}" class="dl" text-anchor="middle" fill="${color}" opacity="${used ? 1 : 0.8}"><title>${esc(title)}</title>${esc(shown)}</text>`);
+    }
+  }
+
+  // The world.
+  const wb = boxes.get(WORLD)!;
+  const worldActive = run.events.some((e) => (e.kind === 'disturbance' || (e.kind === 'message' && run.messages[e.message ?? -1]?.from === WORLD)) && e.time <= t && t - e.time < win);
+  out.push(`<rect x="${wb.x}" y="${wb.y}" width="${wb.w}" height="${wb.h}" fill="#20242b" stroke="${worldActive ? '#f0b445' : '#5b6470'}" stroke-width="${worldActive ? 2 : 1.2}"><title>The modelled world: people, devices, operators, as the designer assumes them. External to the system being designed.</title></rect>`);
+  out.push(`<text x="${wb.x + wb.w / 2}" y="${wb.y + 25}" class="dn" text-anchor="middle">World <tspan class="do">(modelled)</tspan></text>`);
+
+  // Modules (processes).
+  for (const m of modules) {
+    const b = boxes.get(m)!;
+    const def = model.modules.get(m)!;
+    const active = run.events.some((e) => e.kind === 'decision' && e.module === m && e.time <= t && t - e.time < win);
+    const bad = run.knowledgeViolations.some((v) => v.module === m && v.time <= t);
+    const decisions = def.decides.map((d) => `${d} ×${run.events.filter((e) => e.kind === 'decision' && e.module === m && e.time <= t && e.label.startsWith(`${d} ·`)).length}`);
+    const tip = `${def.doc}\n\ndecides: ${decisions.join(', ') || 'nothing declared'}`;
+    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="14" fill="#1d2a2a" stroke="${bad ? '#ff9f43' : active ? '#f0b445' : '#4a6a66'}" stroke-width="${bad || active ? 2.4 : 1.3}"><title>${esc(tip)}</title></rect>`);
+    out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 20}" class="dn" text-anchor="middle">${esc(m)}</text>`);
+    out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 36}" class="do" text-anchor="middle">${esc(def.decides.join(' · ').slice(0, Math.floor(b.w / 5.4)))}</text>`);
+  }
+
+  // Data stores: an open box (two lines and a left bar), amber while a copy in it disagrees with the modelled world.
+  for (const item of model.knowledge.values()) {
+    const b = boxes.get(store(item.name));
+    if (!b) continue;
+    const drifting = run.drifts.filter((d) => d.start.time <= t && (!d.end || d.end.time > t)).filter((d) => {
+      const entity = run.views[0].state.get(d.entity) ?? run.views.at(-1)!.state.get(d.entity);
+      return entity && itemFor(model, entity.kind, d.field) === item.name;
+    });
+    const stroke = drifting.length ? '#f0b445' : '#6f7782';
+    const facts = item.facts.map((f) => f.src).join(', ');
+    const tip = `${item.name} (owner: ${item.owner})\n${facts}${drifting.length ? `\n\ndrift: ${drifting.map((d) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`).join(', ')}` : ''}`;
+    out.push(`<g><title>${esc(tip)}</title><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${drifting.length ? '#2a2417' : '#1a1c21'}"/>`
+      + `<path d="M${b.x + b.w},${b.y} H${b.x} V${b.y + b.h} H${b.x + b.w} M${b.x + 18},${b.y} V${b.y + b.h}" fill="none" stroke="${stroke}" stroke-width="${drifting.length ? 2 : 1.2}"/>`
+      + `<text x="${b.x + 9}" y="${b.y + 17}" class="do" text-anchor="middle">D</text>`
+      + `<text x="${b.x + 24}" y="${b.y + 17}" class="ds">${esc(item.name.slice(0, Math.floor((b.w - 28) / 6.2)))}${drifting.length ? ' ≠' : ''}</text></g>`);
+  }
+
+  out.push(...labels, ...dots);
+  // Legend.
+  const legend: [string, string, string][] = [['message', COLORS.message, ''], ['signal / world', COLORS.signal, ''], ['command', COLORS.command, ''], ['write', COLORS.write, ''], ['read', COLORS.read, ''], ['outside declared', '#ff9f43', '6 4'], ['never used', '#3a4048', '2 5']];
+  legend.forEach(([name, color, dash], k) => {
+    const x = 8 + k * 104;
+    out.push(`<line x1="${x}" y1="${H - 12}" x2="${x + 22}" y2="${H - 12}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ''}/><text x="${x + 27}" y="${H - 8}" class="do">${name}</text>`);
+  });
+  svg.innerHTML = out.join('');
+}
