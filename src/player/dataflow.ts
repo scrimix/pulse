@@ -13,6 +13,21 @@ const FALLBACK = { w: 900, h: 640 };
 const MOD = { w: 128, h: 46 };
 const STORE = { h: 26, gap: 8 };
 const CHAR = 6.6;
+/** Width of bold 13px text, roughly. */
+const NAME_CHAR = 7.6;
+
+/** A module name that fits its box: one line, else two split at a capital letter, shrunk only if still too wide. */
+function nameLines(name: string, width: number): { lines: string[]; size: number } {
+  const fits = (lines: string[]) => Math.max(...lines.map((l) => l.length)) * NAME_CHAR <= width;
+  let lines = [name];
+  if (!fits(lines)) {
+    const cuts = [...name.matchAll(/(?<=[a-z])(?=[A-Z])/g)].map((m) => m.index!);
+    const cut = cuts.sort((a, b) => Math.abs(a - name.length / 2) - Math.abs(b - name.length / 2))[0];
+    if (cut) lines = [name.slice(0, cut), name.slice(cut)];
+  }
+  const longest = Math.max(...lines.map((l) => l.length)) * NAME_CHAR;
+  return { lines, size: Math.max(9, Math.min(13, (13 * width) / longest)) };
+}
 
 type Kind = 'message' | 'signal' | 'command' | 'write' | 'read';
 interface Flow {
@@ -179,16 +194,27 @@ function geometry(f: Flow, boxes: Map<string, Box>, order: string[]): [P, P, P] 
 
 const COLORS: Record<Kind, string> = { message: '#3fd0c9', signal: '#9fb4c8', command: '#f0b445', write: '#c3a6ff', read: '#7fa7d9' };
 
-export function renderDataflow(run: Run, svg: SVGSVGElement, t: number): void {
+/** What to light up: flows used after `since` are fresh; `focus` dims everything not touching these modules. */
+export interface DataflowOptions { since?: number; focus?: string[] }
+
+export function renderDataflow(run: Run, svg: SVGSVGElement, t: number, opts: DataflowOptions = {}): void {
   const W = svg.clientWidth || FALLBACK.w;
   const H = svg.clientHeight || FALLBACK.h;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const { model } = run;
   const { boxes, modules } = layout(run, W, H);
-  const win = Math.max(2, run.until / 120);
+  const since = opts.since ?? t - Math.max(2, run.until / 120);
+  const isFresh = (x: number) => x <= t + 1e-9 && x > since - 1e-9;
+  const focus = opts.focus?.length ? new Set(opts.focus) : undefined;
+  const touches = (f: Flow) => !focus || focus.has(f.from) || focus.has(f.to) || focus.has(f.from.replace('store:', '')) || focus.has(f.to.replace('store:', ''));
+  const all = flows(run);
+  // Modules talking right now: either end of a fresh message, signal or command.
+  const talking = new Set<string>();
+  for (const f of all) if (f.kind !== 'read' && f.kind !== 'write' && [...f.uses.values()].flat().some(isFresh)) { talking.add(f.from); talking.add(f.to); }
   const out: string[] = [
     '<style>.dn{fill:#e6e6e6;font-size:13px;font-weight:650}.ds{fill:#c9ccd2;font-size:11.5px}.do{fill:#7d838d;font-size:10px}',
-    '.dl{font-size:11px;paint-order:stroke;stroke:#16181c;stroke-width:4px;stroke-linejoin:round}</style>',
+    '.dl{font-size:11px;paint-order:stroke;stroke:#16181c;stroke-width:4px;stroke-linejoin:round}.dim{opacity:.12}.mod{cursor:pointer}</style>',
+    '<filter id="df-glow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>',
     '<defs>',
     ...Object.entries({ ...COLORS, bad: '#ff9f43', faint: '#3a4048' }).map(([k, c]) =>
       `<marker id="df-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`),
@@ -198,26 +224,31 @@ export function renderDataflow(run: Run, svg: SVGSVGElement, t: number): void {
   // Flows under the boxes.
   const dots: string[] = [];
   const labels: string[] = [];
-  for (const f of flows(run)) {
+  for (const f of all) {
     const g = geometry(f, boxes, modules);
     if (!g) continue;
     const [a, c, b] = g;
     const past = [...f.uses].map(([label, times]) => [label, times.filter((x) => x <= t + 1e-9)] as const).filter(([, times]) => times.length);
-    const fresh = [...f.uses.values()].flat().filter((x) => x <= t + 1e-9 && t - x < win);
+    const fresh = [...f.uses.values()].flat().filter(isFresh);
+    const dim = touches(f) ? '' : ' class="dim"';
+    const hot = fresh.length > 0 && f.kind !== 'read' && f.kind !== 'write';
     const used = past.length > 0;
     const everUsed = f.uses.size > 0;
     const color = f.bad && used ? '#ff9f43' : used ? COLORS[f.kind] : '#3a4048';
     const marker = f.bad && used ? 'bad' : used ? f.kind : 'faint';
     const dash = !f.declared ? '6 4' : !everUsed ? '2 5' : '';
-    const width = fresh.length ? 2.6 : used ? 1.6 : 1;
+    const width = hot ? 3.4 : fresh.length ? 2.6 : used ? 1.6 : 1;
     const title = [
       `${f.from.replace('store:', '')} → ${f.to.replace('store:', '')} (${f.kind}${f.declared ? '' : ', outside declared knowledge'})`,
       ...past.map(([label, times]) => `${label} ×${times.length}`),
       ...(!everUsed ? ['declared, never used in this run'] : []),
     ].join('\n');
-    out.push(`<path d="M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}" fill="none" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ''} marker-end="url(#df-${marker})" opacity="${used ? 1 : 0.7}"><title>${esc(title)}</title></path>`);
+    const d = `M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`;
+    if (hot) out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="9" opacity=".35" filter="url(#df-glow)"${dim}/>`);
+    out.push(`<g${dim}><path d="${d}" fill="none" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ''} marker-end="url(#df-${marker})" opacity="${used ? 1 : 0.7}"><title>${esc(title)}</title></path></g>`);
     for (const x of fresh) {
-      const p = quad(a, c, b, Math.min(1, (t - x) / win));
+      const p = quad(a, c, b, Math.min(1, (t - x) / Math.max(1e-9, t - since)));
+      if (dim) continue;
       dots.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="${color}" stroke="#16181c" stroke-width="1.5"/>`);
     }
     // Labels on module-to-module and world flows: what crossed, how often.
@@ -228,13 +259,13 @@ export function renderDataflow(run: Run, svg: SVGSVGElement, t: number): void {
       const room = f.kind === 'message' ? Math.max(60, Math.abs(b[0] - a[0]) - 10) : 150;
       const n = Math.max(6, Math.floor(room / CHAR));
       const shown = text.length > n ? `${text.slice(0, n - 1)}…` : text;
-      labels.push(`<text x="${m[0]}" y="${m[1] + (f.kind === 'message' && c[1] < a[1] ? -4 : 12)}" class="dl" text-anchor="middle" fill="${color}" opacity="${used ? 1 : 0.8}"><title>${esc(title)}</title>${esc(shown)}</text>`);
+      labels.push(`<text${dim} x="${m[0]}" y="${m[1] + (f.kind === 'message' && c[1] < a[1] ? -4 : 12)}" class="dl" text-anchor="middle" fill="${color}" opacity="${used ? 1 : 0.8}"${hot ? ' font-weight="700"' : ''}><title>${esc(title)}</title>${esc(shown)}</text>`);
     }
   }
 
   // The world.
   const wb = boxes.get(WORLD)!;
-  const worldActive = run.events.some((e) => (e.kind === 'disturbance' || (e.kind === 'message' && run.messages[e.message ?? -1]?.from === WORLD)) && e.time <= t && t - e.time < win);
+  const worldActive = run.events.some((e) => (e.kind === 'disturbance' || (e.kind === 'message' && run.messages[e.message ?? -1]?.from === WORLD)) && isFresh(e.time));
   out.push(`<rect x="${wb.x}" y="${wb.y}" width="${wb.w}" height="${wb.h}" fill="#20242b" stroke="${worldActive ? '#f0b445' : '#5b6470'}" stroke-width="${worldActive ? 2 : 1.2}"><title>The modelled world: people, devices, operators, as the designer assumes them. External to the system being designed.</title></rect>`);
   out.push(`<text x="${wb.x + wb.w / 2}" y="${wb.y + 25}" class="dn" text-anchor="middle">World <tspan class="do">(modelled)</tspan></text>`);
 
@@ -242,13 +273,22 @@ export function renderDataflow(run: Run, svg: SVGSVGElement, t: number): void {
   for (const m of modules) {
     const b = boxes.get(m)!;
     const def = model.modules.get(m)!;
-    const active = run.events.some((e) => e.kind === 'decision' && e.module === m && e.time <= t && t - e.time < win);
+    const active = run.events.some((e) => e.kind === 'decision' && e.module === m && isFresh(e.time));
+    const talks = talking.has(m);
+    const faded = focus && !focus.has(m) ? ' opacity=".45"' : '';
     const bad = run.knowledgeViolations.some((v) => v.module === m && v.time <= t);
     const decisions = def.decides.map((d) => `${d} ×${run.events.filter((e) => e.kind === 'decision' && e.module === m && e.time <= t && e.label.startsWith(`${d} ·`)).length}`);
     const tip = `${def.doc}\n\ndecides: ${decisions.join(', ') || 'nothing declared'}`;
-    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="14" fill="#1d2a2a" stroke="${bad ? '#ff9f43' : active ? '#f0b445' : '#4a6a66'}" stroke-width="${bad || active ? 2.4 : 1.3}"><title>${esc(tip)}</title></rect>`);
-    out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 20}" class="dn" text-anchor="middle">${esc(m)}</text>`);
-    out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 36}" class="do" text-anchor="middle">${esc(def.decides.join(' · ').slice(0, Math.floor(b.w / 5.4)))}</text>`);
+    const lit = talks || focus?.has(m);
+    out.push(`<g class="mod" data-module="${esc(m)}"${faded}>`);
+    if (lit) out.push(`<rect x="${b.x - 4}" y="${b.y - 4}" width="${b.w + 8}" height="${b.h + 8}" rx="18" fill="#3fd0c9" opacity=".45" filter="url(#df-glow)"/>`);
+    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="14" fill="${lit ? '#1f3b3a' : '#1d2a2a'}" stroke="${bad ? '#ff9f43' : lit ? '#3fd0c9' : active ? '#f0b445' : '#4a6a66'}" stroke-width="${bad || active || lit ? 2.4 : 1.3}"><title>${esc(tip)}</title></rect>`);
+    const name = nameLines(m, b.w - 8);
+    const cx = b.x + b.w / 2;
+    const top = name.lines.length > 1 ? b.y + 15 : b.y + 20;
+    out.push(`<text x="${cx}" y="${top}" class="dn" text-anchor="middle" style="font-size:${name.size.toFixed(1)}px"><title>${esc(m)}</title>${name.lines.map((l, k) => `<tspan x="${cx}" dy="${k ? 12 : 0}">${esc(l)}</tspan>`).join('')}</text>`);
+    if (name.lines.length === 1) out.push(`<text x="${cx}" y="${b.y + 36}" class="do" text-anchor="middle">${esc(def.decides.join(' · ').slice(0, Math.floor(b.w / 5.4)))}</text>`);
+    out.push('</g>');
   }
 
   // Data stores: an open box (two lines and a left bar), amber while a copy in it disagrees with the modelled world.

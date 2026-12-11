@@ -31,7 +31,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - `src/models/furniture`: the furniture line (system, layout, scenarios).
 - `src/models/offboarding`, `src/models/energy`, `src/models/medication`: examples from other domains (no floor, continuous quantities, duplicated facts).
 - `plugins/pulse`: the Pulse modeling skill, installable in other projects (see its README).
-- `src/player`: browser player (Vite, plain TS and SVG): any model; views: data flow diagram, floor (models with geometry), state, and the sequence diagram.
+- `src/player`: browser player (Vite, plain TS and SVG): any model; views: data flow diagram, floor (models with geometry), state, and the trace.
 - `test`: vitest.
 - `tasks`: sprints and tasks (the plan of work); see `tasks/README.md`.
 - `editors/vscode-pulse`: VS Code highlighting and formatting.

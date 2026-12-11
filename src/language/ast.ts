@@ -51,7 +51,8 @@ export type Step = (
 ) & { at: SourceLocation; src: string };
 
 export type Trigger =
-  | { t: 'at'; time: Expr }
+  /** `at t [every p]`: once at t, or at t, t + p, … up to the horizon (a periodic feed or job). */
+  | { t: 'at'; time: Expr; every?: Expr }
   | { t: 'on'; message: string; fields: { name: string; pattern: Expr }[]; when?: Expr }
   | { t: 'when'; cond: Expr };
 

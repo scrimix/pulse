@@ -37,6 +37,13 @@ describe('Pulse language', () => {
     expect(scenario.rules[0].body[0]).toMatchObject({ s: 'command', action: 'go' });
   });
 
+  test('time units up to days, and a periodic trigger: at t every p', () => {
+    const [scenario] = parseScenarios('scenarios for "a" { scenario S { M[feed]: at 1h every 15min => x.go(); M: at 2d => y.go(); } }').scenarios;
+    expect(scenario.rules[0]).toMatchObject({ label: 'feed', trigger: { t: 'at', time: { value: 3600 }, every: { value: 900 } } });
+    expect(scenario.rules[1].trigger).toMatchObject({ t: 'at', time: { value: 172800 } });
+    expect(scenario.rules[1].trigger).not.toHaveProperty('every', expect.anything());
+  });
+
   test('syntax errors carry file positions', () => {
     expect(() => parseSystem('system S {\n  widget W;\n}', 'x.pulse')).toThrow(PulseSyntaxError);
     expect(() => parseSystem('system S {\n  widget W;\n}', 'x.pulse')).toThrow('x.pulse:2:3: unknown declaration "widget"');

@@ -191,12 +191,12 @@ scenarios for "offboarding.pulse" {
 }
 ```
 
-Triggers: `at t`, `on Message(field: pattern, …) [when c]`, `when c` (fires each time `c` becomes true), with an optional `after d`. In `on M when c after d`, `c` is judged when the decision is made, `d` after the message; if it no longer holds, nothing happens. Free `$x` in a condition range over located entities, or over a kind when the condition says `$x is Kind`. Bodies: `send M.Msg(…)`, `device.action(args)`, `entity.field = v`, `map[key] = v`, `create Kind Name { … }` (or `create Kind { … }`, named `Kind1`, `Kind2`, … by the run), `forall`. A step without `.decision` is bookkeeping. `world:` steps are disturbances.
+Triggers: `at t [every p]` (periodic, up to the horizon), `on Message(field: pattern, …) [when c]`, `when c` (fires each time `c` becomes true), with an optional `after d`. In `on M when c after d`, `c` is judged when the decision is made, `d` after the message; if it no longer holds, nothing happens. Free `$x` in a condition range over located entities, or over a kind when the condition says `$x is Kind`. Bodies: `send M.Msg(…)`, `device.action(args)`, `entity.field = v`, `map[key] = v`, `create Kind Name { … }` (or `create Kind { … }`, named `Kind1`, `Kind2`, … by the run), `forall`. A step without `.decision` is bookkeeping. `world:` steps are disturbances. A variation (`extends`) drops labelled steps with `without`, adds its own, and can start from another state: an instance it declares under a base instance's name (same kind) replaces it.
 
 ## Expressions
 
 Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (list, map values, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `min(…)`, `max(…)`, `abs(x)`, `length(x)`, `first(list)`, `last(list)`.
 
-Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
+Time literals: `500ms`, `30s`, `15min`, `2h`, `3d` (all in seconds). Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
 
 Geometry and history: `point(x)`, `distance(a, b)`, `distanceToPath(p, path)`, `pathLength(path)`, `entryOrder(place, Kind)`, `actions(Kind.action)` / `actions(device)`, `running(a)`, `start(a)`, `top(location)`, `carried(device)`, `nextNode(node, device)`, `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)`, `members(node)`.

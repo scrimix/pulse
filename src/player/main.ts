@@ -1,5 +1,6 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
+import { fmt } from './time';
 import { compile, scenarioNames, type Sources } from '../core/compile';
 import { knowledgeDistribution, knowledgeMatrix } from '../core/report';
 import { simulate, type Run } from '../core/runtime';
@@ -7,7 +8,6 @@ import { show } from '../core/values';
 import { renderDataflow } from './dataflow';
 import { models } from './models';
 import { renderState } from './state';
-import { renderSystem } from './system';
 import { areaColors, hasFloor, renderLive, renderStatic } from './world';
 
 let sources: Sources = models[0].sources;
@@ -24,18 +24,51 @@ const KNOWLEDGE_ALERT = 30;
 
 const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const fmt = (t: number) => `${t.toFixed(1)}s`;
+
+/** Playback speeds in events per second of watching: quiet stretches take as long as one event, however long they last. */
+const SPEEDS = [2, 5, 10, 30, 100];
+
+/** The speed options, defaulting to the slowest that plays the whole run in about a minute. */
+function speedOptions(steps: number) {
+  const pick = SPEEDS.find((v) => steps / v <= 60) ?? SPEEDS[SPEEDS.length - 1];
+  ($('speed') as HTMLSelectElement).innerHTML = SPEEDS.map((v) => `<option value="${v}"${v === pick ? ' selected' : ''}>${v} events/s</option>`).join('');
+}
+
+/** Distinct event times from 0 to the end of the run: playback moves through them at a steady pace. */
+let steps: number[] = [];
+
+/** Position in steps (fractional) for a time, and back. */
+function stepOf(time: number) {
+  let lo = 0, hi = steps.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (steps[mid] <= time) lo = mid; else hi = mid; }
+  const span = steps[hi] - steps[lo];
+  return lo + (span > 0 ? Math.min(1, (time - steps[lo]) / span) : 0);
+}
+function timeOf(step: number) {
+  if (steps.length < 2) return 0;
+  step = Math.max(0, Math.min(steps.length - 1, step));
+  const i = Math.min(Math.floor(step), steps.length - 2), frac = step - i;
+  return steps[i] + frac * (steps[i + 1] - steps[i]);
+}
 
 let run!: Run;
 let t = 0;
 let playing = false;
 let last = 0;
+/** Modules to light up while the pointer is on one. */
+let focus: string[] = [];
+
+/** Things that happened in about the last second of watching count as now. */
+const since = () => timeOf(Math.max(0, stepOf(t) - Number(($('speed') as HTMLSelectElement).value) * 1.2));
 
 function load(name: string) {
   run = simulate(compile(sources, name));
   t = 0;
   $('scenario-doc').textContent = run.model.scenario.doc;
-  ($('time') as HTMLInputElement).max = String(run.until);
+  steps = [...new Set([0, ...run.events.map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
+  // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
+  ($('time') as HTMLInputElement).max = String(steps.length - 1);
+  speedOptions(steps.length - 1);
   const floor = hasFloor(run);
   for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) if (b.dataset.view === 'floor') b.disabled = !floor;
   if (!floor && view === 'floor') view = 'dataflow';
@@ -53,8 +86,22 @@ function load(name: string) {
 }
 
 function renderMarkers() {
-  const pct = (time: number) => `${(time / run.until) * 100}%`;
+  const pct = (time: number) => `${(stepOf(time) / Math.max(1, steps.length - 1)) * 100}%`;
+  // Day boundaries, so the squeezed quiet stretches stay visible.
+  const days = run.until >= 2 * 86400 ? Array.from({ length: Math.floor(run.until / 86400) }, (_, k) => (k + 1) * 86400) : [];
+  $('markers').classList.toggle('with-days', days.length > 0);
+  // Quiet days squeeze together: label a day only if it is clear of the last label.
+  const labelled = (all: number[]) => {
+    let lastAt = -1;
+    return all.filter((d) => {
+      const at = stepOf(d) / Math.max(1, steps.length - 1);
+      if (lastAt >= 0 && at - lastAt < 0.03) return false;
+      lastAt = at;
+      return true;
+    });
+  };
   $('markers').innerHTML = [
+    ...labelled(days).map((d) => `<b class="day" style="left:${pct(d)}" data-t="${d}">${d / 86400}d</b>`),
     ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`lifecycle: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
@@ -128,7 +175,16 @@ function renderFindings() {
     : '<p class="muted">No static findings.</p>';
 }
 
+/** Who an event is about: sender → receiver for a message, else the module or device. */
+function who(e: Run['events'][number]) {
+  const m = e.message !== undefined ? messageById.get(e.message) : undefined;
+  if (e.kind === 'message' && m) return `<b>${esc(m.emitter ?? m.from)}</b> → <b>${esc(m.to)}</b>`;
+  return esc(e.module ?? e.device ?? '');
+}
+let messageById = new Map<number, Run['messages'][number]>();
+
 function renderTrace() {
+  messageById = new Map(run.messages.map((m) => [m.id, m]));
   $('count').textContent = String(run.events.length);
   $('tab-trace').innerHTML = run.events.map((e) => {
     const flags = [
@@ -137,7 +193,7 @@ function renderTrace() {
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${esc(e.module ?? e.device ?? '')}</span><span>${esc(e.label)}${flags}</span></div>`;
+    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.label)}${flags}</span></div>`;
   }).join('');
 }
 
@@ -156,26 +212,56 @@ function renderAlerts() {
 }
 
 function frame() {
-  ($('time') as HTMLInputElement).value = String(t);
-  $('clock').textContent = fmt(t);
+  ($('time') as HTMLInputElement).value = String(stepOf(t));
   if (view === 'floor') renderLive(run, $<SVGSVGElement>('world'), t);
-  if (view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t);
+  if (view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
   if (view === 'state') renderState(run, $('state'), t);
-  renderSystem(run, $<SVGSVGElement>('system'), t);
   renderAlerts();
   let now = -1;
   for (const e of run.events) if (e.time <= t) now = e.index;
+  $('clock').textContent = `${fmt(t)} · ${now + 1}/${run.events.length} events`;
   for (const el of $('tab-trace').children) {
     const i = Number((el as HTMLElement).dataset.i);
     el.classList.toggle('future', i > now);
     el.classList.toggle('now', i === now);
   }
+  followTrace(now);
 }
+
+// The trace follows the current event like a chat: the newest row stays at the bottom, until the
+// reader scrolls away; scrolling back to it, or the button, resumes.
+let following = true;
+/** Set while our own scroll is in flight, so it is not taken for the reader's. */
+let autoScroll = false;
+function nowGap() {
+  const box = $('tab-trace');
+  const row = box.querySelector<HTMLElement>('.ev.now') ?? box.firstElementChild as HTMLElement | null;
+  return row ? row.offsetTop + row.offsetHeight - (box.scrollTop + box.clientHeight) : 0;
+}
+function followTrace(now: number) {
+  const box = $('tab-trace');
+  $('follow').hidden = following || box.hidden;
+  if (!following || box.hidden) return;
+  const row = now >= 0 ? box.querySelector<HTMLElement>('.ev.now') : null;
+  const top = row ? Math.max(0, row.offsetTop + row.offsetHeight - box.clientHeight + 4) : 0;
+  if (Math.abs(box.scrollTop - top) > 1) {
+    autoScroll = true;
+    box.scrollTop = top;
+  }
+}
+$('tab-trace').addEventListener('scroll', () => {
+  if (autoScroll) { autoScroll = false; return; }
+  following = Math.abs(nowGap()) < 40;
+  $('follow').hidden = following;
+});
+$('follow').addEventListener('click', () => { following = true; frame(); });
 
 function tick(stamp: number) {
   if (!playing) return;
-  const speed = Number(($('speed') as HTMLSelectElement).value);
-  t = Math.min(run.until, t + ((stamp - last) / 1000) * speed);
+  const speed = Number(($('speed') as HTMLSelectElement).value) || SPEEDS[0];
+  // A frame's timestamp can be earlier than the click that started playing.
+  const dt = Math.max(0, (stamp - last) / 1000);
+  t = Math.min(run.until, timeOf(stepOf(t) + dt * speed));
   last = stamp;
   frame();
   if (t >= run.until) {
@@ -224,13 +310,14 @@ $('play').addEventListener('click', () => {
 });
 $('prev').addEventListener('click', () => jump(-1));
 $('next').addEventListener('click', () => jump(1));
-$('time').addEventListener('input', (e) => { t = Number((e.target as HTMLInputElement).value); frame(); });
+$('time').addEventListener('input', (e) => { t = timeOf(Number((e.target as HTMLInputElement).value)); frame(); });
 $('show-map').addEventListener('change', (e) => $('world').classList.toggle('map', (e.target as HTMLInputElement).checked));
 $('show-areas').addEventListener('change', (e) => $('world').classList.toggle('areas', (e.target as HTMLInputElement).checked));
 for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) {
   button.addEventListener('click', () => {
     for (const other of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) other.classList.toggle('on', other === button);
     for (const tab of document.querySelectorAll<HTMLElement>('.tab')) tab.hidden = tab.id !== `tab-${button.dataset.tab}`;
+    if (run) frame();
   });
 }
 document.addEventListener('click', (e) => {
@@ -238,8 +325,48 @@ document.addEventListener('click', (e) => {
   if (target && !target.closest('select')) { t = Number(target.dataset.t); frame(); }
 });
 
-// The system view draws in screen pixels, so redraw it when its pane changes size.
-new ResizeObserver(() => { if (run) renderSystem(run, $<SVGSVGElement>('system'), t); }).observe($('system'));
-new ResizeObserver(() => { if (run && view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t); }).observe($('dataflow'));
+// The data flow view draws in screen pixels, so redraw it when its pane changes size.
+new ResizeObserver(() => { if (run && view === 'dataflow') frame(); }).observe($('dataflow'));
+
+// Hovering a module lights up who it talks to.
+function setFocus(next: string[]) {
+  if (next.join('|') === focus.join('|')) return;
+  focus = next;
+  if (run && view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
+}
+$('dataflow').addEventListener('mouseover', (e) => {
+  const m = (e.target as Element).closest<SVGElement>('[data-module]')?.dataset.module;
+  setFocus(m ? [m] : []);
+});
+$('dataflow').addEventListener('mouseleave', () => setFocus([]));
+// The main view's height, kept between visits.
+const mainEl = document.querySelector('main')!;
+{
+  const saved = localStorage.getItem('pulse.top');
+  if (saved) mainEl.style.setProperty('--top', saved);
+}
+function splitter(el: HTMLElement, name: 'top', size: (e: PointerEvent, box: DOMRect) => number, min: number, max: () => number) {
+  el.addEventListener('pointerdown', (down) => {
+    el.setPointerCapture(down.pointerId);
+    el.classList.add('drag');
+    document.body.classList.add('dragging');
+    const move = (e: PointerEvent) => {
+      const px = `${Math.round(Math.min(max(), Math.max(min, size(e, mainEl.getBoundingClientRect()))))}px`;
+      mainEl.style.setProperty(`--${name}`, px);
+      localStorage.setItem(`pulse.${name}`, px);
+    };
+    const up = () => {
+      el.classList.remove('drag');
+      document.body.classList.remove('dragging');
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  });
+  el.addEventListener('dblclick', () => { mainEl.style.removeProperty(`--${name}`); localStorage.removeItem(`pulse.${name}`); });
+}
+splitter($('split-h'), 'top', (e, box) => e.clientY - box.top, 240, () => window.innerHeight - box0() - 140);
+function box0() { return mainEl.getBoundingClientRect().top; }
 
 pickModel(models[0].id);

@@ -4,7 +4,6 @@ import { simulate } from '../src/core/runtime';
 import { renderDataflow } from '../src/player/dataflow';
 import { models } from '../src/player/models';
 import { renderState } from '../src/player/state';
-import { renderSystem } from '../src/player/system';
 import { renderLive, renderStatic } from '../src/player/world';
 import { run } from './helpers';
 
@@ -25,18 +24,14 @@ describe('player views', () => {
   test('render recorded state without NaN or missing values', () => {
     const r = run();
     const world = fakeSvg();
-    const system = fakeSvg();
     renderStatic(r, world as unknown as SVGSVGElement);
     for (const t of [0, 24.8, 200, 330, 400, 600]) {
       renderLive(r, world as unknown as SVGSVGElement, t);
-      renderSystem(r, system as unknown as SVGSVGElement, t);
-      expect(world.live.innerHTML + system.innerHTML).not.toMatch(/NaN|undefined/);
+      expect(world.live.innerHTML).not.toMatch(/NaN|undefined/);
     }
     expect(world.attrs.viewBox).toMatch(/^-?\d/);
     renderLive(r, world as unknown as SVGSVGElement, 330);
     expect(world.live.innerHTML).toContain('ArmReach');
-    renderSystem(r, system as unknown as SVGSVGElement, 3.5);
-    expect(system.innerHTML).toContain('RetrievePart');
   });
 });
 
@@ -44,7 +39,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding']);
+    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding', 'shop/sketch1/shop', 'shop/sketch2/shop']);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -52,7 +47,7 @@ describe('views for any model', () => {
         const run = simulate(compile(m.sources, name));
         const svg = element();
         renderDataflow(run, svg as unknown as SVGSVGElement, run.until / 2);
-        for (const module of run.model.modules.keys()) expect(svg.innerHTML).toContain(`>${module}</text>`);
+        for (const module of run.model.modules.keys()) expect(svg.innerHTML).toContain(`<title>${module}</title>`);
         for (const item of run.model.knowledge.keys()) expect(svg.innerHTML).toContain(item.slice(0, 6));
         const el = element();
         renderState(run, el as unknown as HTMLElement, run.until / 2);
@@ -69,5 +64,20 @@ describe('views for any model', () => {
     renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
     expect(svg.innerHTML).toMatch(/stroke="#ff9f43"[^>]*marker-end="url\(#df-bad\)"/);
     expect(svg.innerHTML).not.toContain("#ff5d5d");
+  });
+
+  test('the data flow lights up the modules that talk, and dims the rest on focus', () => {
+    const m = models.find((x) => x.label === 'shop/sketch2/shop')!;
+    const run = simulate(compile(m.sources, 'FiveCustomers'));
+    const placed = run.messages.find((x) => x.type === 'OrderPlaced')!;
+    expect([placed.from, placed.to]).toEqual(['Checkout', 'Stock']);
+    const svg = element();
+    renderDataflow(run, svg as unknown as SVGSVGElement, placed.time, { since: placed.time });
+    expect(svg.innerHTML).toMatch(/data-module="Checkout"><rect[^>]*fill="#3fd0c9"/);
+    expect(svg.innerHTML).toMatch(/data-module="Stock"><rect[^>]*fill="#3fd0c9"/);
+    expect(svg.innerHTML).not.toMatch(/data-module="Catalog"><rect[^>]*fill="#3fd0c9"/);
+    renderDataflow(run, svg as unknown as SVGSVGElement, run.until, { focus: ['Catalog'] });
+    expect(svg.innerHTML).toContain('class="dim"');
+    expect(svg.innerHTML).toMatch(/data-module="Stock" opacity=".45"/);
   });
 });

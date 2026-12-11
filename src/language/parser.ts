@@ -27,7 +27,7 @@ export function parseExpression(source: string, sourceName = '<input>'): Expr {
   return expr;
 }
 
-const units: Record<string, number> = { s: 1, ms: 0.001 };
+const units: Record<string, number> = { ms: 0.001, s: 1, min: 60, h: 3600, d: 86400 };
 const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', '~=']);
 
 class Parser {
@@ -445,7 +445,7 @@ class Parser {
     const at = this.loc();
     let trigger: Trigger;
     this.noImplies++;
-    if (this.optW('at')) trigger = { t: 'at', time: this.expr() };
+    if (this.optW('at')) trigger = { t: 'at', time: this.expr(), every: this.optW('every') ? this.expr() : undefined };
     else if (this.optW('on')) {
       const message = this.ident();
       const fields = this.isP('(')

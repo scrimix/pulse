@@ -160,10 +160,21 @@ function resolveScenario(file: ScenarioFile, name?: string): Scenario {
     for (const label of dropped) {
       if (!parent.rules.some((rule) => rule.label === label)) throw new Error(`scenario ${scenario.name}: no step labelled ${label} in ${parent.name}`);
     }
+    // A variation can start from another state: an instance it declares under a name the base
+    // already has replaces the base's (same kind), in the base's place.
+    const own = new Map(scenario.instances.map((instance) => [instance.name, instance]));
+    for (const instance of parent.instances) {
+      const replacement = own.get(instance.name);
+      if (replacement && replacement.kind !== instance.kind) {
+        throw new Error(`scenario ${scenario.name}: ${instance.name} is a ${instance.kind} in ${parent.name}, not a ${replacement.kind}`);
+      }
+    }
+    const replaced = parent.instances.map((instance) => own.get(instance.name) ?? instance);
+    const added = scenario.instances.filter((instance) => !parent.instances.some((p) => p.name === instance.name));
     return {
       ...scenario,
       until: scenario.until ?? parent.until,
-      instances: [...parent.instances, ...scenario.instances],
+      instances: [...replaced, ...added],
       arrivals: [...parent.arrivals, ...scenario.arrivals],
       rules: [...parent.rules.filter((rule) => !rule.label || !dropped.has(rule.label)), ...scenario.rules],
     };

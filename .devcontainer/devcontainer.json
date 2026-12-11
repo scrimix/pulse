@@ -15,6 +15,7 @@
     "PNPM_HOME": "/home/node/.local/share/pnpm"
   },
   "postCreateCommand": "sudo chown -R node:node /home/node/.claude /home/node/.local/share/pnpm && mkdir -p ~/.codex && npm install -g pnpm@latest && pnpm install && pnpm exec playwright install --with-deps chromium && pnpm --version && node --version",
+  "postAttachCommand": "pnpm editor",
   "forwardPorts": [4317],
   "portsAttributes": {
     "4317": { "label": "player (vite)", "onAutoForward": "notify" }

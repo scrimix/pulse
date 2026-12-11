@@ -9,15 +9,13 @@ Registers `.pulse` files (system, layout and scenario files) as the Pulse langua
 
 ## Install
 
-From the repository root:
+The dev container installs it on every attach (`postAttachCommand`). After changing the grammar or the formatter, from the repository root:
 
 ```sh
-cd editors/vscode-pulse
-npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o pulse-language.vsix
-code --install-extension pulse-language.vsix --force
+pnpm editor
 ```
 
-Then run **Developer: Reload Window**. Re-run both commands after changing the grammar.
+Then run **Developer: Reload Window**.
 
 For grammar development, open this folder in VS Code and press **F5** to start an Extension Development Host.
 

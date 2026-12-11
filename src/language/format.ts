@@ -332,7 +332,7 @@ function needsSpace(previous: Tok, next: Tok): boolean {
   if (['(', '[', '.', '$'].includes(p)) return false;
   if ((n === '(' || n === '[') && !keywords.has(previous.text)
     && (previous.kind === 'name' || p === ')' || p === ']')) return false;
-  if (previous.kind === 'number' && (isName(next, 's') || isName(next, 'ms'))) return false;
+  if (previous.kind === 'number' && ['ms', 's', 'min', 'h', 'd'].some((unit) => isName(next, unit))) return false;
   return true;
 }
 

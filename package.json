@@ -10,9 +10,11 @@
     "format": "node scripts/format-pulse.mjs",
     "test": "vitest run",
     "check": "tsc --noEmit",
-    "shot": "node scripts/screenshot.mjs"
+    "shot": "node scripts/screenshot.mjs",
+    "editor": "sh scripts/install-editor.sh"
   },
   "devDependencies": {
+    "@vscode/vsce": "^4.1.1",
     "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

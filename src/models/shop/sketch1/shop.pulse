@@ -1,0 +1,326 @@
+// Sketch 1 of an online shop: a customer orders and pays, the goods are delivered, and a return is
+// refunded. The carrier and the payment provider are shop modules, so shop records cross to them.
+
+system Shop {
+  type Name = symbol;
+  // warehouse, carrier, customer or lost.
+  type Place = symbol;
+  // cancel or refundLate.
+  type Reason = symbol;
+
+  entity Customer { name: Name; }
+
+  // Five owners: catalog, pricing, stock, the world (shelves) and the storefront's copy.
+  entity Product {
+    name: Name;
+    state listed: Bool = true;
+    state price: Number;
+    state available: Number;
+    state onHand: Number;
+    state shownInStock: Bool = true mirrors available > 0;
+  }
+
+  // The price shown when the product was added.
+  entity Cart {
+    customer: Customer;
+    product: Product;
+    state price: Number mirrors product.price;
+  }
+
+  // Its progress is three lifecycles, one per deciding module.
+  entity Order {
+    customer: Customer;
+    product: Product;
+    total: Number;
+    time: Number;
+  }
+  lifecycle Order.risk {
+    Unscreened -> Accepted by Fraud.screen;
+    Unscreened -> Rejected by Fraud.screen;
+  }
+  lifecycle Order.allocation {
+    Open -> Reserved by Stock.reserve;
+    Open -> Backordered by Stock.reserve;
+    Reserved -> Released by Stock.release;
+    Open -> Cancelled by Stock.cancel;
+    Reserved -> Cancelled by Stock.cancel;
+    Backordered -> Cancelled by Stock.cancel;
+  }
+  lifecycle Order.fulfilment {
+    Waiting -> Picked by Warehouse.pick;
+    Picked -> Shipped by Warehouse.ship;
+  }
+
+  // Authorized at the order, captured at shipment.
+  entity Payment {
+    order: Order;
+    authorized: Number;
+    state captured: Number = 0;
+    state refunded: Number = 0;
+    state voided: Bool = false;
+  }
+
+  // Where it is belongs to the world; tracking is the carrier's copy.
+  entity Parcel {
+    order: Order;
+    state place: Place = warehouse;
+    state tracking: Place = warehouse mirrors place;
+  }
+
+  entity Return {
+    order: Order;
+    parcel: Parcel;
+    state refundedAt: Number? = none;
+  }
+
+  // Goodwill is store credit, not a card refund.
+  entity Case {
+    order: Order;
+    reason: Reason;
+    credit: Number;
+  }
+
+  entity Invoice {
+    order: Order;
+    amount: Number;
+    time: Number;
+  }
+
+  // Warehouse staff; they cannot pick from an empty shelf.
+  device Floor {
+    action pick(o: Order) {
+      forall p in Product where p == o.product and p.onHand > 0: p.onHand = p.onHand - 1;
+    }
+    action restock(parcel: Parcel) {
+      forall p in Product where p == parcel.order.product: p.onHand = p.onHand + 1;
+    }
+  }
+
+  // The carrier's couriers; they cannot deliver a parcel they do not have.
+  device Courier {
+    action collect(p: Parcel) {
+      p.place = carrier;
+      emit Scanned(parcel: p, place: carrier);
+    }
+    action deliver(p: Parcel, d: Duration) {
+      wait d;
+      forall x in Parcel where x == p and x.place == carrier: {
+        x.place = customer;
+        emit Scanned(parcel: x, place: customer);
+      }
+    }
+    action bringBack(p: Parcel, d: Duration) {
+      wait d;
+      forall x in Parcel where x == p and x.place == carrier: {
+        x.place = warehouse;
+        emit Scanned(parcel: x, place: warehouse);
+        emit ParcelArrived(parcel: x);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ knowledge
+
+  knowledge Shelves { owner: world; facts: Product.onHand; }
+  knowledge Whereabouts { owner: world; facts: Parcel.place; }
+
+  knowledge Listing { owner: Catalog; facts: Product.name, Product.listed; }
+  knowledge Prices { owner: Pricing; facts: Product.price; }
+  knowledge Accounts { owner: Checkout; facts: Customer; }
+  knowledge Carts { owner: Checkout; facts: Cart, Product.shownInStock; }
+  knowledge Orders {
+    owner: Checkout;
+    facts: Order.customer, Order.product, Order.total, Order.time;
+  }
+  knowledge Screening { owner: Fraud; facts: Order.risk; }
+  knowledge Availability { owner: Stock; facts: Product.available, Order.allocation; }
+  knowledge PaymentLedger { owner: Payments; facts: Payment; }
+  knowledge Fulfilment { owner: Warehouse; facts: Order.fulfilment, Parcel.order; }
+  knowledge Tracking { owner: Carrier; facts: Parcel.tracking; }
+  knowledge ReturnLog { owner: Returns; facts: Return; }
+  knowledge Cases { owner: CustomerService; facts: Case; }
+  knowledge Books { owner: Accounting; facts: Invoice; }
+
+  // ------------------------------------------------------------------ system modules
+
+  // Decides which products are listed.
+  module Catalog {
+    decides: list;
+    owns: Listing;
+  }
+
+  // Decides list prices.
+  module Pricing {
+    decides: setPrice;
+    owns: Prices;
+  }
+
+  // The storefront: decides on its copy of stock and the cart's price.
+  module Checkout {
+    decides: addToCart, placeOrder;
+    owns: Accounts, Carts, Orders;
+    needs: Listing, Prices;
+    receives: AddToCart, PlaceOrder, StockFeed;
+    sends: Authorize, OrderPlaced;
+  }
+
+  // The provider refuses to capture a voided authorization or refund more than was captured.
+  module Payments {
+    decides: authorize, capture, void, refund;
+    owns: PaymentLedger;
+    needs: Orders;
+    receives: Authorize, Shipped, VoidPayment, Refund;
+    sends: Authorized;
+  }
+
+  // Screens authorized orders.
+  module Fraud {
+    decides: screen;
+    owns: Screening;
+    needs: Orders;
+    receives: Authorized;
+    sends: Screened, VoidPayment;
+  }
+
+  // Reserves, releases to the warehouse, and feeds the storefront.
+  module Stock {
+    decides: reserve, release, cancel;
+    owns: Availability;
+    needs: Orders, Screening;
+    receives: OrderPlaced, Screened, CancelOrder, Restocked;
+    sends: StockFeed, Release;
+  }
+
+  // Picks, ships and receives returns.
+  module Warehouse {
+    decides: pick, ship, receive;
+    owns: Fulfilment;
+    needs: Orders;
+    receives: Release, ParcelArrived;
+    sends: Pickup, Shipped, ReturnReceived, Restocked;
+    commands: Floor.pick, Floor.restock;
+  }
+
+  // Knows parcels by their label, not orders.
+  module Carrier {
+    decides: collect, deliver, collectReturn;
+    owns: Tracking;
+    receives: Pickup, DroppedOff, Scanned;
+    sends: ReturnScanned;
+    commands: Courier.collect, Courier.deliver, Courier.bringBack;
+  }
+
+  module Returns {
+    decides: accept, refund;
+    owns: ReturnLog;
+    needs: Orders, Fulfilment;
+    receives: ReturnRequested, ReturnScanned, ReturnReceived;
+    sends: Refund;
+  }
+
+  // Cancels orders and gives store credit; sees orders and payments, not returns.
+  module CustomerService {
+    decides: cancel, goodwill;
+    owns: Cases;
+    needs: Orders, PaymentLedger;
+    receives: CancelRequest, Complaint;
+    sends: CancelOrder, VoidPayment;
+  }
+
+  // Prices invoices from the price list, as an ERP does on import.
+  module Accounting {
+    decides: invoice;
+    owns: Books;
+    needs: Orders, Prices;
+    receives: Shipped;
+  }
+
+  // ------------------------------------------------------------------ messages
+
+  // From customers (world steps).
+  message AddToCart { customer: Customer; product: Product; }
+  message PlaceOrder { cart: Cart; }
+  message CancelRequest { order: Order; }
+  message Complaint { order: Order; }
+  message ReturnRequested { order: Order; parcel: Parcel; }
+  message DroppedOff { parcel: Parcel; }
+
+  message StockFeed { product: Product; available: Number; }
+  message Authorize { order: Order; amount: Number; }
+  message Authorized { order: Order; }
+  message OrderPlaced { order: Order; }
+  message Screened { order: Order; accepted: Bool; }
+  message VoidPayment { order: Order; }
+  message Release { order: Order; }
+  message Pickup { parcel: Parcel; }
+  message Shipped { order: Order; }
+  message ReturnScanned { parcel: Parcel; }
+  message ReturnReceived { order: Order; }
+  message Restocked { product: Product; }
+  message CancelOrder { order: Order; }
+  message Refund { order: Order; amount: Number; }
+
+  // From couriers' scanners.
+  signal Scanned { parcel: Parcel; place: Place; }
+  signal ParcelArrived { parcel: Parcel; }
+
+  // ------------------------------------------------------------------ constraints
+
+  // Open orders per product never exceed units on the shelves.
+  constraint PromisesWithinStock {
+    kind: resource;
+    formula {
+      forall p in Product:
+        count(
+          o in Order where o.product == p
+          and o.fulfilment == Waiting
+          and o.allocation != Cancelled
+          and o.risk != Rejected
+        ) <= p.onHand
+    }
+  }
+  constraint ShippedWithinTwoDays {
+    kind: obligation;
+    formula {
+      forall o in Order:
+        now() >= o.time + 2d and o.risk != Rejected and o.allocation != Cancelled
+        => o.fulfilment == Shipped
+    }
+  }
+  // Policy (for review): a customer pays the list price in force when the order is placed.
+  constraint ChargedAtListedPrice {
+    kind: quality;
+    formula { forall o in Order: o.total == (o.product.price at o.time) }
+  }
+  // Card refunds plus store credit never exceed what was paid.
+  constraint PaidBackOnce {
+    kind: quality;
+    formula {
+      forall c in Case:
+        c.credit > 0
+        => exists p in Payment where p.order == c.order: p.refunded + c.credit <= p.captured
+    }
+  }
+  constraint GoodsPaid {
+    kind: quality;
+    formula {
+      forall x in Parcel:
+        x.place == customer
+        => exists p in Payment where p.order == x.order: p.captured - p.refunded >= x.order.total
+    }
+  }
+  constraint RefundedGoodsBack {
+    kind: obligation;
+    formula {
+      forall r in Return:
+        r.refundedAt != none and now() >= r.refundedAt + 7d => r.parcel.place == warehouse
+    }
+  }
+  constraint InvoiceMatchesCapture {
+    kind: quality;
+    formula {
+      forall i in Invoice:
+        now() >= i.time + 1d => exists p in Payment where p.order == i.order: i.amount == p.captured
+    }
+  }
+}

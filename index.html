@@ -18,13 +18,11 @@
       <button id="prev" type="button" title="Previous event">◀</button>
       <button id="next" type="button" title="Next event">▶</button>
       <div class="timeline">
-        <input id="time" type="range" min="0" step="0.01" value="0" aria-label="Time" />
+        <input id="time" type="range" min="0" step="any" value="0" aria-label="Time" />
         <div id="markers"></div>
       </div>
       <output id="clock"></output>
-      <select id="speed" aria-label="Playback speed">
-        <option value="1">1×</option><option value="5">5×</option><option value="10" selected>10×</option><option value="30">30×</option>
-      </select>
+      <select id="speed" aria-label="Playback speed"></select>
     </section>
     <main>
       <figure class="pane world">
@@ -45,11 +43,8 @@
           <div id="alerts" aria-live="polite"></div>
         </div>
       </figure>
-      <figure class="pane system">
-        <figcaption>System <small>messages and commands per module, newest at the bottom · hover for the decision</small></figcaption>
-        <svg id="system" role="img" aria-label="System modules"></svg>
-      </figure>
     </main>
+    <div class="split split-h" id="split-h" title="Drag to resize · double-click to reset"></div>
     <section class="pane tabs">
       <nav>
         <button data-tab="trace" class="on">Trace <small id="count"></small></button>
@@ -58,6 +53,7 @@
         <button data-tab="findings">Static findings <small id="finding-count"></small></button>
       </nav>
       <div id="tab-trace" class="tab"></div>
+      <button id="follow" type="button" hidden>↓ Follow now</button>
       <div id="tab-knowledge" class="tab" hidden>
         <p class="muted">■ owns · □ needs · faded: declared but not used in this run · hover a cell for the facts used</p>
         <div class="knowledge"><div id="knowledge-matrix"></div><div id="knowledge-usage"></div></div>

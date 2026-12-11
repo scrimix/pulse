@@ -1,6 +1,6 @@
 // Screenshots of the player, for checking a view without opening a browser.
 // Usage: pnpm shot [--model energy/battery-fleet.scenario.pulse] [--scenario Name] [--view dataflow|floor|state]
-//                  [--time 1200] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
+//                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
 // Starts the dev server unless --url names a running one. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
 // (the dev container does this when it is built).
 import { spawn } from 'node:child_process';
@@ -28,7 +28,10 @@ try {
   if (args.model) await page.selectOption('#model', args.model);
   if (args.scenario) await page.selectOption('#scenario', args.scenario);
   if (args.view) await page.click(`.views button[data-view="${args.view}"]`);
-  if (args.time) await page.$eval('#time', (el, t) => { el.value = t; el.dispatchEvent(new Event('input')); }, args.time);
+  // Seek like a click on a trace row: the slider counts events, not seconds.
+  if (args.time) await page.evaluate((t) => { const el = document.createElement('i'); el.dataset.t = t; document.body.append(el); el.click(); el.remove(); }, args.time);
+  if (args.play) { await page.click('#play'); await page.waitForTimeout(Number(args.play) * 1000); await page.click('#play'); }
+  if (args.hover) await page.hover(args.hover);
   if (args.tab) await page.click(`.tabs nav button[data-tab="${args.tab}"]`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: out, fullPage: Boolean(args.tab) });

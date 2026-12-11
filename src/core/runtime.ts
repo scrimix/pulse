@@ -383,7 +383,12 @@ class Runtime {
     for (const rule of scenario.rules) {
       if (rule.trigger.t !== 'at') continue;
       const time = this.num(this.staticEval(rule.trigger.time));
-      this.fire(rule, new Map(), undefined, time);
+      const every = rule.trigger.every ? this.num(this.staticEval(rule.trigger.every)) : 0;
+      if (rule.trigger.every && every <= 0) throw new Error(`every ${show(every)}: the period must be positive`);
+      for (let t = time; t <= this.until + 1e-9; t += every) {
+        this.fire(rule, new Map(), undefined, t);
+        if (!every) break;
+      }
     }
   }
 
