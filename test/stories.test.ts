@@ -128,11 +128,19 @@ describe('stories', () => {
   });
 
   test('a command to a device must be one of its actions, and a repeated story brings nothing into being', () => {
-    const energy = (from: string, to: string) => findings(runModel('energy/scenarios/ann-and-ben-deliver.pulse', undefined, (s) => s.replace(from, to)));
-    expect(energy('supplyHouse(4, 43min) -> BenBattery', 'supplyHouse(4) -> BenBattery')).toEqual(['supplyHouse carries power, until; given 1 value']);
-    expect(energy('supplyHouse(4, 43min) -> BenBattery', 'supplyHouse(4, 43min) -> Ben')).toEqual(['supplyHouse is an action of Battery; Ben is not one']);
-    expect(energy('GridOperator -> OfferAccepted(Evening) -> Aggregator', 'GridOperator -> supplyGrid(4, 2h) -> BenBattery')).toContainEqual(expect.stringContaining('must know Batteries'));
-    expect(energy('story Sell at 5min', 'story Sell at 5min every 1h')).toContain('Evening would come into being again each time the story repeats');
+    const energy = (from: string, to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
+    const charge = 'run(-NoonSun.power) -> BigBattery';
+    expect(energy(charge, 'run(-2.5, 1d + 13h) -> BigBattery')).toEqual(['run carries wanted; given 2 values']);
+    expect(energy(charge, 'run(-2.5) -> PowerExchange')).toContain('run is an action of Battery; PowerExchange is not one');
+    expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> run(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
+    expect(energy('story Day1SellsReserve at 8h + 30min', 'story Day1SellsReserve at 8h + 30min every 1d')).toContain('Evening would come into being again each time the story repeats');
+  });
+
+  test('a number can be worked out in place, from numbers only', () => {
+    const energy = (to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace('ChargeReading(BigBattery, BigBattery.charge, now())', to)));
+    expect(energy('ChargeReading(BigBattery, -55, 1d + 14h)')).toEqual([]);
+    expect(energy('ChargeReading(BigBattery, -55, 1d + BigBattery)')).toEqual(['ChargeReading.readAt is Number; given a word']);
+    expect(energy('ChargeReading(BigBattery, -BigBattery, 1d + 14h)')).toEqual(['ChargeReading.charge is Number; given a word']);
   });
 
   test('a forgotten refund is found by a constraint', () => {

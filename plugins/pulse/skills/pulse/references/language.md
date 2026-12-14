@@ -35,11 +35,11 @@ system Shop {
 ```
 
 - **Types**: `Number`, `Length`, `Duration`, `Bool`, `Point`, `Path`, `Text`, `Node`, `Location`, `Entity`, `Device`, `symbol` (any bare name), `T?` (optional, `none`), `list T`, tuples `(Length, Length)`. `type Name = symbol;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
-- **`knows`** is understanding built into a module. **`writes`** and **`reads`** are access to data, by thing (`Order`) or field (`Order.status`). One writer per thing; a field named on its own can have another writer.
+- **`knows`** is understanding built into a module. **`writes`** and **`reads`** are access to data, by thing (`Order`) or field (`Order.status`). One writer per thing; a field named on its own can have another writer. What a story gives a new thing (`Sale ExtraSun { power: Available.power; }`) is read by the module that works it out, so it has to declare that or have been told in a message.
 - **`order: Order` or `order: id Order`**: the thing, or only which one. Sending or hearing a message requires the knowledge it is defined in; a whole thing also requires knowing what it is; an id does not. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
 - **Statuses**: `status: lifecycle;`, at most one per entity, with the moves in `lifecycle Kind { A -> B on Message; }`. It starts in the first state. A message in the wrong state still moves it, and is reported.
-- **`from Message`** keeps the value of that name, else of that type, that a message carries; `list` collects one per message. Without `id` it is a copy of the thing as it was at that moment (`items: list Product from AddToCart;`), so later changes do not reach it. Several modules can keep a copy of what one message says; each keeps it only if it sent or heard it.
-- **Calculated fields**: without `state`, `name: T = e` is always `e`, after every event, written by nobody. Use them for numbers people talk about.
+- **`from Message`** keeps the value of that name, else of that type, that a message carries; `list` collects one per message, or keeps a list the message carries whole (a price for each quarter of an hour). Without `id` it is a copy of the thing as it was at that moment (`items: list Product from AddToCart;`), so later changes do not reach it. Several modules can keep a copy of what one message says; each keeps it only if it sent or heard it.
+- **Calculated fields**: without `state`, `name: T = e` is always `e`, also inside a story line or an action, written by nobody. Use them for numbers people talk about.
 
 ```pulse
 entity Stock {
@@ -86,7 +86,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ShowStock(Lamp, LampStock.left) -> Ann   // whatever the record says then
     }
     story Pack after Order { … }                         // starts once Order is over; `after A, B` waits for both
-    story Readings at 0s every 30min { … }               // repeats
+    story Readings at 0s every 30min until 2d { … }      // repeats; without `until`, to the end of the run
   }
   // The same beginning, then Ann cancels.
   scenario AnnCancels extends AnnBuysALamp { story Cancel at 2h { … } }
@@ -194,7 +194,7 @@ Edges are declared, never derived. Use `hops(Kind)`, `edges(Kind)`, `edge(from, 
 
 ## Expressions
 
-Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `length(x)`, `first(list)`, `last(list)`.
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
 
 Time literals: `500ms`, `30s`, `15min`, `2h`, `3d` (all in seconds). Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
 

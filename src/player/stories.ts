@@ -22,7 +22,7 @@ export function showList(value: Value, keys?: Set<string>, state?: State): strin
   };
   if (!Array.isArray(value)) return text(value);
   if (!value.length) return 'none';
-  if (value.every((x) => typeof x === 'number')) return value.map((x) => show(x)).join(' + ');
+  if (value.every((x) => typeof x === 'number')) return value.map((x) => show(x)).join(', ');
   const counts = new Map<string, number>();
   for (const item of value) counts.set(text(item), (counts.get(text(item)) ?? 0) + 1);
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
@@ -64,8 +64,9 @@ const people = (run: Run) => [...new Set(run.messages.flatMap((m) => [m.from, m.
 
 /** The data a module works with: what it writes, and what it looks up in other modules. */
 function dataOf(model: Model, module: string): string[] {
+  // Single fields by name, since the rest of the thing is not this module's: `Parcel.order, .status`.
   // Wrapped, so that a module with much data gets a taller card, not a wide one.
-  const wrapped = (verb: string, items: string[]) => [...new Set(items.map((w) => (w.endsWith('.status') ? w : w.split('.')[0])))].reduce<string[]>((lines, name, k, all) => {
+  const wrapped = (verb: string, items: string[]) => items.map((w, k) => { const [kind, field] = w.split('.'); return field && items[k - 1]?.startsWith(`${kind}.`) ? `.${field}` : w; }).reduce<string[]>((lines, name, k, all) => {
     const word = k < all.length - 1 ? `${name},` : name;
     const last = lines[lines.length - 1];
     if (k && `${last} ${word}`.length > 28) return [...lines, word];

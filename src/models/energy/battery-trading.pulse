@@ -1,0 +1,369 @@
+// A solar park and a battery behind one grid connection, and the company that trades with them (sources in history.md).
+// Power is traded and metered in delivery periods of 15 minutes; a list has one number for each. Who tells whom is in the scenarios.
+// Left out: the faster reserves, reserve that takes power in, losses, wear, and the European platform that picks whom to call.
+
+// Energy in MWh, power in MW, money in euros.
+system BatteryTrading {
+  // ------------------------------------------------------------------ what there is to know
+
+  // What stands in the park, what it can do, and the one cable it shares.
+  knowledge Park {
+    device Battery {
+      capacity: Number;
+      // What is left in it.
+      state charge: Number;
+      // The most it can give now; less when a part is broken.
+      state canGive: Number;
+      // Out of the battery; below zero it is charging.
+      state power: Number = 0;
+      // Until it is empty, or full when charging; a week when it stands still.
+      timeLeft: Number = if power == 0 then 7d else (
+          if power > 0 then charge else charge - capacity
+        ) * 3600 / power;
+
+      // Goes on until the next command, or until it is empty or full.
+      action run(wanted: Number) {
+        abort;
+        power = min(wanted, canGive);
+        move charge to (
+          if power == 0 then charge else if power > 0 then 0 else capacity
+        ) over timeLeft;
+        power = 0;
+      }
+      action breakPart(left: Number) { canGive = left; }
+    }
+    device SolarPark {
+      peak: Number;
+      state power: Number = 0;
+      state since: Number = 0;
+      state before: Number = 0;
+      // All it has made so far.
+      produced: Number = before + power * (now() - since) / 3600;
+
+      // The sun decides, nobody else.
+      action shine(strength: Number) {
+        before = produced;
+        since = now();
+        power = strength;
+      }
+    }
+    // The contract allows less than both could give together.
+    entity Connection {
+      battery: Battery;
+      solar: SolarPark;
+      limit: Number;
+      // What the panels last said they give.
+      sun: Number from SunReading mirrors solar.power;
+      // What the schedule leaves to the battery; the cable's limit comes first.
+      fromBattery: Number = min(limit, last(map(s in Schedule: s.output))) - sun;
+    }
+    // What should go out through the connection: all that is sold and called when it is made. The last one counts.
+    entity Schedule {
+      state start: Number = first(map(p in Position: p.start));
+      state power: list Number = map(
+          p in Position: p.sold + sum(a in Activation where a.start == p.start: a.power)
+        );
+      output: Number = power[floor((now() - start) / 15min)];
+    }
+
+    // What the dispatcher knows of the battery, from the last reading.
+    entity KnownBattery {
+      battery: id Battery;
+      charge: Number from ChargeReading;
+      readAt: Number from ChargeReading;
+      canGive: Number from PowerIsLimited mirrors battery.canGive;
+      // At the end of each delivery period, if the sun is as forecast and all reserve is called.
+      chargeLeft: list Number = map(
+          p in Position:
+            charge + sum(c in Charging: c.stillToCome) - sum(
+              q in Position where q.start + 15min > readAt and q.start <= p.start:
+                q.sold + q.reserved - last(map(f in Forecast: f.power))[q.number]
+            ) / 4
+        );
+    }
+    // Sun to be stored before the evening; what is sold the day before counts on it.
+    entity Charging {
+      battery: id Battery;
+      start: Number;
+      end: Number;
+      power: Number;
+      stillToCome: Number = sum(
+          b in KnownBattery where b.battery == battery: power * max(0, end - max(b.readAt, start))
+        ) / 3600;
+    }
+
+    message SunReading { connection: id Connection; sun: Number; }
+    message StoreSun { charging: Charging; }
+    message ChargeReading { battery: id Battery; charge: Number; readAt: Number; }
+    message PowerIsLimited { battery: id Battery; canGive: Number; }
+    message FollowSchedule { schedule: Schedule; }
+  }
+
+  // How much the sun is expected to give; each forecast is better than the last.
+  knowledge Sun {
+    entity Forecast { power: list Number; }
+
+    message SolarForecast { forecast: Forecast; }
+  }
+
+  // What the park can still give, and what of it is sold: between the one who sells and the one who runs the park.
+  knowledge Planning {
+    // As it was when it was worked out; the last one counts.
+    entity Availability {
+      // What sun and battery can give in each delivery period, at most what the cable carries, less what is sold and reserved.
+      state power: list Number = map(
+          p in Position:
+            min(
+              last(map(c in Connection: c.limit)),
+              last(map(f in Forecast: f.power))[p.number] + last(map(b in KnownBattery: b.canGive))
+            ) - p.sold - p.reserved
+        );
+      // What is left for the whole evening, in MWh.
+      state energy: Number = last(last(map(b in KnownBattery: b.chargeLeft)));
+    }
+
+    message ParkIsAvailable { availability: Availability; }
+    message KeepReserve { reserve: id Reserve; }
+    message EnergyIsSold { power: list Number; }
+  }
+
+  // Energy sold on the exchange, a power and a price for each delivery period.
+  knowledge Trading {
+    // DayAhead: one auction, closes at 13:00 for the whole next day. Intraday: until an hour before.
+    enum Market { DayAhead, Intraday }
+    entity Sale {
+      market: Market;
+      // What the trader chose to offer.
+      power: list Number;
+      // For one MWh.
+      price: list Number from SaleMade;
+      status: lifecycle;
+      income: Number = sum(p in Position: power[p.number] * price[p.number]) / 4;
+    }
+    lifecycle Sale { Offered -> Made on SaleMade; }
+
+    message OfferSale { sale: Sale; }
+    message SaleMade { sale: id Sale; price: list Number; }
+    // The auction's prices, for everybody.
+    message PricesPublished { price: list Number; }
+  }
+
+  // Power kept ready for the grid balancer, who calls it when the country uses more than is produced.
+  knowledge Reserves {
+    entity Reserve {
+      start: Number;
+      end: Number;
+      power: Number;
+      // For keeping one MW ready for an hour, called or not.
+      price: Number from ReserveOrdered;
+      // What is taken back, and from when.
+      lost: Number from ReserveUnavailable;
+      lostFrom: Number from ReserveUnavailable;
+      status: lifecycle;
+    }
+    lifecycle Reserve { Offered -> Ordered on ReserveOrdered; }
+
+    // One call for reserve, for one delivery period.
+    entity Activation { start: Number; power: Number; }
+
+    message OfferReserve { reserve: Reserve; }
+    message ReserveOrdered { reserve: id Reserve; price: Number; }
+    // Some minutes before the delivery period starts.
+    message CallReserve { activation: Activation; }
+    // After the closing time only for a technical reason, and at once.
+    message ReserveUnavailable { reserve: id Reserve; lost: Number; lostFrom: Number; }
+  }
+
+  // What is promised to the grid for each delivery period, and what came.
+  knowledge Delivering {
+    // The trader's book: what is sold and reserved for one delivery period, in MW.
+    entity Position {
+      start: Number;
+      // Its place in the lists.
+      number: Number = count(p in Position where p.start < start);
+      sold: Number = sum(s in Sale where s.status == Made: s.power[number]);
+      reserved: Number = sum(
+          r in Reserve where r.status == Ordered and r.start <= start and start < r.end:
+            if r.lostFrom != none and r.lostFrom <= start then r.power - r.lost else r.power
+        );
+    }
+
+    // Counts what goes out through the connection.
+    device Meter {
+      connection: Connection;
+      sent: Number = connection.solar.produced - connection.battery.charge;
+      state atStart: Number = 0;
+      energy: Number = sent - atStart;
+      action start() { atStart = sent; }
+      action read() {
+        emit MeterReading(meter: self, energy: energy);
+        atStart = sent;
+      }
+    }
+    // The readings of a meter, one for each delivery period.
+    entity MeterLog { meter: id Meter; energy: list Number from MeterReading; }
+    // The balancer's check of one delivery period. Energies in MWh.
+    entity Delivery {
+      position: id Position;
+      called: Number = sum(a in Activation where a.start == position.start: a.power);
+      promised: Number = (position.sold + called) / 4;
+      metered: Number = last(map(l in MeterLog: l.energy))[position.number];
+      missing: Number = if metered == none then 0 else max(0, promised - metered);
+      // Reserve that was taken back, and what was called and did not come.
+      reserveMissing: Number = sum(
+          r in Reserve where r.lostFrom != none and r.lostFrom <= position.start and position.start < r.end:
+            r.lost
+        ) / 4 + min(missing, called / 4);
+    }
+
+    message MeterReading { meter: id Meter; energy: Number; }
+  }
+
+  // What the evening costs when something is missing.
+  knowledge Settling {
+    // Sold energy that is missing costs the imbalance price. Reserve that was not there is not paid, and costs a penalty, called or not.
+    entity Settlement {
+      reserve: id Reserve;
+      dayAheadPrice: list Number;
+      imbalancePrice: list Number;
+      imbalanceCost: Number = sum(d in Delivery: d.missing * imbalancePrice[d.position.number]);
+      reserveMissing: Number = sum(d in Delivery: d.reserveMissing);
+      reservePaid: Number = (
+          reserve.power * (reserve.end - reserve.start) / 3600 - reserveMissing
+        ) * reserve.price;
+      // Twice the reserve price, or the day-ahead price if that is more.
+      penalty: Number = sum(
+          d in Delivery: d.reserveMissing * max(2 * reserve.price, dayAheadPrice[d.position.number])
+        );
+    }
+
+    message SettleEvening { settlement: Settlement; }
+  }
+
+  // ------------------------------------------------------------------ who knows it, and whose data it is
+
+  // The computer on site: follows the schedule and the cable's limit, and lets the battery make up for the sun.
+  module SiteController {
+    knows: Park;
+    writes: Connection;
+    reads: Battery, Schedule, Charging;
+  }
+
+  // Expects more or less sun, and says so to whoever pays for it.
+  module Forecaster {
+    knows: Sun;
+    writes: Forecast;
+  }
+
+  // Decides what to sell, where, and how much to offer as reserve; sees the park only as what is available.
+  module Trader {
+    knows: Planning, Trading, Reserves, Delivering, Settling;
+    writes: Position, Sale;
+    reads: Availability, Reserve;
+  }
+
+  // Decides what the park sends out and when the battery charges, and says what can still be sold.
+  module Dispatcher {
+    knows: Park, Sun, Planning, Reserves, Delivering;
+    writes: Availability, Schedule, Charging, KnownBattery;
+    reads: Forecast, Position, Activation, Connection.limit;
+  }
+
+  // Matches buyers and sellers, and sets the price; does not know what stands behind an offer.
+  module PowerExchange {
+    knows: Trading;
+  }
+
+  // Keeps production and use in the whole country equal: orders reserve, calls it, and checks what arrives.
+  module GridBalancer {
+    knows: Reserves, Delivering;
+    writes: Reserve, Activation, MeterLog, Delivery;
+    reads: Position;
+  }
+
+  // Puts a price on what was missing; the same company as the balancer, but another job.
+  module BillingOffice {
+    knows: Trading, Reserves, Delivering, Settling;
+    writes: Settlement;
+    reads: Reserve, Delivery, Position.number;
+  }
+
+  // ------------------------------------------------------------------ what must hold, most important first
+
+  // The grid gets what was sold and what was called, as the meter counts it.
+  constraint PromisedIsDelivered {
+    kind: obligation;
+    formula { forall d in Delivery: d.missing <= 0.01 }
+  }
+
+  // The balancer calls at most the reserve it ordered; whether the park can deliver that is the park's problem.
+  constraint CalledIsOffered {
+    kind: obligation;
+    formula {
+      forall p in Position:
+        sum(a in Activation where a.start == p.start: a.power) <= sum(
+          r in Reserve where r.status == Ordered and r.start <= p.start and p.start < r.end: r.power
+        ) + 0.01
+    }
+  }
+
+  // Never more goes through the connection than it allows.
+  constraint WithinTheConnection {
+    kind: physical;
+    formula {
+      forall d in Delivery:
+        d.metered != none => forall c in Connection: d.metered <= c.limit / 4 + 0.01
+    }
+  }
+
+  // No sale is offered that the park, as last heard, cannot give: neither the power in any period, nor the energy in all.
+  constraint OfferedSaleIsAvailable {
+    kind: resource;
+    formula {
+      forall s in Sale where s.status == Offered:
+        let a = last(map(a in Availability: a)) in
+        sum(s.power) / 4 <= a.energy + 0.01
+        and forall p in Position: s.power[p.number] <= a.power[p.number] + 0.01
+    }
+  }
+
+  // Reserve takes its power in every period, and energy to give it all the time.
+  constraint OfferedReserveIsAvailable {
+    kind: resource;
+    formula {
+      forall r in Reserve where r.status == Offered:
+        let a = last(map(a in Availability: a)) in
+        r.power <= min(a.power) + 0.01 and r.power * (r.end - r.start) / 3600 <= a.energy + 0.01
+    }
+  }
+
+  // Everything promised has room in the cable, even if nobody calls the reserve.
+  constraint RoomIsPromisedOnce {
+    kind: resource;
+    formula {
+      forall p in Position:
+        now() < p.start + 15min => forall c in Connection: p.sold + p.reserved <= c.limit
+    }
+  }
+
+  // The expected sun and the battery can give everything promised from now on.
+  constraint PowerIsPromisedOnce {
+    kind: resource;
+    formula {
+      forall p in Position:
+        let sun = last(map(f in Forecast: f.power))[p.number] in
+        now() <= p.start and sun != none
+        => forall b in Battery: p.sold + p.reserved <= sun + b.canGive
+    }
+  }
+
+  // Nothing is sold that will not be in the battery.
+  constraint ChargeIsPromisedOnce {
+    kind: resource;
+    formula {
+      forall p in Position:
+        forall b in KnownBattery:
+          let left = b.chargeLeft[p.number] in now() <= p.start and left != none => left >= -0.01
+    }
+  }
+}

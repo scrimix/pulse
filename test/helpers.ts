@@ -4,10 +4,10 @@ import { besides } from '../src/player/models';
 /** `Constraint/key` for every violation, in order of appearance. */
 export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v.key}`);
 
-/** Every `.pulse` file under src/models, by path (`../src/models/energy/battery-fleet.pulse`). */
+/** Every `.pulse` file under src/models, by path (`../src/models/energy/battery-trading.pulse`). */
 export const modelFiles = import.meta.glob<string>('../src/models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
 
-/** Run one scenario of a model under src/models (`energy/scenarios/ben-cooks.pulse`). */
+/** Run one scenario of a model under src/models (`energy/scenarios/summer-day-goes-wrong.pulse`). */
 export function runModel(scenarioPath: string, scenario?: string, patch: (source: string) => string = String): Run {
   const path = `../src/models/${scenarioPath}`;
   const folder = path.slice(0, path.lastIndexOf('/') + 1);

@@ -4,7 +4,7 @@ import type {
   ActionDecl, BinaryOp, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
   DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
-import { lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
+import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 
 export { PulseSyntaxError } from './lexer.ts';
 
@@ -114,7 +114,8 @@ class Parser {
         || (token.kind === 'punct' && ['.', ',', ')', ']', ';', ':'].includes(token.text))
         || (token.kind === 'punct' && ['(', '['].includes(token.text) && previous?.kind === 'name')
         || (previous?.kind === 'punct' && ['(', '[', '.', '$'].includes(previous.text))
-        || (token.kind === 'name' && previous?.kind === 'number' && token.text in units);
+        || (token.kind === 'name' && previous?.kind === 'number' && token.text in units)
+        || isSign(previous, this.tokens[k - 2]);
       out += (tight ? '' : ' ') + token.text;
     }
     return out;
@@ -575,6 +576,7 @@ class Parser {
     const after = this.optW('after') ? this.names() : [];
     const start = after.length ? undefined : (this.word('at'), this.additive());
     const every = start && this.optW('every') ? this.additive() : undefined;
+    const until = every && this.optW('until') ? this.additive() : undefined;
     this.punct('{');
     const lines: StoryLine[] = [];
     while (!this.isP('}')) {
@@ -589,7 +591,7 @@ class Parser {
       } else lines.push({ l: 'new', instance: this.instance() });
     }
     this.punct('}');
-    return { name, doc, start, after, every, lines, at };
+    return { name, doc, start, after, every, until, lines, at };
   }
 
   /** A value of a message; `10 Lamp` is two values, the thing and how many: Lamp, 10. */

@@ -1,23 +1,152 @@
-# Battery fleet: how the design evolved
+# Battery trading: how the design evolved
 
-Only the current sketch is kept as files; the first is in git, at commit `6dfc8da`.
+Only the current sketch is kept as files; the earlier ones are in git, sketch 1 at commit `6dfc8da` and sketch 2 at `f22a712`.
 
-## Sketch 1: what the runs found
+## Sketches 1 and 2: home batteries
 
-`EveningPeak`: the aggregator splits an 8 kW activation evenly on a reading 1700 s old (it believes 5.06 kWh, B2 holds 3.33 after the home's evening use). B2 runs empty and the fleet delivers 4 of 8 kW for the last 600 s. `FreshReading` fixes the case and not the cause. `ReserveAtHome` (sketch 2: the aggregator tells the home the energy it sold) holds. `HomeDuringActivation`: two controllers on one battery, `OneActionPerDevice` and a shortfall.
+An aggregator sold the power of two home batteries to the grid operator for one evening, while the homes cooked with the same energy:
 
-## Sketch 2: told in stories (2026-12-14, for review)
+```
+Aggregator -> OfferPower(Evening) -> GridOperator
+GridOperator -> OfferAccepted(Evening) -> Aggregator
+Aggregator -> KeepForGrid(BenBattery, BenShare.energy) -> HomeManager
+```
 
-The same design in the shop's style: what there is to know, who knows it, and who tells whom only in the scenarios.
+It ran as intended: the home that was not told cooked with the sold energy, and the grid got half.
 
-- `B1`, `B2` and `Home2` are now Ann's and Ben's. Ben does everything at the last moment.
-- **Telling the home what was sold is now the normal case** (`AnnAndBenDeliver`), and leaving it out is the failure (`HomeNotTold`). Before, it was a variation.
-- **A battery's power did not say who got it**, so cooking would have counted as delivered to the grid. It is now `toHouse` and `toGrid`.
-- **What is sold from a battery is a number of its own** (`promised`, `spare`), like the stock count in the shop.
-- An offer has a status, from offered to delivered or short. The grid operator writes it, since it measures what arrives.
-- Dropped: `FreshReading`, where a reading just before the delivery let the aggregator split the power differently. It fixed that one case and not the cause.
+**Wrong:** there was no market in it. No prices, no exchange, no reserve sold the day before, no penalty; `OfferPower` is a process nobody uses. The model was built around one finding (a stale meter reading), and the second sketch only told the same thing in a nicer form.
 
-Open:
-- One `HomeManager` stands for the manager in every home, so nothing shows that Ben's cannot see Ann's battery.
-- Both the aggregator and the home tell the battery what to do, which is what `CooksDuringDelivery` breaks. The alternative: only the home does, and the aggregator asks the home.
-- What is paid, and what a shortfall costs.
+**Designer:** "is it even about bess and energy trading?? wtf is that".
+
+**Fix:** start from a real kind of business, and read the rules its participants sign.
+
+## Sketch 3: the right business, without its working parts
+
+A battery alone, then (the designer's call) a battery and a solar park behind one connection, on the rules below. It had the two failures the model still has. But it ran on blocks of several hours:
+
+```
+Optimiser -> run(30 + FirstCall.power, 1d + 21h) -> BigBattery
+GridOperator -> ReserveReport(Evening, 20, 180) -> Optimiser
+```
+
+**Designer:** "are you checking the delivery of power? how are you sending commands. how are you iterating over multiple mtus. you don't need full 80MW. [...] are you using some sort of solar park production forecast?" and "how are you trading anything without knowing the soc state".
+
+**Wrong:**
+- The 20 MWh that were missing were typed into the scenario. Nobody measured anything.
+- The commands were typed too, at times and powers the LLM had worked out by hand. There was no plan, and nobody on site.
+- Trading, reserve and the bill all go by the quarter of an hour (the market time unit, MTU). The model had none.
+- The forecast was a comment.
+- The optimiser sold energy without reading how much was in the battery. The LLM had removed that read because the run called it unused, instead of asking why it was.
+
+## Sketch 4: quarter by quarter (2026-12-14, for review)
+
+Delivery periods of 15 minutes from 17:00 to 19:00, and numbers one can add up in the head: a cable of 5 MW, 4 MW of solar, a battery of 3 MW and 6 MWh.
+
+- **Forecast:** one the day before, a better one on the day.
+- **Charge:** the site reports it. The optimiser works out what is left after each quarter, if the sun is as forecast and all reserve is called, and counts on the noon sun still to be stored.
+- **Schedule and command:** the optimiser sends a schedule, and a new one after each call. The site controller commands the battery at the start of each period and whenever the sun changes: what should go out, at most what the cable allows, less what the sun gives.
+- **Delivery:** the meter counts each quarter's energy. The grid balancer compares it with what was sold and called, and the bill follows from that.
+
+From the sources:
+- Reserve for the next day is offered until 9:00 and ordered by 10:00, before the day-ahead auction closes (12:00 Central European time, 13:00 in Estonia).
+- Whoever is ordered has to be able to deliver in every quarter, whatever was called before. Each quarter is called by itself.
+- Reserve that is not there is not paid, and costs twice the reserve price, but at least the day-ahead price. It does not matter whether it was called (Elering's terms of 2025, 4.9 to 4.12, and of 2026, 5.14 to 5.18).
+- Called energy is counted as ordered, whatever the meter says, so what does not come is also missing from the balance.
+- Who cannot deliver for a technical reason tells the grid balancer at once.
+- Trading on the exchange goes on until an hour before delivery.
+- The connection contract sets the most a park may send.
+
+### Corrected: no park owner, and a balancer instead of an operator
+
+**Designer:** "that company owns and or makes the setup and does nothing else", and of `GridOperator`: "its just confusing what part of grid and wat and why there prices mixed in".
+
+**Wrong:** the LLM had a `ParkOwner` whose only act was to pass on an alarm 40 minutes late. No source says alarms go that way; the module was there to produce a failure. `GridOperator` did not say whether it ran the wires or kept the balance, and it also worked out the bill.
+
+**Fix:** the owner is gone, and the site tells the optimiser itself. `GridBalancer` orders reserve, calls it and checks what arrives; `BillingOffice` puts prices on it.
+
+### Corrected: the panels speak, and the bill follows the terms
+
+**Designer:** "I dont see any link with the sloar panel", and "just fix the issues you already know about".
+
+**Wrong:** the site controller knew the sun without anybody telling it, so the diagram showed panels that nobody is connected to. The bill paid for reserve after the part broke, and the LLM had listed that as a guess although Elering's terms answer it.
+
+**Fix:** the panels report what they give, the controller keeps that and commands the battery by it; a missed report is a cloud nobody makes up for (in the tests). Reserve that is taken back is not paid and costs the penalty.
+
+### Corrected: no time entity, and the words of the trade
+
+**Designer:** "why "quarter" is written? time doesn't seem like someone can just write all of the sudden", then: "wtf is quarter, why you have so much logic based on a time entity. [...] use proper domain words or something".
+
+**Wrong:** `Quarter` was a slot of time that held everybody's numbers: what the optimiser sold, what the site planned, what the balancer called and the meter counted. The connection looked up which quarter was running, and which had just ended. The LLM's first answer only split up who writes which field of it.
+
+**Fix:** each thing has its own name and one owner, and time is only a field of it.
+- `Position` (optimiser): what is sold and reserved for one delivery period, and what there is to give it with.
+- `Schedule` (optimiser): what should go out. A call of reserve makes a new one, so the site hears one kind of message instead of two.
+- `Activation` (balancer): one call of reserve. There is none until the balancer calls.
+- `MeterLog` and `Delivery` (balancer): what the meter counted, and what should have come.
+
+A command to the battery now holds until the next one, so nobody works out when a period ends.
+
+### Corrected: a trader and a dispatcher, not one optimiser
+
+**Designer:** "dont you think optimizer does too much?"
+
+**Wrong:** `Optimiser` knew all of the domain and was at one end of almost every message. It sold hours and a day ahead by prices, and ran the park by the minute. The LLM had named it after a kind of software and not after a job, so everything fitted in it. It also typed in how much was sold each time, so the run could not say why the extra sun looked free.
+
+**Fix:** two modules, and one thing between them.
+- `Trader` decides what to sell and where. It knows nothing of the battery, the cable or the sun.
+- `Dispatcher` decides what the park sends out and when the battery charges, answers the balancer's calls, and takes reserve back.
+- `Availability` (dispatcher): what can still be sold in each period, and how much energy is left for the evening. What the trader offers is checked against it.
+- The trader says what it sold (`EnergyIsSold`) and what to keep (`KeepReserve`).
+
+`called` left `Position`, since calls are the dispatcher's business; the charge expected after each period is now with the `KnownBattery`.
+
+Decided by Claude, for review: the forecast goes to the dispatcher and not, as first proposed, to the trader. What is available depends on the sun, so the dispatcher needs it, and then the trader does not.
+
+Not done: separate traders for the auction, the day itself and reserve. They would sell the same power, and could sell it twice.
+
+The price of the split: what is available can be old. In a test a part breaks while the trader is selling, and it sells power that is no longer there.
+
+### Corrected: the bill's prices came from nowhere
+
+**Designer:** "trader does read availability [...] If the runtime magically does something, then its shit runtime design."
+
+**Wrong:** Pulse did not notice what a module uses when a story gives it a new thing (`Sale ExtraSun { power: WithMoreSun.power; }`). The trader's read of `Availability` was called unused, and the LLM explained that away and offered to delete the declaration. With the check in place the run found a real leak: the billing office used the auction's prices, and nobody had told it.
+
+**Fix:** such values are checked like any formula. The exchange publishes the prices (`PricesPublished`), and the billing office knows `Trading`.
+
+### Tried: working out the offers, then checking them instead
+
+**Designer:** "there should be a clamping formula for picking the energy anyway", then, on the result: "you have to use specific offer value, otherwise how would you check anything", and "the grid balancer should not call more than we offered and on the contrary, it can call what we offered regardless of if we can deliver".
+
+**Wrong:** the LLM first let the model work out every offer with formulas. They gave the same numbers as before, but an offer that follows from a limit can never break it, so nothing was checked any more.
+
+**Fix:** the scenario says what is offered, and the limits are constraints.
+- `Availability` is the clamp: sun and battery, at most what the cable carries, less what is sold and reserved. The dispatcher used to forget the cable; that is fixed.
+- `OfferedSaleIsAvailable`, `OfferedReserveIsAvailable`: no offer above that, in power or in energy. A bad offer is found when it is made, not when it is sold or metered.
+- `CalledIsOffered`: the balancer calls at most what it ordered. It may call all of that, also when the park cannot deliver; then the park breaks `PromisedIsDelivered`.
+
+How to split the power between reserve, auction and the day itself is the trader's choice, and the scenario makes it. No rule says whether it was a good one.
+
+What the evening shows:
+- **15:00: there is more sun than forecast.** Until 18:00 the cable has no room for it; after that the trader sells 1 MW more.
+- **18:10: a part of the battery breaks.** The site tells the dispatcher, who warns the balancer at once and then tells the trader. It is too late to buy anything back, but the balancer calls somebody else, so no energy is missing. The reserve it can no longer give still costs a penalty.
+- **17:03: a cloud.** The battery makes up for it within the quarter, and nobody notices.
+- The extra sale earns 142.50 euros. The broken part costs 127.50 as penalty and 18.75 of reserve pay.
+
+The tests also let the trader offer the extra sun in every period, past the cable: the offer is found at 15:00, and two calls later half a MWh is missing (155 euros of imbalance). They play it without the controller during the cloud, with nobody saying that a part broke, and with too little noon sun: the next charge reading then shows which evening quarters are sold without energy.
+
+Decided by Claude, for review:
+- The site controller never lets more out than the cable allows, so it is the reserve that falls short.
+- The bill is a module of its own. Elering does both jobs, but balancing needs no prices beyond that of the reserve.
+- The trader is also the one responsible for being in balance, so the bill goes there.
+- All reserve called in every quarter is what the charge must be enough for.
+
+Assumptions not found in the sources, to check:
+- All prices and the sun. The sizes are made up as well.
+- Reserve that could not have been given, but that nobody asked for or took back (17:00 to 17:30), costs nothing: the balancer does not know.
+- That the grid balancer hears from the exchange what was sold; the model lets it look that up.
+- That the times (offers by 9:00, orders by 10:00) are still as in the 2024 proposal for the market rules.
+
+Left out: what called energy earns, too much delivered, the sun sold outside these two hours, how forecasts are made, the two faster kinds of reserve, reserve that takes power in, the European platform that picks whom to call, passing reserve on to somebody else (allowed until an hour before), losses and wear.
+
+Sources: [a park like this one](https://www.indexbox.io/blog/evecon-and-mirova-complete-55-mw250-mwh-battery-storage-at-estonian-solar-park/), [reserve market rules, 2024 proposal](https://elering.ee/sites/default/files/2024-08/Baltic%20proposal%20for%20the%20Baltic%20balancing%20capacity%20market%20rules%20in%20accordance%20with%20EBGL%20Articles%2033%281%29%20and%2038%281%29%20clean.docx), [Elering's terms for this reserve (mFRR) and the product description](https://www.elering.ee/en/balancing-service), [the terms as revised in 2026 (Estonian)](https://elering.ee/node/3998), [exchange products and closing times](https://www.nordpoolgroup.com/49f00c/globalassets/download-center/rules-and-regulations/product-specifications-nordic-and-baltic-september-2025.pdf), [Elering's connection contract form (Estonian)](https://eleringweb.cdn.prismic.io/eleringweb/Hqkq_xVr6tqZWGuL_Lisa2_Liitumislepingut%C3%BC%C3%BCpvorm2025.06.01.pdf), [solar and battery behind one connection](https://modoenergy.com/research/en/co-location-battery-energy-storage-solar-ac-dc-coupling).

@@ -122,10 +122,10 @@ export type StoryLine =
   | { l: 'new'; instance: Instance };
 
 /**
- * `story Name at t [every p] { … }`: messages in order, on the story's own clock, again after each p.
+ * `story Name at t [every p [until u]] { … }`: messages in order, on the story's own clock, again after each p, the last time at u.
  * `story Name after A, B { … }`: once those stories are over. Stories run side by side.
  */
-export interface Story { name: string; doc: string; start?: Expr; after: string[]; every?: Expr; lines: StoryLine[]; at: SourceLocation }
+export interface Story { name: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation }
 
 export interface Scenario {
   name: string;

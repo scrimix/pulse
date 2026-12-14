@@ -58,3 +58,9 @@ export function lex(source: string, sourceName = '<input>'): Token[] {
   }
   return tokens;
 }
+
+/** Is this minus a sign (`-90`) and not a subtraction? It is when nothing before it could be subtracted from. */
+export const isSign = (minus: Token | undefined, before: Token | undefined): boolean =>
+  minus?.kind === 'punct' && minus.text === '-' && (!before
+    || (before.kind === 'punct' && ![')', ']'].includes(before.text))
+    || (before.kind === 'name' && ['then', 'else', 'in', 'and', 'or', 'not', 'over', 'to', 'where'].includes(before.text)));

@@ -29,7 +29,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - `src/language`: lexer, parser, formatter for `.pulse` files.
 - `src/core`: model building and static checks (`model.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
 - `src/models/furniture`: the furniture line (system, layout, scenarios; devices on a floor).
-- `src/models/shop`: the online shop, told in stories (current sketch only; `history.md` tells the earlier ones). `src/models/energy`: home batteries sold to the grid (continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.
+- `src/models/shop`: the online shop, told in stories (current sketch only; `history.md` tells the earlier ones). `src/models/energy`: a battery and a solar park that trade through one shared grid connection (a trader and a dispatcher; positions, schedules, calls and deliveries for periods of 15 minutes, continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.
 - `plugins/pulse`: the Pulse modeling skill, installable in other projects (see its README).
 - `src/player`: browser player (Vite, plain TS and SVG): any model; views: data flow diagram, floor (models with geometry), state, and the trace.
 - `test`: vitest.

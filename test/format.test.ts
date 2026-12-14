@@ -40,6 +40,11 @@ describe('Pulse formatter', () => {
     ].join('\n'));
   });
 
+  test('a minus sign stays with its number, a subtraction has spaces', () => {
+    const source = 'device D {\n  action a(x: Number) {\n    y = - 90;\n    y = f(- x, 3) - 1;\n    y = if x > 0 then - x else 2 * - 1 - (x) - 3;\n  }\n}\n';
+    expect(formatPulse(source).split('\n').slice(2, 5).map((l) => l.trim())).toEqual(['y = -90;', 'y = f(-x, 3) - 1;', 'y = if x > 0 then -x else 2 * -1 - (x) - 3;']);
+  });
+
   test('breaks formulas at operators and keeps a quantifier body together', () => {
     const source = 'constraint C {\n  formula { forall plan in Plan: plan.pallet.complete => length(plan.pallet.history) == length(plan.expected) and forall c in plan.expected: c.blank == c.part.blank and c.done }\n}\n';
     expect(formatPulse(source)).toBe([

@@ -164,9 +164,12 @@ function renderAlerts() {
   const recent = run.knowledgeViolations.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   const transitions = badTransitions().filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   const decided = run.driftDecisions.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
+  // One box for each constraint, however many things break it.
+  const broken = new Map<string, typeof active>();
+  for (const v of active) broken.set(v.constraint, [...(broken.get(v.constraint) ?? []), v]);
   $('alerts').innerHTML = [
     ...run.stuck.filter((v) => v.since <= t).map((v) => `<div class="alert" data-t="${v.since}"><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
-    ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
+    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}"><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),

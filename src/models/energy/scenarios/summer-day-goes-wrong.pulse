@@ -1,0 +1,158 @@
+// Two hours of a summer evening, sold the day before. Day 1 starts at 0d, day 2 at 1d; Estonian time.
+// A list has a number for each delivery period of 15 minutes from 17:00 to 19:00.
+scenarios for "../battery-trading.pulse" {
+  // Reserve, the day-ahead auction, and more sun than forecast; then a part breaks, and the balancer is warned in time.
+  scenario SummerDayGoesWrong {
+    run until 2d + 13h;
+
+    Battery BigBattery { capacity: 6; charge: 1; canGive: 3; }
+    SolarPark Panels { peak: 4; }
+    Connection ParkCable { battery: BigBattery; solar: Panels; limit: 5; }
+    Meter CableMeter { connection: ParkCable; }
+    KnownBattery KnownBigBattery { battery: BigBattery; canGive: 3; }
+
+    Position P1700 { start: 1d + 17h; }
+    Position P1715 { start: 1d + 17h + 15min; }
+    Position P1730 { start: 1d + 17h + 30min; }
+    Position P1745 { start: 1d + 17h + 45min; }
+    Position P1800 { start: 1d + 18h; }
+    Position P1815 { start: 1d + 18h + 15min; }
+    Position P1830 { start: 1d + 18h + 30min; }
+    Position P1845 { start: 1d + 18h + 45min; }
+
+    MeterLog CableLog { meter: CableMeter; }
+    Delivery D1700 { position: P1700; }
+    Delivery D1715 { position: P1715; }
+    Delivery D1730 { position: P1730; }
+    Delivery D1745 { position: P1745; }
+    Delivery D1800 { position: P1800; }
+    Delivery D1815 { position: P1815; }
+    Delivery D1830 { position: P1830; }
+    Delivery D1845 { position: P1845; }
+
+    // Reserve offers close at 9:00, before anybody knows the price of energy.
+    story Day1SellsReserve at 8h + 30min {
+      SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
+      Forecast DayBefore { power: [2, 2, 2, 2, 1, 1, 1, 1]; }
+      Forecaster -> SolarForecast(DayBefore) -> Dispatcher
+      // The battery is almost empty; tomorrow's noon sun fills it.
+      Charging NoonSun { battery: BigBattery; power: 2.5; start: 1d + 11h; end: 1d + 13h; }
+      Availability FirstLook;
+      Dispatcher -> ParkIsAvailable(FirstLook) -> Trader
+      Reserve Evening { power: 1; start: 1d + 17h; end: 1d + 19h; }
+      Trader -> OfferReserve(Evening) -> GridBalancer
+      wait 90min;
+      GridBalancer -> ReserveOrdered(Evening, 25) -> Trader
+      Trader -> KeepReserve(Evening) -> Dispatcher
+      Availability AfterReserve;
+      Dispatcher -> ParkIsAvailable(AfterReserve) -> Trader
+    }
+
+    // The auction closes at 13:00. Sun and battery together; with the reserve, cable and battery are sold out.
+    story Day1SellsEnergy at 12h + 30min {
+      Sale AuctionSale { market: DayAhead; power: [4, 4, 4, 4, 3, 3, 3, 3]; }
+      Trader -> OfferSale(AuctionSale) -> PowerExchange
+      wait 90min;
+      PowerExchange -> SaleMade(AuctionSale, [140, 150, 160, 170, 180, 180, 170, 160]) -> Trader
+      Trader -> EnergyIsSold(AuctionSale.power) -> Dispatcher
+      Schedule FirstSchedule;
+      Dispatcher -> FollowSchedule(FirstSchedule) -> SiteController
+      PowerExchange -> PricesPublished(AuctionSale.price) -> BillingOffice
+    }
+
+    // What the noon sun gives beyond the battery is sold too; that is left out.
+    story Day2Sun at 1d + 11h {
+      Panels -> shine(4)
+      Panels -> SunReading(ParkCable, Panels.power) -> SiteController
+    }
+    story Day2Charges at 1d + 11h {
+      Dispatcher -> StoreSun(NoonSun) -> SiteController
+      SiteController -> run(-NoonSun.power) -> BigBattery
+      wait 2h;
+      SiteController -> run(0) -> BigBattery
+    }
+    story Day2ReadsCharge at 1d + 11h + 30min every 1h until 1d + 16h + 30min {
+      SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
+    }
+
+    // There is more sun all evening, but until 18:00 the cable has no room for it.
+    story Day2SellsExtraSun at 1d + 15h {
+      Forecast SameDay { power: [3, 3, 3, 3, 2, 2, 2, 2]; }
+      Forecaster -> SolarForecast(SameDay) -> Dispatcher
+      Availability WithMoreSun;
+      Dispatcher -> ParkIsAvailable(WithMoreSun) -> Trader
+      Sale ExtraSun { market: Intraday; power: [0, 0, 0, 0, 1, 1, 1, 1]; }
+      Trader -> OfferSale(ExtraSun) -> PowerExchange
+      PowerExchange -> SaleMade(ExtraSun, [120, 125, 130, 135, 150, 150, 140, 130]) -> Trader
+      Trader -> EnergyIsSold(ExtraSun.power) -> Dispatcher
+      Schedule WithExtraSun;
+      Dispatcher -> FollowSchedule(WithExtraSun) -> SiteController
+    }
+
+    story Day2EveningSun at 1d + 16h + 50min {
+      Panels -> shine(3)
+      Panels -> SunReading(ParkCable, Panels.power) -> SiteController
+    }
+    story TheMeterStarts at 1d + 17h {
+      CableMeter -> start()
+    }
+    story Day2LessSun at 1d + 18h + 1min {
+      Panels -> shine(2)
+      Panels -> SunReading(ParkCable, Panels.power) -> SiteController
+      SiteController -> run(ParkCable.fromBattery) -> BigBattery
+    }
+
+    story EachPeriodEnds at 1d + 17h + 15min every 15min until 1d + 19h {
+      CableMeter -> read()
+      CableMeter -> MeterReading(CableMeter, CableMeter.energy) -> GridBalancer
+    }
+    story EachPeriodStarts at 1d + 17h every 15min until 1d + 18h + 45min {
+      SiteController -> run(ParkCable.fromBattery) -> BigBattery
+      SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
+    }
+    story TheEveningEnds at 1d + 19h {
+      SiteController -> run(0) -> BigBattery
+    }
+
+    // The battery makes up for the sun within the delivery period.
+    story ACloudPasses at 1d + 17h + 3min {
+      Panels -> shine(2)
+      Panels -> SunReading(ParkCable, Panels.power) -> SiteController
+      SiteController -> run(ParkCable.fromBattery) -> BigBattery
+      wait 5min;
+      Panels -> shine(3)
+      Panels -> SunReading(ParkCable, Panels.power) -> SiteController
+      SiteController -> run(ParkCable.fromBattery) -> BigBattery
+    }
+
+    story ReserveIsCalled at 1d + 17h + 20min {
+      Activation FirstCall { start: 1d + 17h + 30min; power: 1; }
+      GridBalancer -> CallReserve(FirstCall) -> Dispatcher
+      Schedule WithFirstCall;
+      Dispatcher -> FollowSchedule(WithFirstCall) -> SiteController
+      wait 15min;
+      Activation SecondCall { start: 1d + 17h + 45min; power: 1; }
+      GridBalancer -> CallReserve(SecondCall) -> Dispatcher
+      Schedule WithSecondCall;
+      Dispatcher -> FollowSchedule(WithSecondCall) -> SiteController
+    }
+
+    story APartBreaks at 1d + 18h + 10min {
+      BigBattery -> breakPart(2)
+      SiteController -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
+      // The balancer calls somebody else for the rest of the evening.
+      Dispatcher -> ReserveUnavailable(Evening, 1, 1d + 18h + 15min) -> GridBalancer
+      Availability AfterTheBreak;
+      Dispatcher -> ParkIsAvailable(AfterTheBreak) -> Trader
+    }
+
+    story Day3Settlement at 2d + 12h {
+      Settlement EveningBill {
+        reserve: Evening;
+        dayAheadPrice: AuctionSale.price;
+        imbalancePrice: [150, 160, 300, 320, 200, 210, 350, 330];
+      }
+      BillingOffice -> SettleEvening(EveningBill) -> Trader
+    }
+  }
+}

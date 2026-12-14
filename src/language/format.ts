@@ -13,7 +13,7 @@
 //   otherwise they break there only when too long. A long `on Message(…) when condition` breaks
 //   before `when`.
 
-import { lex, type Token as Tok } from './lexer.ts';
+import { isSign, lex, type Token as Tok } from './lexer.ts';
 
 export const formatWidth = 100;
 
@@ -355,7 +355,7 @@ function inline(tokens: Tok[]): Doc {
   let previous: Tok | undefined;
   for (let k = 0; k < tokens.length; k++) {
     const token = tokens[k];
-    if (previous && needsSpace(previous, token)) docs.push(' ');
+    if (previous && needsSpace(previous, token) && !isSign(previous, tokens[k - 2])) docs.push(' ');
     if (token.kind === 'punct' && token.text in opens) {
       const closeText = opens[token.text];
       let depth = 0;

@@ -390,7 +390,8 @@ class Runtime {
       const start = this.num(this.staticEval(story.start));
       const every = story.every ? this.num(this.staticEval(story.every)) : 0;
       if (story.every && every <= 0) throw new Error(`story ${story.name}: every ${show(every)}: the period must be positive`);
-      for (let again = start; again <= this.until + 1e-9; again += every) {
+      const last = story.until ? Math.min(this.until, this.num(this.staticEval(story.until))) : this.until;
+      for (let again = start; again <= last + 1e-9; again += every) {
         this.begin(story, again);
         if (!every) break;
       }
@@ -490,6 +491,7 @@ class Runtime {
     this.schedule(time, { kind: 'new', label: `new ${born.map((l) => l.instance.name).join(', ')}`, module: owner }, () => {
       const problems: string[] = [];
       this.bringIn(born, problems);
+      for (const { instance } of born) this.checkGiven(instance);
       if (problems.length) this.knowledgeViolations.push({ module: owner ?? story.name, rule: story.name, time: this.now, event: this.current!.index, problems });
     });
   }
@@ -498,6 +500,8 @@ class Runtime {
   private bringIn(born: NewLine[], problems: string[]): void {
     for (const { instance } of born) {
       if (this.state.has(instance.name)) { problems.push(`${instance.name} already exists`); continue; }
+      // One may be worked out from another that came just before it.
+      this.calculate();
       this.create(instance);
       for (const w of this.current!.writes) if (w.entity === instance.name) w.module = this.ownerOf(instance.kind, w.field);
       for (const field of this.model.kinds.get(instance.kind)?.fields ?? []) {
@@ -522,6 +526,8 @@ class Runtime {
     this.schedule(time, meta, () => {
       const problems: string[] = [];
       this.bringIn(born, problems);
+      // What the line quotes is as it is now, not as it was after the last event.
+      this.calculate();
       const def = model.messages.get(type);
       const payload: Record<string, Value> = { ...said };
       const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [] } : undefined;
@@ -536,12 +542,24 @@ class Runtime {
       for (const receiver of to) {
         this.messages.push({ id: this.messages.length, from, to: receiver, type, payload, sent: this.current!.index, time: this.now });
       }
-      // What comes into being with a message is known to everyone who takes part in it.
-      for (const { instance } of born) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
+      // What comes into being with a message is known to everyone who takes part in it, if it names the thing or one of them writes it.
+      const named = this.things(payload);
+      const theirs = ({ kind, name }: NewLine['instance']) => named.includes(name) || this.model.kinds.get(kind)!.fields.some((f) => [from, ...to].includes(this.ownerOf(kind, f.name) ?? ''));
+      for (const { instance } of born) if (theirs(instance)) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
+      // Who sends a new thing, or a fact of it, worked that out; the rest is worked out by whoever writes it.
+      for (const { instance } of born) {
+        const whole = def?.fields.some((f) => f.type.t === 'named' && isRef(payload[f.name]) && (payload[f.name] as { ref: string }).ref === instance.name);
+        this.checkGiven(instance, (field) => (ctx && (whole || line.values.some((v) => v.src === `${instance.name}.${field}`)) ? from : undefined));
+      }
       // What the line itself looks up counts as read, unless somebody told the sender.
-      const lookedUp = (quoted?.reads ?? []).filter((read) => !this.told.has(`${from}|${read.entity}.${read.field}`));
+      const lookedUp = (quoted?.reads ?? []).filter((read) => !this.onlyTold(from, read));
       // What a device reports, and what somebody does with their own hands, needs no telling.
       this.judgeTelling(from, to, type, payload, ctx, said || alone ? [] : problems);
+      // Quoting a fact (`AskForPayment(AnnOrder, AnnOrder.total)`) tells it to who hears the line.
+      line.values.forEach((value, k) => {
+        const [, id, field] = /^(\w+)\.(\w+)$/.exec(value.src) ?? [];
+        if (id && this.state.has(id)) for (const party of to) this.told.set(`${party}|${id}.${field}`, payload[def?.fields[k]?.name ?? `value${k + 1}`]);
+      });
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
       this.keep(type, payload, [from, ...to]);
       // Told to a device, it is done (a line that does not fit the action does nothing; the static checks say why).
@@ -597,13 +615,14 @@ class Runtime {
         for (const id of this.things(whole.fields)) for (const party of to) heard(party).add(id);
         for (const field of this.model.kinds.get(whole.kind)!.fields) {
           if (field.lifecycle) continue;
+          for (const party of to) this.useHeard(party, whole.kind, field.name);
           const now = whole.fields[field.name] ?? null;
           // Nor does what it was told, or wrote itself, as long as that still holds.
           const known = this.told.get(`${from}|${item.ref}.${field.name}`);
           if (ctx && this.ownerOf(whole.kind, field.name) !== from && !(known !== undefined && deepEqual(known, now))) {
             ctx.reads.push({ entity: item.ref, kind: whole.kind, field: field.name, value: now });
           }
-          if (carried.t === 'list') for (const party of to) this.told.set(`${party}|${item.ref}.${field.name}`, now);
+          for (const party of to) this.told.set(`${party}|${item.ref}.${field.name}`, now);
         }
       }
     }
@@ -626,7 +645,8 @@ class Runtime {
           const owns = this.ownerOf(kind!.name, name) === from;
           if (ctx && (owns || looksUp(kind!.name, name) || !this.told.has(`${from}|${id}.${name}`))) ctx.reads.push({ entity: id, kind: kind!.name, field: name, value: actual });
         }
-        for (const party of to) this.told.set(`${party}|${id}.${name}`, said);
+        // Who sets a fact by saying it (`price … from SaleMade`) knows it too.
+        for (const party of field.from?.includes(type) ? [from, ...to] : to) this.told.set(`${party}|${id}.${name}`, said);
       }
     }
   }
@@ -673,7 +693,7 @@ class Runtime {
       // Told the whole thing (`record: PatientRecord`), there is nothing to look up; told which one (`id`), there is.
       const whole = def.fields.find((f) => f.name === name)?.type.t === 'named';
       const said = whole ? this.copyOf(field.type, value) : this.copied(field.type, value, id, kind.name, field.name);
-      this.write(id, field.name, field.type.t === 'list' ? [...(Array.isArray(before) ? before : []), said] : said, owner);
+      this.write(id, field.name, field.type.t === 'list' && !Array.isArray(value) ? [...(Array.isArray(before) ? before : []), said] : said, owner);
     }
     for (const lifecycle of this.model.lifecycles.values()) {
       const moves = lifecycle.transitions.filter((t) => t.on === type);
@@ -717,6 +737,10 @@ class Runtime {
   private calculate(): void {
     const fields = [...this.model.kinds.values()].flatMap((kind) => kind.fields.filter(isCalculated).map((field) => ({ kind: kind.name, field })));
     if (!fields.length) return;
+    // One that cannot be worked out yet is none, not missing: `if metered == none then …` can ask.
+    for (const { kind, field } of fields) for (const [id, entity] of this.state) {
+      if (entity.kind === kind && !(field.name in entity.fields)) this.state.set(id, { ...entity, fields: { ...entity.fields, [field.name]: null } });
+    }
     const before = new Map([...this.state].map(([id, entity]) => [id, entity]));
     const written = this.current!.writes.length;
     const logged = this.writeLog.length;
@@ -750,6 +774,42 @@ class Runtime {
     const ctx: Ctx = { module, reads: [] };
     this.workOut(init, id, ctx);
     this.checkKnowledge(`${kind}.${name} = ${init.src}`, ctx, []);
+  }
+
+  /**
+   * `Sale ExtraSun { power: WithMoreSun.power; }` in a story: whoever works out the value reads
+   * what it is made of, and has to know that. That is who writes the field, or who `sent` it to them.
+   */
+  private checkGiven(instance: NewLine['instance'], sent: (field: string) => string | undefined = () => undefined): void {
+    for (const { name, value } of instance.fields) {
+      const module = sent(name) ?? this.ownerOf(instance.kind, name);
+      if (!module) continue;
+      const ctx: Ctx = { module, reads: [] };
+      this.workOut(value, undefined, ctx);
+      ctx.reads = ctx.reads.filter((read) => !this.onlyTold(module, read));
+      this.checkKnowledge(`${instance.name}.${name} = ${value.src}`, ctx, []);
+    }
+  }
+
+  /** Who declares `reads: Availability` and is sent one has read what is in it, whatever it then does with it. */
+  private useHeard(party: string, kind: string, field: string): void {
+    const item = this.model.modules.get(party)?.reads.find((name) => {
+      const fact = this.model.data.get(name)?.fact;
+      return fact && isSubtype(this.model, kind, fact.kind) && (!fact.field || fact.field === field);
+    });
+    if (!item) return;
+    const used = this.usage.used.get(party) ?? new Map<string, Set<string>>();
+    this.usage.used.set(party, used.set(item, (used.get(item) ?? new Set()).add(`${kind}.${field}`)));
+  }
+
+  /** Somebody told the party this, it still holds, and the party does not look it up itself (`reads`). */
+  private onlyTold(party: string, read: Read): boolean {
+    const told = this.told.get(`${party}|${read.entity}.${read.field}`);
+    if (told === undefined || !deepEqual(told, read.value)) return false;
+    return !this.model.modules.get(party)?.reads.some((item) => {
+      const fact = this.model.data.get(item)?.fact;
+      return fact && isSubtype(this.model, read.kind, fact.kind) && (!fact.field || fact.field === read.field);
+    });
   }
 
   /**
@@ -923,6 +983,7 @@ class Runtime {
           const slot = this.lvalue(step.target, live);
           const value = this.eval(step.value, live);
           this.write(slot.entity, slot.field, slot.update(value));
+          this.calculate();
           if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
         }
@@ -1476,6 +1537,7 @@ class Runtime {
       // The time of the state being judged: the event's instant, or a past instant under `at`.
       case 'now': return env.view.time;
       case 'abs': return Math.abs(this.num(arg(0)));
+      case 'floor': return Math.floor(this.num(arg(0)));
       case 'sum': return this.items(arg(0), env).reduce<number>((total, v) => total + this.num(v), 0);
       case 'min': case 'max': {
         const values = (args.length === 1 ? this.items(arg(0), env) : args.map((_, k) => arg(k))).map((v) => this.num(v));

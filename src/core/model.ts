@@ -186,6 +186,12 @@ const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : un
 function valueType(model: Model, value: Expr): TypeRef {
   if (value.k === 'num') return { t: 'named', name: 'Number' };
   if (value.k === 'str') return { t: 'named', name: 'Text' };
+  // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
+  if ((value.k === 'unary' && value.op === '-') || (value.k === 'binary' && ['+', '-', '*', '/'].includes(value.op))) {
+    const number: TypeRef = { t: 'named', name: 'Number' };
+    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => fits(model, number, valueType(model, part))) ? number : { t: 'symbol' };
+  }
+  if (value.k === 'call' && ['now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
   if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'symbol' };
   // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
   if (value.k === 'member') {
@@ -289,6 +295,9 @@ function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
 
 /** The values of a message that a field kept `from` it could take: the one of the same name, else by type. */
 export function carries(model: Model, message: MessageDef, field: FieldDecl): string[] {
+  // A list that is said whole (a price for each quarter of an hour) is kept whole; else a list collects one value per message.
+  const whole = field.type.t === 'list' ? message.fields.filter((f) => sameType(model, f.type, field.type)).map((f) => f.name) : [];
+  if (whole.length) return whole.includes(field.name) ? [field.name] : whole;
   const type = field.type.t === 'list' ? field.type.of : field.type;
   const fits = message.fields.filter((f) => sameType(model, f.type, type)).map((f) => f.name);
   return fits.includes(field.name) ? [field.name] : fits;
