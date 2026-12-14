@@ -127,6 +127,14 @@ describe('stories', () => {
     expect(end(things('', `${cart}\n${order}\n${place}\n${change}`))).toEqual({ items: [lamp, lamp], total: 160 });
   });
 
+  test('a command to a device must be one of its actions, and a repeated story brings nothing into being', () => {
+    const energy = (from: string, to: string) => findings(runModel('energy/scenarios/ann-and-ben-deliver.pulse', undefined, (s) => s.replace(from, to)));
+    expect(energy('supplyHouse(4, 43min) -> BenBattery', 'supplyHouse(4) -> BenBattery')).toEqual(['supplyHouse carries power, until; given 1 value']);
+    expect(energy('supplyHouse(4, 43min) -> BenBattery', 'supplyHouse(4, 43min) -> Ben')).toEqual(['supplyHouse is an action of Battery; Ben is not one']);
+    expect(energy('GridOperator -> OfferAccepted(Evening) -> Aggregator', 'GridOperator -> supplyGrid(4, 2h) -> BenBattery')).toContainEqual(expect.stringContaining('must know Batteries'));
+    expect(energy('story Sell at 5min', 'story Sell at 5min every 1h')).toContain('Evening would come into being again each time the story repeats');
+  });
+
   test('a forgotten refund is found by a constraint', () => {
     expect(violated(play('shop-fails', 'ParcelIsLost')('      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider\n', ''))).toEqual(['NoGoodsNoMoney/AnnParcel']);
   });

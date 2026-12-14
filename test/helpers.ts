@@ -33,7 +33,7 @@ export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v
 /** Every `.pulse` file under src/models, by path (`../src/models/energy/battery-fleet.pulse`). */
 export const modelFiles = import.meta.glob<string>('../src/models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
 
-/** Run one scenario of a model under src/models (`energy/battery-fleet.scenario.pulse`). */
+/** Run one scenario of a model under src/models (`energy/scenarios/ben-cooks.pulse`). */
 export function runModel(scenarioPath: string, scenario?: string, patch: (source: string) => string = String): Run {
   const path = `../src/models/${scenarioPath}`;
   const folder = path.slice(0, path.lastIndexOf('/') + 1);

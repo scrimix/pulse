@@ -1,0 +1,16 @@
+layout FamilyDoctor {
+  // Where each module and person stands in the player: percent across, percent down.
+  diagram {
+    Specialist at (10, 12);
+    FamilyDoctor at (68, 12);
+    HealthInformationSystem at (38, 8);
+    DigitalRegistry at (10, 88);
+    HealthInsuranceFund at (84, 40);
+
+    Patient at (12, 54);
+
+    PrescriptionCentre at (56, 56);
+    Pharmacy at (42, 90);
+    Employer at (84, 84);
+  }
+}

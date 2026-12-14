@@ -1,5 +1,5 @@
 // Screenshots of the player, for checking a view without opening a browser.
-// Usage: pnpm shot [--model energy/battery-fleet.scenario.pulse] [--scenario Name] [--view dataflow|floor|state]
+// Usage: pnpm shot [--model energy/scenarios/ben-cooks.pulse] [--scenario Name] [--view dataflow|floor|state]
 //                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
 // Uses --url, else a running `pnpm dev`, else starts a server of its own. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
 // (the dev container does this when it is built).

@@ -133,7 +133,7 @@ function layout(run: Run, paneW: number, paneH: number): Layout {
   for (const name of people(run)) { const kind = partyOf(model, name); kinds.set(kind, [...(kinds.get(kind) ?? []), name]); }
   [...kinds].forEach(([kind, names], g) => {
     const [x, y] = model.places.get(kind) ?? [7, (100 * (g + 0.5)) / kinds.size];
-    names.forEach((name, k) => put(name, [x, y + (k - (names.length - 1) / 2) * 24], PERSON));
+    names.forEach((name, k) => put(name, [x, y + (k - (names.length - 1) / 2) * 24], { ...PERSON, w: Math.max(PERSON.w, name.length * 8.5 + 2 * CARD.pad) }));
   });
   const modules = [...model.modules.keys()];
   modules.forEach((name, k) => {
@@ -242,11 +242,13 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
       + `<text x="${b.x + b.w / 2}" y="${b.y + 20}" class="sn" text-anchor="middle">${esc(name)}</text><text x="${b.x + b.w / 2}" y="${b.y + 34}" class="sk" text-anchor="middle">${esc(kind)}</text></g>`);
   }
 
+  // Who sends and hears nothing in this scenario is faded.
+  const taking = new Set(run.messages.flatMap((m) => [m.from, m.to]));
   for (const name of run.model.modules.keys()) {
     const b = boxes.get(name)!;
     const lit = talking.has(name);
     const bad = run.knowledgeViolations.some((v) => v.module === name && v.time <= t);
-    out.push(`<g class="mod" data-module="${esc(name)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" fill="${lit ? '#1b2f2e' : '#1d2125'}" stroke="${bad ? '#ff9f43' : lit ? '#3fd0c9' : '#454c55'}" stroke-width="${lit || bad ? 2.4 : 1.2}"><title>${esc(tooltip(run.model, name))}</title></rect>`);
+    out.push(`<g class="mod" data-module="${esc(name)}"${taking.has(name) ? '' : ' opacity=".35"'}><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" fill="${lit ? '#1b2f2e' : '#1d2125'}" stroke="${bad ? '#ff9f43' : lit ? '#3fd0c9' : '#454c55'}" stroke-width="${lit || bad ? 2.4 : 1.2}"><title>${esc(tooltip(run.model, name))}</title></rect>`);
     const data = dataOf(run.model, name);
     out.push(`<text x="${b.x + b.w / 2}" y="${b.y + (data.length ? 20 : 27)}" class="sn" text-anchor="middle"><title>${esc(name)}</title>${esc(name)}</text>`);
     data.forEach((line, k) => out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 35 + k * 14}" class="sk" text-anchor="middle">${esc(line)}</text>`));

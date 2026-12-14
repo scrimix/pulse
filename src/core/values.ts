@@ -92,7 +92,7 @@ export function show(v: unknown, keys?: Set<string>): string {
   if (isKind(v)) return v.kindOf;
   if (isKindAction(v)) return v.kindAction.join('.');
   if (isActionRef(v)) return `action#${v.actionId}`;
-  if (isMotion(v)) return `moving to ${show(v.motion.points[v.motion.points.length - 1])}`;
+  if (isMotion(v)) return `moving to ${show(motionValue(v.motion, v.motion.t1))}`;
   const record = v as Record<string, unknown>;
   const key = keys && Object.keys(record).find((k) => keys.has(k));
   if (key) return show(record[key]);

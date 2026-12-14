@@ -169,7 +169,7 @@ class Parser {
           const body: Decl[] = [];
           this.punct('{');
           while (!this.isP('}')) {
-            if (!['entity', 'type', 'enum', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, types, messages, lifecycles and constraints, not ${this.describe()}`);
+            if (!['entity', 'device', 'type', 'enum', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, types, messages, lifecycles and constraints, not ${this.describe()}`);
             body.push(this.decl());
           }
           this.punct('}');
@@ -371,8 +371,8 @@ class Parser {
     }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
-    const mirrors = this.optW('mirrors') ? this.expr() : undefined;
     const from = this.optW('from') ? this.names() : undefined;
+    const mirrors = this.optW('mirrors') ? this.expr() : undefined;
     this.punct(';');
     return { name, type, state: state || Boolean(from), key, init, mirrors, from, at };
   }
@@ -662,6 +662,7 @@ class Parser {
     const name = this.ident();
     this.word('at');
     const start = this.additive();
+    const every = this.optW('every') ? this.additive() : undefined;
     this.punct('{');
     const lines: StoryLine[] = [];
     while (!this.isP('}')) {
@@ -676,7 +677,7 @@ class Parser {
       } else lines.push({ l: 'new', instance: this.instance() });
     }
     this.punct('}');
-    return { name, doc, start, lines };
+    return { name, doc, start, every, lines };
   }
 
   /** A value of a message; `10 Lamp` is two values, the thing and how many: Lamp, 10. */

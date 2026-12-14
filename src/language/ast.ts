@@ -140,14 +140,14 @@ export interface LayoutFile {
 
 export interface Arrival { parts: string[]; place: Expr; from: Expr; every: Expr; seed: number }
 
-/** One line of a story: a message with its values, time passing, or something new coming into being. */
+/** One line of a story: a message (or, to a device, one of its actions) with its values, time passing, or something new coming into being. */
 export type StoryLine =
   | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation }
   | { l: 'wait'; over: Expr }
   | { l: 'new'; instance: Instance };
 
-/** `story Name at t { … }`: messages in order, on the story's own clock. Stories run side by side. */
-export interface Story { name: string; doc: string; start: Expr; lines: StoryLine[] }
+/** `story Name at t [every p] { … }`: messages in order, on the story's own clock, again after each p. Stories run side by side. */
+export interface Story { name: string; doc: string; start: Expr; every?: Expr; lines: StoryLine[] }
 
 export interface Scenario {
   name: string;

@@ -40,7 +40,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
+    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/ann-and-ben-deliver', 'energy/ben-cooks', 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {

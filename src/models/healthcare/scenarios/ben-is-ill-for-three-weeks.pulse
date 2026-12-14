@@ -1,0 +1,150 @@
+// One case from the first visit to the last payment. Day 1 starts at 0d, day 2 at 1d.
+scenarios for "../family-doctor.pulse" {
+  // Ben's heart beats unevenly. Two things go wrong: a painkiller nobody checks, and days that are paid twice.
+  scenario BenIsIllForThreeWeeks {
+    run until 60d;
+
+    // New on the doctor's list; says things late, or not at all.
+    Patient Ben;
+    // Warfarin thins the blood; with ibuprofen it can cause heavy bleeding.
+    Drug Warfarin { withoutPrescription: false; dangerousWith: [Ibuprofen]; }
+    Drug Ibuprofen { withoutPrescription: true; dangerousWith: [Warfarin]; }
+    Drug Paracetamol { withoutPrescription: true; dangerousWith: []; }
+
+    Visit InTheQueue { clinic: "a hospital"; specialty: Cardiology; day: 75; patientPays: 20; }
+    Visit OutsideTheQueue {
+      clinic: "a private clinic";
+      specialty: Cardiology;
+      day: 10;
+      patientPays: 120;
+    }
+
+    story Day1FirstVisit at 8h {
+      PatientRecord BenRecord { patient: Ben; }
+      Ben -> JoinList(Ben, benHome) -> FamilyDoctor
+      FamilyDoctor -> Joined(BenRecord) -> Ben
+      DoctorVisit BenFirstVisit { record: BenRecord; }
+      Ben -> AskForVisit(
+        BenFirstVisit,
+        "dizzy, short of breath, had asthma as a child"
+      ) -> FamilyDoctor
+      FamilyDoctor -> ConfirmVisit(BenFirstVisit, 1) -> Ben
+
+      wait 1h;
+      Ben -> ComeToDoctor(BenFirstVisit) -> FamilyDoctor
+      // It could be the old asthma or the heart; the family doctor is not sure.
+      Diagnosis BenAsthma { record: BenRecord; illness: Asthma; }
+      FamilyDoctor -> TellSuspicion(BenAsthma, Asthma) -> Ben
+      Diagnosis BenHeart { record: BenRecord; illness: AtrialFibrillation; }
+      FamilyDoctor -> TellSuspicion(BenHeart, AtrialFibrillation) -> Ben
+      Referral BenReferral {
+        patient: Ben;
+        specialty: Cardiology;
+        question: "an uneven heartbeat: the heart, or asthma?";
+      }
+      FamilyDoctor -> WriteReferral(BenReferral) -> HealthInformationSystem
+      FamilyDoctor -> GiveReferral(BenReferral, Cardiology) -> Ben
+      SickLeave BenLeave { patient: Ben; }
+      Benefit BenBenefit { leave: BenLeave; }
+      FamilyDoctor -> OpenSickLeave(BenLeave, 1, 14) -> HealthInsuranceFund
+      FamilyDoctor -> StayHome(Ben, 14) -> Ben
+
+      wait 1h;
+      Absence BenAbsence { patient: Ben; }
+      Ben -> RegisterAbsence(BenAbsence, 1, 14) -> Employer
+      wait 1d;
+      HealthInsuranceFund -> SickLeaveOpened(BenLeave) -> Employer
+    }
+
+    // The queue is long, so Ben takes a place in it and goes on looking.
+    story Day2LooksForSpecialist at 1d + 18h {
+      Ben -> LookForVisit(Cardiology) -> DigitalRegistry
+      DigitalRegistry -> OfferVisit(InTheQueue, 75, 20) -> Ben
+      Ben -> BookVisit(InTheQueue, BenReferral) -> DigitalRegistry
+    }
+
+    story Day5PaysForSoonerOne at 4d + 18h {
+      Ben -> LookForVisit(Cardiology) -> DigitalRegistry
+      DigitalRegistry -> OfferVisit(OutsideTheQueue, 10, 120) -> Ben
+      Ben -> BookVisit(OutsideTheQueue, BenReferral) -> DigitalRegistry
+      Ben -> CancelVisit(InTheQueue) -> DigitalRegistry
+    }
+
+    story Day10Specialist at 9d + 10h {
+      Ben -> ComeToSpecialist(OutsideTheQueue) -> Specialist
+      Prescription BenWarfarin { patient: Ben; drug: Warfarin; }
+      Specialist -> Prescribe(BenWarfarin) -> PrescriptionCentre
+      Specialist -> TakeThis(Warfarin) -> Ben
+
+      wait 1h;
+      Ben -> AskForDrug(Ben, Warfarin) -> Pharmacy
+      Purchase BenBuysWarfarin { patient: Ben; drug: Warfarin; }
+      Pharmacy -> SellDrug(BenBuysWarfarin) -> Ben
+      Pharmacy -> PrescriptionUsed(BenWarfarin) -> PrescriptionCentre
+    }
+
+    // The specialist has not answered the referral yet, so the family doctor does not know of the warfarin.
+    story Day14NotWellYet at 13d + 8h {
+      DoctorVisit BenSecondVisit { record: BenRecord; }
+      Ben -> AskForVisit(BenSecondVisit, "still dizzy, and a sore back") -> FamilyDoctor
+      FamilyDoctor -> ConfirmVisit(BenSecondVisit, 14) -> Ben
+
+      wait 1h;
+      Ben -> ComeToDoctor(BenSecondVisit) -> FamilyDoctor
+      FamilyDoctor -> ExtendSickLeave(BenLeave, 21) -> HealthInsuranceFund
+      FamilyDoctor -> StayHome(Ben, 21) -> Ben
+      Ben -> ChangeAbsence(BenAbsence, 21) -> Employer
+
+      Prescription BenIbuprofen { patient: Ben; drug: Ibuprofen; }
+      FamilyDoctor -> Prescribe(BenIbuprofen) -> PrescriptionCentre
+      PrescriptionCentre -> InteractionWarning(BenIbuprofen, Warfarin) -> FamilyDoctor
+      FamilyDoctor -> WithdrawPrescription(BenIbuprofen) -> PrescriptionCentre
+      FamilyDoctor -> TakeThis(Paracetamol) -> Ben
+
+      wait 1h;
+      Ben -> AskForDrug(Ben, Paracetamol) -> Pharmacy
+      Purchase BenBuysParacetamol { patient: Ben; drug: Paracetamol; }
+      Pharmacy -> SellDrug(BenBuysParacetamol) -> Ben
+    }
+
+    // The answer waits in the system until the family doctor opens it on day 21.
+    story Day16SpecialistAnswers at 15d + 14h {
+      Specialist -> AnswerReferral(
+        BenReferral,
+        AtrialFibrillation,
+        "no asthma; takes warfarin"
+      ) -> HealthInformationSystem
+    }
+
+    // Goes wrong: ibuprofen needs no prescription, so nothing compares it with the warfarin.
+    story Day17BackStillHurts at 16d + 18h {
+      Ben -> AskForDrug(Ben, Ibuprofen) -> Pharmacy
+      Purchase BenBuysIbuprofen { patient: Ben; drug: Ibuprofen; }
+      Pharmacy -> SellDrug(BenBuysIbuprofen) -> Ben
+    }
+
+    // Goes wrong: Ben works again from day 19, and tells only the employer.
+    story Day18GoesBackToWork at 17d + 16h {
+      Ben -> ChangeAbsence(BenAbsence, 18) -> Employer
+    }
+
+    story Day21SickLeaveEnds at 20d + 8h {
+      DoctorVisit BenLastVisit { record: BenRecord; }
+      Ben -> AskForVisit(BenLastVisit, "well again") -> FamilyDoctor
+      FamilyDoctor -> ConfirmVisit(BenLastVisit, 21) -> Ben
+
+      wait 1h;
+      Ben -> ComeToDoctor(BenLastVisit) -> FamilyDoctor
+      FamilyDoctor -> ConfirmDiagnosis(BenHeart) -> Ben
+      FamilyDoctor -> RuleOut(BenAsthma, BenReferral.answer) -> Ben
+      FamilyDoctor -> CloseSickLeave(BenLeave, 21) -> HealthInsuranceFund
+      wait 1d;
+      HealthInsuranceFund -> SickLeaveClosed(BenLeave) -> Employer
+      wait 2d;
+      Employer -> PaySickDays(BenLeave, BenLeave.employerPays) -> Ben
+      Employer -> AddWage(BenLeave, 1800) -> HealthInsuranceFund
+      wait 3d;
+      HealthInsuranceFund -> PayBenefit(BenBenefit, BenLeave.fundPays) -> Ben
+    }
+  }
+}

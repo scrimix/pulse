@@ -226,7 +226,7 @@ scenarios for "../shop.pulse" {
   scenario AnnBuysALamp {
     story Order at 10min {
       Ann -> PlaceOrder(AnnCart) -> Checkout
-      Order AnnOrder { cart: AnnCart; total: 80; }     // comes into being with the next message
+      Order AnnOrder { cart: AnnCart; total: 80; }     // comes into being with the next message, or on its own at the end of a story
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       wait 4h;
     }
@@ -256,3 +256,20 @@ Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann   // in a story: wha
 Start with the few constraints whose breach costs somebody something (shipped unpaid, oversold, paid and nothing received). No invented deadlines.
 
 The run reports lines that do not fit their message type, messages that arrive in the wrong state, senders that name something nobody told them about, and values that contradict the record. A constraint that counts things may filter: `sum(map(o in Order where o.items == Reserved: …))`.
+
+A device described in a `knowledge` block is told what to do like anyone else, and can speak (`Reading` is an ordinary message). Its actions are the messages; whoever sends one must know that knowledge. `reads: Battery` sees it live. A story can repeat:
+
+```
+knowledge Batteries {
+  device Battery { state charge: Number; action supplyGrid(power: Number, until: Number) { … } }
+  message Reading { battery: id Battery; charge: Number; }
+}
+entity FleetBattery { battery: id Battery; charge: Number from Reading mirrors battery.charge; }  // the run measures how stale it is
+
+story Readings at 0s every 30min {
+  AnnBattery -> Reading(AnnBattery, AnnBattery.charge) -> Aggregator
+}
+Aggregator -> supplyGrid(AnnShare.power, Evening.end) -> AnnBattery
+```
+
+Several modules can keep their own copy of what one message says (`from Reading` at the aggregator and at the home). Each keeps it only if it took part in that message, so leaving out a receiver shows what happens when somebody is not told.

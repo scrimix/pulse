@@ -50,8 +50,8 @@ export interface ModuleDef {
 /** The states of an entity (`Cargo.status`) and the allowed moves between them. The first state is initial. */
 export interface LifecycleDef { kind: string; field: string; states: string[]; transitions: Transition[] }
 
-/** A message between modules, or a signal: sent by the world, from a device or node (`emit`). */
-export interface MessageDef { name: string; signal: boolean; fields: FieldDecl[] }
+/** A message between modules, or a signal: sent by the world, from a device or node (`emit`). `device`: an action of that kind of device, told to it in a story. */
+export interface MessageDef { name: string; signal: boolean; device?: string; fields: FieldDecl[] }
 /** Who tells whom, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; story: string }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
@@ -120,7 +120,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   };
   for (const decl of system.decls) if (decl.d === 'domain') {
     const names = (of: string[]) => new Set(decl.body.filter((inner) => of.includes(inner.d)).map((inner) => inner.name));
-    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, names: names(['entity', 'type', 'enum']), messages: names(['message']) });
+    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, names: names(['entity', 'device', 'type', 'enum']), messages: names(['message']) });
   }
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) {
     switch (decl.d) {
@@ -139,6 +139,13 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
       case 'message': model.messages.set(decl.name, { name: decl.name, signal: decl.signal, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
     }
+  }
+  // A device that is part of the domain is told what to do like anyone else: each of its actions is a message to it.
+  for (const decl of system.decls) if (decl.d === 'domain') for (const device of decl.body) if (device.d === 'device') for (const action of device.actions) {
+    const other = model.messages.get(action.name);
+    if (other) { model.findings.push({ kind: 'model', subject: `${device.name}.${action.name}`, detail: `${action.name} is already ${other.device ? `an action of ${other.device}` : 'a message'}` }); continue; }
+    model.messages.set(action.name, { name: action.name, signal: false, device: device.name, fields: action.params.map((param) => ({ ...param, state: false, at: device.at })) });
+    model.domains.get(decl.name)!.messages.add(action.name);
   }
   // `status: lifecycle;` starts in the first state of `lifecycle Order { … }`.
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) if (decl.d === 'lifecycle') {
@@ -164,6 +171,11 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   for (const module of model.modules.values()) for (const name of module.writes.filter(direct)) {
     const [kind, field] = name.split('.');
     model.knowledge.set(name, { name, owner: module.name, facts: [{ kind, field, src: name }], doc: '' });
+  }
+  // What a device does is the world's: `reads: Battery` sees it live.
+  for (const module of model.modules.values()) for (const name of module.reads.filter(direct)) {
+    const [kind, field] = name.split('.');
+    if (model.kinds.get(kind)!.tag === 'device' && !itemFor(model, kind, field ?? '')) model.knowledge.set(name, { name, owner: 'world', facts: [{ kind, field, src: name }], doc: '' });
   }
   // A read is of the item that holds it: `reads: Product.price` is part of Catalog's `Product`.
   for (const module of model.modules.values()) module.reads = [...new Set(module.reads.map((name) => {
@@ -521,11 +533,16 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
   for (const flow of model.flows) for (const end of [flow.from, ...flow.to]) {
     if (!model.modules.has(end) && !model.kinds.has(end)) finding(`${flow.story}, line ${flow.line}`, `${end} is not a module or a person`);
   }
+  for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new') {
+    finding(`${story.name}, line ${line.instance.loc.line}`, `${line.instance.name} would come into being again each time the story repeats`);
+  }
   // The lines against the message types.
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     const where = `${story.name}, line ${line.at.line}`;
     const fields = model.messages.get(line.message)?.fields;
     if (!fields) { finding(where, `message ${line.message} is not defined`); continue; }
+    const { device } = model.messages.get(line.message)!;
+    if (device) for (const to of line.to) if (partyOf(model, to) !== device) finding(where, `${line.message} is an action of ${device}; ${to} is not one`);
     if (fields.length !== line.values.length) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
     else fields.forEach((field, k) => {
       const value = line.values[k];
@@ -545,21 +562,23 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
       if (!module.knows.includes(domain)) model.findings.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
     }
   }
-  // What a message changes is kept by the fact's owner, so the owner must send or hear it.
-  const keeps = (kind: string, field: string, message: string) => {
+  // What a message changes is kept by the fact's owner, so the owner must send or hear it. When several
+  // modules each keep a copy of what it says, one of them is enough: who was not told is what a scenario shows.
+  const keepers = (message: string) => [...model.kinds.values()].flatMap((kind) => kind.fields.filter((f) => f.from?.includes(message)).map((f) => itemFor(model, kind.name, f.name)?.owner));
+  const keeps = (kind: string, field: string, message: string, copies: (string | undefined)[] = []) => {
     const def = model.messages.get(message);
     const flows = model.flows.filter((flow) => flow.message === message);
     if (!def || !flows.length) return; // this scenario does not play it
     if (!isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
     const owner = itemFor(model, kind, field)?.owner;
     if (!owner) finding(`${kind}.${field}`, 'has no owner');
-    else if (flows.some((flow) => flow.from !== owner && !flow.to.includes(owner))) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
+    else if (flows.some((flow) => ![owner, ...copies].some((party) => party && (flow.from === party || flow.to.includes(party))))) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
   };
   for (const lifecycle of model.lifecycles.values()) {
     for (const message of new Set(lifecycle.transitions.flatMap((t) => ('on' in t.cause ? [t.cause.on] : [])))) keeps(lifecycle.kind, lifecycle.field, message);
   }
   for (const kind of model.kinds.values()) for (const field of kind.fields) for (const message of field.from ?? []) {
-    keeps(kind.name, field.name, message);
+    keeps(kind.name, field.name, message, keepers(message));
     const def = model.messages.get(message);
     const values = def ? carries(model, def, field).length : 1;
     if (values !== 1) finding(`${kind.name}.${field.name}`, `${message} carries ${values || 'no'} values it could keep; one is needed`);

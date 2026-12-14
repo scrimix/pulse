@@ -1,0 +1,71 @@
+// Failures: Ben cooks with the energy that was sold to the grid.
+scenarios for "../battery-fleet.pulse" {
+  // 8 kW for an hour are sold from two batteries. The scenarios below start here.
+  scenario EveningIsSold {
+    run until 30min;
+
+    // Uses little in the evening.
+    Resident Ann;
+    Battery AnnBattery { capacity: 10; maxPower: 5; charge: 8; }
+    Home AnnHome { resident: Ann; battery: AnnBattery; keepForGrid: 0; }
+    FleetBattery AnnInFleet { battery: AnnBattery; charge: 8; }
+    // Does everything at the last moment.
+    Resident Ben;
+    Battery BenBattery { capacity: 10; maxPower: 5; charge: 5; }
+    Home BenHome { resident: Ben; battery: BenBattery; keepForGrid: 0; }
+    FleetBattery BenInFleet { battery: BenBattery; charge: 5; }
+
+    story Readings at 0s every 30min {
+      AnnBattery -> Reading(AnnBattery, AnnBattery.charge) -> Aggregator
+      BenBattery -> Reading(BenBattery, BenBattery.charge) -> Aggregator
+    }
+
+    story Sell at 5min {
+      Offer Evening { power: 8; start: 1h; end: 2h; }
+      Share AnnShare { offer: Evening; battery: AnnBattery; power: 4; }
+      Share BenShare { offer: Evening; battery: BenBattery; power: 4; }
+      Aggregator -> OfferPower(Evening) -> GridOperator
+      GridOperator -> OfferAccepted(Evening) -> Aggregator
+    }
+  }
+
+  // Nobody tells Ben's home what was sold, so it cooks with it, and the aggregator does not notice.
+  scenario HomeNotTold extends EveningIsSold {
+    run until 150min;
+
+    story Cook at 31min {
+      Ben -> StartCooking(BenHome) -> HomeManager
+      HomeManager -> supplyHouse(5, 57min) -> BenBattery
+    }
+
+    story Deliver at 59min {
+      GridOperator -> DeliverPower(Evening) -> Aggregator
+      Aggregator -> supplyGrid(AnnShare.power, Evening.end) -> AnnBattery
+      Aggregator -> supplyGrid(BenShare.power, Evening.end) -> BenBattery
+      wait 1h;
+      wait 1min;
+      GridOperator -> PowerMissing(Evening) -> Aggregator
+    }
+  }
+
+  // Ben's home keeps the energy, but Ben cooks while the battery is delivering.
+  scenario CooksDuringDelivery extends EveningIsSold {
+    run until 100min;
+
+    story Keep at 6min {
+      Aggregator -> KeepForGrid(AnnBattery, AnnShare.energy) -> HomeManager
+      Aggregator -> KeepForGrid(BenBattery, BenShare.energy) -> HomeManager
+    }
+
+    story Deliver at 59min {
+      GridOperator -> DeliverPower(Evening) -> Aggregator
+      Aggregator -> supplyGrid(AnnShare.power, Evening.end) -> AnnBattery
+      Aggregator -> supplyGrid(BenShare.power, Evening.end) -> BenBattery
+    }
+
+    story Cook at 70min {
+      Ben -> StartCooking(BenHome) -> HomeManager
+      HomeManager -> supplyHouse(2, 90min) -> BenBattery
+    }
+  }
+}

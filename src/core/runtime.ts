@@ -412,16 +412,46 @@ class Runtime {
   /** A story's messages follow each other a second apart, on its own clock; `wait` lets time pass. */
   private scheduleStories(): void {
     for (const story of this.model.scenario.stories) {
-      let time = this.num(this.staticEval(story.start));
-      let born: Extract<StoryLine, { l: 'new' }>[] = [];
-      for (const line of story.lines) {
-        if (line.l === 'wait') time += this.num(this.staticEval(line.over));
-        else if (line.l === 'new') born.push(line);
-        else {
-          this.tell(line, born, time);
-          born = [];
-          time += 1;
+      const start = this.num(this.staticEval(story.start));
+      const every = story.every ? this.num(this.staticEval(story.every)) : 0;
+      if (story.every && every <= 0) throw new Error(`story ${story.name}: every ${show(every)}: the period must be positive`);
+      for (let again = start; again <= this.until + 1e-9; again += every) {
+        let time = again;
+        let born: Extract<StoryLine, { l: 'new' }>[] = [];
+        for (const line of story.lines) {
+          if (line.l === 'wait') time += this.num(this.staticEval(line.over));
+          else if (line.l === 'new') born.push(line);
+          else {
+            this.tell(line, born, time);
+            born = [];
+            time += 1;
+          }
         }
+        // After the last message there is no next one to come with: it happens on its own.
+        const last = born;
+        if (last.length) {
+          const { kind } = last[0].instance;
+          const owner = this.ownerOf(kind, this.model.kinds.get(kind)?.fields[0]?.name ?? '');
+          this.schedule(time, { kind: 'decision', label: `new ${last.map((l) => l.instance.name).join(', ')}`, module: owner }, () => {
+            const problems: string[] = [];
+            this.bringIn(last, problems);
+            if (problems.length) this.knowledgeViolations.push({ module: owner ?? story.name, rule: story.name, time: this.now, event: this.current!.index, problems });
+          });
+        }
+        if (!every) break;
+      }
+    }
+  }
+
+  /** Things written in a story come into being. */
+  private bringIn(born: Extract<StoryLine, { l: 'new' }>[], problems: string[]): void {
+    for (const { instance } of born) {
+      if (this.state.has(instance.name)) { problems.push(`${instance.name} already exists`); continue; }
+      const step = { s: 'create' as const, kind: instance.kind, name: instance.name, fields: instance.fields, at: instance.loc, src: `${instance.kind} ${instance.name}` };
+      this.create(step, this.live(), undefined, problems);
+      for (const w of this.current!.writes) if (w.entity === instance.name) w.module = this.ownerOf(instance.kind, w.field);
+      for (const field of this.model.kinds.get(instance.kind)?.fields ?? []) {
+        if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) this.checkFormula(instance.name, field.name);
       }
     }
   }
@@ -435,14 +465,7 @@ class Runtime {
     };
     this.schedule(time, meta, () => {
       const problems: string[] = [];
-      for (const { instance } of born) {
-        const step = { s: 'create' as const, kind: instance.kind, name: instance.name, fields: instance.fields, at: instance.loc, src: `${instance.kind} ${instance.name}` };
-        this.create(step, this.live(), undefined, problems);
-        for (const w of this.current!.writes) if (w.entity === instance.name) w.module = this.ownerOf(instance.kind, w.field);
-        for (const field of model.kinds.get(instance.kind)?.fields ?? []) {
-          if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) this.checkFormula(instance.name, field.name);
-        }
-      }
+      this.bringIn(born, problems);
       const def = model.messages.get(type);
       const payload: Record<string, Value> = {};
       const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [], literals: new Set() } : undefined;
@@ -462,7 +485,11 @@ class Runtime {
       const lookedUp = (quoted?.reads ?? []).filter((read) => !this.told.has(`${from}|${read.entity}.${read.field}`));
       this.judgeTelling(from, to, type, payload, ctx, problems);
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
-      this.keep(type, payload);
+      this.keep(type, payload, [from, ...to]);
+      // Told to a device, it is done (a line that does not fit the action does nothing; the static checks say why).
+      if (def?.device && line.values.length === def.fields.length) for (const receiver of to) {
+        if (this.state.get(receiver)?.kind === def.device) this.command(receiver, type, def.fields.map((f) => payload[f.name] ?? null), ctx?.module);
+      }
       if (ctx) this.checkKnowledge({ src: line.src } as Rule, ctx, problems);
       else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
     });
@@ -485,9 +512,10 @@ class Runtime {
     const needs = ctx ? this.model.modules.get(ctx.module)!.reads : [];
     const looksUp = (kind: string, field?: string) => needs.some((item) => this.model.knowledge.get(item)?.facts.some((f) =>
       isSubtype(this.model, kind, f.kind) && (!field || !f.field || f.field === field)));
+    const writes = (kind: string) => this.model.kinds.get(kind)!.fields.some((f) => this.ownerOf(kind, f.name) === from);
     const things = this.things(payload);
     for (const id of things) {
-      if (this.named.has(id) && !heard(from).has(id) && !looksUp(this.state.get(id)!.kind)) problems.push(`names ${id}, which nobody told ${from} about`);
+      if (id !== from && this.named.has(id) && !heard(from).has(id) && !looksUp(this.state.get(id)!.kind) && !writes(this.state.get(id)!.kind)) problems.push(`names ${id}, which nobody told ${from} about`);
       this.named.add(id);
       for (const party of [from, ...to]) heard(party).add(id);
     }
@@ -498,6 +526,9 @@ class Runtime {
       const whole = this.state.get(value.ref)!;
       for (const field of this.model.kinds.get(whole.kind)!.fields) {
         if (field.lifecycle || this.ownerOf(whole.kind, field.name) === from) continue;
+        // Nor does what it was told, or wrote itself, as long as that still holds.
+        const known = this.told.get(`${from}|${value.ref}.${field.name}`);
+        if (known !== undefined && deepEqual(known, whole.fields[field.name] ?? null)) continue;
         ctx.reads.push({ entity: value.ref, kind: whole.kind, field: field.name, value: whole.fields[field.name] ?? null });
       }
     }
@@ -511,8 +542,11 @@ class Runtime {
       for (const [name, said] of Object.entries(payload)) {
         const field = kind?.fields.find((f) => f.name === name);
         if (!field || (isRef(said) && !things.includes(id))) continue; // the id that leads to the record says nothing about it
+        // Said of the thing it names (a sick leave's last day), not of another record with such a field (the employer's).
+        if (!things.includes(id) && things.some((thing) => this.model.kinds.get(this.state.get(thing)!.kind)?.fields.some((f) => f.name === name))) continue;
         if (!field.from?.includes(type)) {
-          const actual = this.state.get(id)!.fields[name] ?? null;
+          const kept = this.state.get(id)!.fields[name] ?? null;
+          const actual = isMotion(kept) ? motionValue(kept.motion, this.now) : kept;
           if (!deepEqual(said, actual)) problems.push(`says ${id}.${name} is ${this.show(said)}; the record says ${this.show(actual)}`);
           const owns = this.ownerOf(kind!.name, name) === from;
           if (ctx && (owns || looksUp(kind!.name, name) || !this.told.has(`${from}|${id}.${name}`))) ctx.reads.push({ entity: id, kind: kind!.name, field: name, value: actual });
@@ -545,18 +579,26 @@ class Runtime {
     return undefined;
   }
 
-  /** Records what a message says: fields declared `from` it, and lifecycles that move `on` it. */
-  private keep(type: string, payload: Record<string, Value>): void {
+  /**
+   * Records what a message says: fields declared `from` it, and lifecycles that move `on` it. Several
+   * modules can each keep their own copy of what one message says; who does not take part keeps nothing.
+   */
+  private keep(type: string, payload: Record<string, Value>, parties: string[]): void {
     const def = this.model.messages.get(type);
     if (!def) return;
     const named = this.things(payload);
     const subject = (kind: string) => this.subjectOf(named, kind);
     for (const kind of this.model.kinds.values()) for (const field of kind.fields) for (const source of field.from ?? []) {
       const id = source === type ? subject(kind.name) : undefined;
-      if (!id) continue;
+      const owner = this.ownerOf(kind.name, field.name);
+      if (!id || (owner && !parties.includes(owner))) continue;
       const before = this.state.get(id)!.fields[field.name] ?? null;
-      const said = this.copied(field.type, payload[carries(this.model, def, field)[0]] ?? null, id, kind.name, field.name);
-      this.write(id, field.name, field.type.t === 'list' ? [...(Array.isArray(before) ? before : []), said] : said, this.ownerOf(kind.name, field.name));
+      const name = carries(this.model, def, field)[0];
+      const value = payload[name] ?? null;
+      // Told the whole thing (`record: PatientRecord`), there is nothing to look up; told which one (`id`), there is.
+      const whole = def.fields.find((f) => f.name === name)?.type.t === 'named';
+      const said = whole ? this.copyOf(field.type, value) : this.copied(field.type, value, id, kind.name, field.name);
+      this.write(id, field.name, field.type.t === 'list' ? [...(Array.isArray(before) ? before : []), said] : said, owner);
     }
     for (const lifecycle of this.model.lifecycles.values()) {
       const moves = lifecycle.transitions.filter((t) => 'on' in t.cause && t.cause.on === type);

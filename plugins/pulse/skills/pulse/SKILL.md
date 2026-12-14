@@ -33,7 +33,7 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 4. **Run, read and revise.** Run every scenario. For each finding, decide whether it is a design flaw (keep the scenario as evidence and revise the design in a "sketch 2" variation or a system change) or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Report** what ran and what it showed, the design question each finding raises, and the assumptions and holes.
 
-Start with the language reference: [references/language.md](references/language.md). For a sense of the grain, see the worked examples in [references/examples.md](references/examples.md).
+Start with the language reference: [references/language.md](references/language.md). For a sense of the grain, see the worked examples in [references/examples.md](references/examples.md). Before showing a model to anyone, check it against [references/mistakes.md](references/mistakes.md): a clean run does not mean the model is right.
 
 ## Running models
 
