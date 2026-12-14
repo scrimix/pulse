@@ -33,9 +33,31 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
 6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
-7. **Keep the history.** In the model's `history.md`: what each sketch got wrong, how it was found (a run, or the designer's words), what changed and what was rejected. Corrections by the designer are the most valuable part, since no run would have found them. The `.pulse` files describe the current design, so do not repeat it there.
+7. **Save the edits, not only the final version** (see below).
 
 Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`.
+
+## Save how the design changed
+
+The final model shows what was decided. It does not show the work, or which assumptions broke on the way, and that is often worth more: the next person would make the same assumptions again. So every change to the design goes into the model's `history.md` when it happens, without being asked, and before the old lines are overwritten:
+- what was there, with the wrong lines as they were;
+- what was assumed, and why it seemed right;
+- what broke it: a finding of a run, or the designer's own words;
+- what it became, and what was rejected.
+
+Corrections by the designer matter most, since no run would have found them. Keep wrong versions that ran clean, and your own mistakes. If a fix turns out wrong later, add that; do not rewrite the earlier entry. Guesses nobody has confirmed yet are listed too, so that it shows when one of them breaks. Spelling and formatting do not belong here, and neither does a description of the current design, which is in the `.pulse` files.
+
+The form is free. One that works:
+
+````markdown
+### Corrected: the item is freed when the card is declined
+```
+PaymentProvider -> HoldRefused(DanOrder, "not enough money") -> Payments
+```
+**Assumed:** a declined card needs no answer, because the order simply does not go on.
+**Broke:** in the run the item stayed reserved, and nobody else could buy it.
+**Now:** a reservation lasts 30 minutes, then the order is refused. Rejected: freeing the item at once, since the customer may try another card.
+````
 
 ## What to read
 
