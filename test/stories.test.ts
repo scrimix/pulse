@@ -13,14 +13,40 @@ describe('stories', () => {
     expect(findings(ann('SupplyDelivered(3 Chair)', 'SupplyDelivered(Chair)'))).toContain('SupplyDelivered carries product, quantity; given 1 value');
     expect(findings(ann('AddToCart(AnnCart, Chair)', 'AddToCart(AnnCart, Chiar)'))).toContain('AddToCart.product is Product; given a word');
     expect(findings(ann('Ann -> PlaceOrder(', 'Ann -> PlaceOrdr('))).toContain('message PlaceOrdr is not defined');
-    expect(findings(ann('ProductPage(Lamp, Lamp.price', 'ProductPage(Lamp, Lmp.price'))).toEqual(['ProductPage.price is Number; given a word']);
+    expect(findings(ann('ShowProduct(Lamp, Lamp.price', 'ShowProduct(Lamp, Lmp.price'))).toEqual(['ShowProduct.price is Number; given a word']);
   });
 
   test('a value from a fixed list must be one of the list, and requires the knowledge that defines it', () => {
-    const page = 'ProductPage(Chair, Chair.price, ChairStock.availability)';
-    expect(findings(ann(page, 'ProductPage(Chair, Chair.price, InStok)'))).toEqual(['ProductPage.availability is InStock, FewLeft, NoneLeft; given InStok']);
-    expect(findings(ann(page, 'ProductPage(Chair, Chair.price, "in stock")'))).toEqual(['ProductPage.availability is Availability; given Text']);
-    expect(findings(ann('knows: Products, Stock;', 'knows: Products;'))).toContainEqual(expect.stringContaining('ProductPage carries Availability'));
+    const shown = 'ShowStock(Chair, ChairStock.availability)';
+    expect(findings(ann(shown, 'ShowStock(Chair, InStok)'))).toEqual(['ShowStock.availability is InStock, FewLeft, NoneLeft; given InStok']);
+    expect(findings(ann(shown, 'ShowStock(Chair, "in stock")'))).toEqual(['ShowStock.availability is Availability; given Text']);
+    expect(findings(ann('Warehouse -> ShowStock(Chair', 'Catalog -> ShowStock(Chair'))).toContainEqual(expect.stringContaining('must know Warehousing'));
+  });
+
+  test('a formula needs the same knowledge as anything else a module does', () => {
+    const outside = (r: ReturnType<typeof ann>) => r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`);
+    expect(outside(ann('', ''))).toEqual([]);
+    // Checkout adds up the prices Catalog keeps; Warehouse counts the items in Checkout's orders.
+    expect(outside(ann('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;'))).toEqual(['Checkout: reads Lamp.price = 80, outside its knowledge; reads Chair.price = 100, outside its knowledge']);
+    for (const module of ['Warehouse', 'OrderDesk']) { // OrderDesk copies them to the invoice
+      expect(outside(ann(new RegExp(`(module ${module} \\{[^}]*)reads: Order;`), '$1')).join()).toContain(`${module}: reads AnnOrder.items = `);
+    }
+    // Catalog cannot quote the stock Warehouse keeps.
+    expect(outside(ann('ShowProduct(Lamp, Lamp.price, Lamp.description)', 'ShowProduct(Lamp, LampStock.left, Lamp.description)'))[0]).toContain('reads LampStock.left = 10, outside its knowledge');
+  });
+
+  test('a diagram names modules that exist, and leaves none out', () => {
+    expect(findings(ann('Catalog at (29, 72);', 'Catalogue at (29, 72);'))).toEqual(['has a place in the diagram but does not exist', 'has no place in the diagram']);
+    expect(() => ann('Catalog at (29, 72);', 'Catalog at (29, 160);')).toThrow(/two numbers from 0 to 100/);
+  });
+
+  test('an order keeps its items when the cart changes after ordering', () => {
+    const r = ann('Checkout -> ReserveItems(AnnOrder) -> Warehouse', 'Checkout -> ReserveItems(AnnOrder) -> Warehouse\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout');
+    const end = r.views.at(-1)!.state;
+    expect(end.get('AnnCart')!.fields.items).toHaveLength(4);
+    expect(end.get('AnnOrder')!.fields.items).toHaveLength(3);
+    expect(end.get('AnnOrder')!.fields.total).toBe(260);
+    expect(end.get('ChairStock')!.fields.sold).toBe(1);
   });
 
   test('a message requires the knowledge it belongs to', () => {
@@ -52,8 +78,8 @@ describe('stories', () => {
   test('the report shows what each module wrote and read', () => {
     const rows = knowledgeMatrix(ann('', ''));
     const used = (module: string, item: string) => rows.find((r) => r.module === module && r.item === item)!.used;
-    expect(used('Warehouse', 'StockCount')).toEqual(['StockCount.supplied']);
-    expect(used('Website', 'Product')).toEqual(['Product.price']);
+    expect(used('Warehouse', 'Stock')).toEqual(['Stock.availability', 'Stock.product', 'Stock.supplied']);
+    expect(used('Checkout', 'Product')).toEqual(['Product.price']);
   });
 
   test('an order costs what its items cost when it is placed', () => {
@@ -62,6 +88,7 @@ describe('stories', () => {
     expect(total(play('ann-buys', 'PriceChanges')('', ''))).toBe(120);
     const later = ann('      wait 4h;\n', '      wait 4h;\n      Mia -> ChangePrice(Lamp, 95) -> Catalog\n');
     expect([later.views.at(-1)!.state.get('Lamp')!.fields.price, total(later)]).toEqual([95, 260]);
+    expect(later.views.at(-1)!.state.get('AnnOrder')!.fields.prices).toEqual([80, 80, 100]); // the invoice still adds up
   });
 
   test('a forgotten refund is found by a constraint', () => {
@@ -73,7 +100,7 @@ describe('stories', () => {
   });
 
   test('a customer nobody confirmed the order to cannot cancel it', () => {
-    const r = play('cara-cancels', 'CancelsInTime')('      Checkout -> OrderConfirmed(CaraOrder) -> Cara\n', '');
+    const r = play('cara-cancels', 'CancelsInTime')('OrderConfirmed(CaraOrder) -> Cara, OrderDesk', 'OrderConfirmed(CaraOrder) -> OrderDesk');
     expect(r.knowledgeViolations.flatMap((v) => v.problems)).toEqual(['names CaraOrder, which nobody told Cara about']);
   });
 
@@ -94,7 +121,7 @@ describe('stories', () => {
 
   test('saying something else than the record says is reported', () => {
     const r = ann('HoldMoney(AnnOrder, AnnPayment.amount)', 'HoldMoney(AnnOrder, 90)');
-    expect(ann('ProductPage(Lamp, Lamp.price', 'ProductPage(Lamp, 70').knowledgeViolations.flatMap((v) => v.problems)).toContain('says Lamp.price is 70; the record says 80');
+    expect(ann('ShowProduct(Lamp, Lamp.price', 'ShowProduct(Lamp, 70').knowledgeViolations.flatMap((v) => v.problems)).toContain('says Lamp.price is 70; the record says 80');
     expect(r.knowledgeViolations.flatMap((v) => v.problems)).toContain('says AnnPayment.amount is 90; the record says 260');
   });
 
@@ -146,33 +173,33 @@ describe('stories', () => {
     });
 
     test('NotOversold: a broken lamp that came back is not sold again', () => {
-      const again = `Checkout -> RefundRefused(CaraOrder, "broken") -> Cara
+      const again = `OrderDesk -> RefundRefused(CaraOrder, "broken") -> Cara
       Cart NewCart { customer: Cara; }
       Cara -> AddToCart(NewCart, Lamp) -> Checkout
-      Order NewOrder { cart: NewCart; }
+      Order NewOrder { cart: NewCart; address: caraHome; }
       Reservation NewReservation { order: NewOrder; }
       Checkout -> ReserveItems(NewOrder) -> Warehouse
       Warehouse -> ItemsReserved(NewOrder) -> Checkout`;
       const r = runModel('shop/sketch3/scenarios/cara-cancels.pulse', 'ReturnsItBroken', (s) =>
-        s.replace(/SupplyDelivered\(\d+ Lamp\)/, 'SupplyDelivered(1 Lamp)').replace('Checkout -> RefundRefused(CaraOrder, "broken") -> Cara', again));
+        s.replace(/SupplyDelivered\(\d+ Lamp\)/, 'SupplyDelivered(1 Lamp)').replace('OrderDesk -> RefundRefused(CaraOrder, "broken") -> Cara', again));
       expect(violated(r)).toEqual(['NotOversold/LampStock']);
     });
 
-    test('a page that shows something else than the stock is reported', () => {
-      const r = play('ben-is-late', 'LastLamp')('ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben', 'ProductPage(Lamp, Lamp.price, InStock) -> Ben');
+    test('showing something else than the stock there is, is reported', () => {
+      const r = play('ben-is-late', 'LastLamp')('ShowStock(Lamp, LampStock.availability) -> Ben', 'ShowStock(Lamp, InStock) -> Ben');
       expect(problems(r)).toEqual(['says LampStock.availability is InStock; the record says FewLeft']);
     });
 
     test('nobody can give a calculated value', () => {
-      expect(findings(ann('StockCount LampStock { product: Lamp; }', 'StockCount LampStock { product: Lamp; left: 99; }'))[0]).toMatch(/^is calculated \(sum\(supplied\) - reserved - sold\)/);
+      expect(findings(ann('Stock LampStock { product: Lamp; }', 'Stock LampStock { product: Lamp; left: 99; }'))[0]).toMatch(/^is calculated \(sum\(supplied\) - reserved - sold\)/);
     });
   });
 
   test('one event per message, however many hear it', () => {
     const r = play('shop-fails', 'LampIsMissing')('', '');
     const event = r.events.find((e) => e.label.includes('ItemsMissing'))!;
-    expect(event.to).toEqual(['Checkout']);
-    expect(r.messages.filter((m) => m.type === 'ItemsMissing').map((m) => m.to)).toEqual(['Checkout']);
+    expect(event.to).toEqual(['OrderDesk']);
+    expect(r.messages.filter((m) => m.type === 'ItemsMissing').map((m) => m.to)).toEqual(['OrderDesk']);
   });
 
   test('story lines are formatted with single spaces and need no semicolon', () => {

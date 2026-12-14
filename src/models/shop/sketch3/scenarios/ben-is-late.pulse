@@ -7,26 +7,28 @@ scenarios for "../shop.pulse" {
     // Supplies what the shop sells.
     Supplier Mia;
     // The ordinary buyer.
-    Customer Ann { address: annHome; }
+    Customer Ann;
     // Always acts at the last moment.
-    Customer Ben { address: benHome; }
-    Product Lamp;
-    StockCount LampStock { product: Lamp; }
-    Cart AnnCart { customer: Ann; }
-    Cart BenCart { customer: Ben; }
+    Customer Ben;
 
     story Supply at 0s {
+      Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+
+      Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(1 Lamp) -> Warehouse
     }
 
     story AnnGetsIt at 10min {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
+
+      Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       wait 1min;
-      Ann -> PlaceOrder(AnnCart) -> Checkout
+      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      Order AnnOrder { cart: AnnCart; }
+      Order AnnOrder { cart: AnnCart; address: annHome; }
       Reservation AnnReservation { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
@@ -36,17 +38,22 @@ scenarios for "../shop.pulse" {
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
-      Checkout -> PackOrder(AnnOrder) -> Warehouse
-      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+
+      OrderFile AnnFile { order: AnnOrder; }
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
+      OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }
 
     story BenIsTooLate at 11min {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
+
+      Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       wait 1min;
-      Ben -> PlaceOrder(BenCart) -> Checkout
+      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
-      Order BenOrder { cart: BenCart; }
+      Order BenOrder { cart: BenCart; address: benHome; }
       Reservation BenReservation { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> SoldOut(BenOrder) -> Checkout
@@ -59,16 +66,18 @@ scenarios for "../shop.pulse" {
     run until 2d;
 
     story Restock at 1d {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
       Mia -> SupplyDelivered(5 Lamp) -> Warehouse
       wait 1h;
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
       Cart BenNewCart { customer: Ben; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
-      Ben -> PlaceOrder(BenNewCart) -> Checkout
+      Ben -> PlaceOrder(BenNewCart, benHome) -> Checkout
 
-      Order BenNewOrder { cart: BenNewCart; }
+      Order BenNewOrder { cart: BenNewCart; address: benHome; }
       Reservation BenNewReservation { order: BenNewOrder; }
       Checkout -> ReserveItems(BenNewOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
@@ -78,8 +87,10 @@ scenarios for "../shop.pulse" {
       Payments -> HoldMoney(BenNewOrder, BenNewPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
       Payments -> PaymentSecured(BenNewOrder) -> Checkout
-      Checkout -> PackOrder(BenNewOrder) -> Warehouse
-      Checkout -> OrderConfirmed(BenNewOrder) -> Ben
+
+      OrderFile BenNewFile { order: BenNewOrder; }
+      Checkout -> OrderConfirmed(BenNewOrder) -> Ben, OrderDesk
+      OrderDesk -> PackOrder(BenNewOrder) -> Warehouse
     }
   }
 
@@ -90,23 +101,26 @@ scenarios for "../shop.pulse" {
     // Supplies what the shop sells.
     Supplier Mia;
     // Always acts at the last moment.
-    Customer Ben { address: benHome; }
-    Product Lamp;
-    StockCount LampStock { product: Lamp; }
-    Cart BenCart { customer: Ben; }
+    Customer Ben;
 
     story Supply at 0s {
+      Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+
+      Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
     story Order at 10min {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
+
+      Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       wait 1min;
-      Ben -> PlaceOrder(BenCart) -> Checkout
+      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
-      Order BenOrder { cart: BenCart; }
+      Order BenOrder { cart: BenCart; address: benHome; }
       Reservation BenReservation { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
@@ -125,7 +139,7 @@ scenarios for "../shop.pulse" {
       Checkout -> StopPayment(BenOrder) -> Payments
       PaymentProvider -> MoneyHeld(BenOrder) -> Payments
       Payments -> ReleaseHold(BenOrder) -> PaymentProvider
-      Checkout -> OrderCancelled(BenOrder, "not paid in time") -> Ben
+      Checkout -> OrderRefused(BenOrder, "not paid in time") -> Ben
     }
   }
 }

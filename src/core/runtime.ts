@@ -33,7 +33,8 @@ export interface TraceEvent {
   reads?: EventRead[];
 }
 
-export interface EventRead { item?: string; fact: string; outside: boolean }
+/** `module`: who read it. */
+export interface EventRead { item?: string; fact: string; outside: boolean; module: string }
 
 export interface MessageRecord {
   id: number;
@@ -436,10 +437,15 @@ class Runtime {
         const step = { s: 'create' as const, kind: instance.kind, name: instance.name, fields: instance.fields, at: instance.loc, src: `${instance.kind} ${instance.name}` };
         this.create(step, this.live(), undefined, problems);
         for (const w of this.current!.writes) if (w.entity === instance.name) w.module = this.ownerOf(instance.kind, w.field);
+        for (const field of model.kinds.get(instance.kind)?.fields ?? []) {
+          if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) this.checkFormula(instance.name, field.name);
+        }
       }
       const def = model.messages.get(type);
       const payload: Record<string, Value> = {};
-      line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.workOut(value); });
+      const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [], literals: new Set() } : undefined;
+      const quoted: Ctx | undefined = ctx && { module: from, reads: [], literals: new Set() };
+      line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.workOut(value, undefined, quoted); });
       // `LampStock.availability` in the line: show what it was at that moment.
       line.values.forEach((value, k) => {
         if (value.k === 'member') this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${this.show(payload[def?.fields[k]?.name ?? `value${k + 1}`])}`);
@@ -450,8 +456,10 @@ class Runtime {
       }
       // What comes into being with a message is known to everyone who takes part in it.
       for (const { instance } of born) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
-      const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [], literals: new Set() } : undefined;
+      // What the line itself looks up counts as read, unless somebody told the sender.
+      const lookedUp = (quoted?.reads ?? []).filter((read) => !this.told.has(`${from}|${read.entity}.${read.field}`));
       this.judgeTelling(from, to, type, payload, ctx, problems);
+      for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
       this.keep(type, payload);
       if (ctx) this.checkKnowledge({ src: line.src } as Rule, ctx, problems);
       else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
@@ -598,13 +606,25 @@ class Runtime {
       if (deepEqual(was, after)) continue;
       this.current!.writes.push({ entity: id, field, before: was, after });
       this.writeLog.push({ index: this.current!.index, entity: id, field, after });
+      this.checkFormula(id, field);
     }
   }
 
+  /** Whoever writes a field works out its formula, and has to know what the formula reads. */
+  private checkFormula(id: string, name: string): void {
+    const { kind } = this.state.get(id)!;
+    const init = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)?.init;
+    const module = this.ownerOf(kind, name);
+    if (!init || !module || !this.model.flows.length) return;
+    const ctx: Ctx = { module, reads: [], literals: new Set() };
+    this.workOut(init, id, ctx);
+    this.checkKnowledge({ src: `${kind}.${name} = ${init.src}` } as Rule, ctx, []);
+  }
+
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
-  private workOut(e: Expr, self?: string): Value {
+  private workOut(e: Expr, self?: string, ctx?: Ctx): Value {
     try {
-      return this.eval(e, this.live(new Map(), self));
+      return this.eval(e, { ...this.live(new Map(), self), ctx });
     } catch (error) {
       if (error instanceof EvalError) return null;
       throw error;
@@ -1228,7 +1248,7 @@ class Runtime {
       const fact = `${read.kind}.${read.field}${read.field === 'location' ? ` = ${show(read.value)}` : ''}`;
       const reads = (this.current!.reads ??= []);
       const holder = item ?? [...model.knowledge.values()].find((k) => k.facts.some((f) => this.factMatches(f, read)))?.name;
-      if (!reads.some((r) => r.item === holder && r.fact === fact)) reads.push({ item: holder, fact, outside: !item });
+      if (!reads.some((r) => r.item === holder && r.fact === fact && r.module === ctx.module)) reads.push({ item: holder, fact, outside: !item, module: ctx.module });
       if (!item) {
         problems.push(`reads ${read.entity}.${read.field} = ${show(read.value)}, outside its knowledge`);
         continue;

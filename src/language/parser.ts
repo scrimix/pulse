@@ -505,6 +505,7 @@ class Parser {
     const areas: LayoutFile['areas'] = [];
     const edges: Edge[] = [];
     const groups: LayoutFile['groups'] = [];
+    const places: LayoutFile['places'] = [];
     while (!this.isP('}')) {
       if (this.isW('map') && this.isP('{', 1)) {
         this.i += 2;
@@ -535,7 +536,8 @@ class Parser {
           edges.push({ from, to, by, src: this.src(start).replace(/;$/, ''), at });
         }
         this.punct('}');
-      } else if (this.isW('area') && this.peek()?.kind === 'name' && this.isP(':', 2)) {
+      } else if (this.isW('diagram') && this.isP('{', 1)) places.push(...this.diagram());
+      else if (this.isW('area') && this.peek()?.kind === 'name' && this.isP(':', 2)) {
         this.i++;
         const area = this.ident();
         this.punct(':');
@@ -545,7 +547,32 @@ class Parser {
     }
     this.punct('}');
     this.end();
-    return { name, instances, areas, edges, groups };
+    return { name, instances, areas, edges, groups, places };
+  }
+
+  /** `diagram { Checkout at (50, 40); … }`, in a layout file */
+  private diagram(): LayoutFile['places'] {
+    this.word('diagram');
+    this.punct('{');
+    const places: LayoutFile['places'] = [];
+    const percent = () => {
+      const e = this.expr();
+      if (e.k !== 'num' || e.value < 0 || e.value > 100) this.fail(`a place is two numbers from 0 to 100, found ${e.src}`);
+      return (e as { value: number }).value;
+    };
+    while (!this.isP('}')) {
+      const name = this.ident();
+      this.word('at');
+      this.punct('(');
+      const x = percent();
+      this.punct(',');
+      const y = percent();
+      this.punct(')');
+      this.punct(';');
+      places.push({ name, at: [x, y] });
+    }
+    this.punct('}');
+    return places;
   }
 
   private instance(): Instance {

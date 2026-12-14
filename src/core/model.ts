@@ -86,6 +86,8 @@ export interface Model {
   edges: Edge[];
   /** Map nodes that stand for several nodes. */
   nodeGroups: LayoutFile['groups'];
+  /** Where the player draws modules and kinds of people, if the layout has a diagram (percent across, down). */
+  places: Map<string, [number, number]>;
   scenario: Scenario;
   findings: Finding[];
 }
@@ -112,6 +114,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     areas: new Map(layout.areas.map((area) => [area.name, area.members])),
     edges: layout.edges ?? [],
     nodeGroups: layout.groups ?? [],
+    places: new Map(layout.places.map((p) => [p.name, p.at])),
     scenario,
     findings: [],
   };
@@ -458,6 +461,10 @@ function check(model: Model): void {
   for (const [name, kind] of model.created) {
     if (!model.kinds.has(kind)) finding('model', name, `created as unknown kind ${kind}`);
     if (model.instances.some((instance) => instance.name === name)) finding('model', name, 'is created by a decision but also declared as an instance');
+  }
+  if (model.places.size) {
+    for (const name of model.places.keys()) if (!model.modules.has(name) && !model.kinds.has(name)) finding('model', name, 'has a place in the diagram but does not exist');
+    for (const name of model.modules.keys()) if (!model.places.has(name)) finding('model', name, 'has no place in the diagram');
   }
   // The layout's map is the logical view: every node instance is declared in it, nothing else is.
   for (const instance of model.instances) {

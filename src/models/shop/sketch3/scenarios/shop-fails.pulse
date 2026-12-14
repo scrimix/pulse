@@ -7,23 +7,26 @@ scenarios for "../shop.pulse" {
     // Supplies what the shop sells.
     Supplier Mia;
     // The ordinary buyer.
-    Customer Ann { address: annHome; }
-    Product Lamp;
-    StockCount LampStock { product: Lamp; }
-    Cart AnnCart { customer: Ann; }
+    Customer Ann;
 
     story Supply at 0s {
+      Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+
+      Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
     story Order at 10min {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
+
+      Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       wait 1min;
-      Ann -> PlaceOrder(AnnCart) -> Checkout
+      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      Order AnnOrder { cart: AnnCart; }
+      Order AnnOrder { cart: AnnCart; address: annHome; }
       Reservation AnnReservation { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
@@ -33,8 +36,10 @@ scenarios for "../shop.pulse" {
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
-      Checkout -> PackOrder(AnnOrder) -> Warehouse
-      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+
+      OrderFile AnnFile { order: AnnOrder; }
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
+      OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }
   }
 
@@ -43,10 +48,10 @@ scenarios for "../shop.pulse" {
     run until 1d;
 
     story NothingToPack at 3h {
-      Warehouse -> ItemsMissing(AnnOrder) -> Checkout
-      Checkout -> StopPayment(AnnOrder) -> Payments
+      Warehouse -> ItemsMissing(AnnOrder) -> OrderDesk
+      OrderDesk -> StopPayment(AnnOrder) -> Payments
       Payments -> ReleaseHold(AnnOrder) -> PaymentProvider
-      Checkout -> OrderCancelled(AnnOrder, "lamp missing") -> Ann
+      OrderDesk -> OrderCancelled(AnnOrder, "lamp missing") -> Ann
     }
   }
 
@@ -55,8 +60,8 @@ scenarios for "../shop.pulse" {
     run until 12d;
 
     story PackedLate at 8d {
-      Warehouse -> ReadyToShip(AnnOrder) -> Checkout
-      Checkout -> TakePayment(AnnOrder) -> Payments
+      Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
+      OrderDesk -> TakePayment(AnnOrder) -> Payments
       Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> TakeRefused(AnnOrder, "hold expired") -> Payments
       Payments -> PaymentFailed(AnnOrder) -> Ann
@@ -67,11 +72,14 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
-      Payments -> PaymentTaken(AnnOrder) -> Checkout
-      Checkout -> ShipOrder(AnnOrder) -> Warehouse
+      Payments -> PaymentTaken(AnnOrder) -> OrderDesk
+
+      Invoice AnnInvoice { order: AnnOrder; }
+      OrderDesk -> SendInvoice(AnnInvoice) -> Ann
+      OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       Parcel AnnParcel { order: AnnOrder; }
-      Warehouse -> BookDelivery(AnnParcel, annHome) -> DeliveryCompany
+      Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;
       DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
@@ -83,15 +91,18 @@ scenarios for "../shop.pulse" {
     run until 5h;
 
     story Shipped at 4h {
-      Warehouse -> ReadyToShip(AnnOrder) -> Checkout
-      Checkout -> TakePayment(AnnOrder) -> Payments
+      Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
+      OrderDesk -> TakePayment(AnnOrder) -> Payments
       Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
-      Payments -> PaymentTaken(AnnOrder) -> Checkout
-      Checkout -> ShipOrder(AnnOrder) -> Warehouse
+      Payments -> PaymentTaken(AnnOrder) -> OrderDesk
+
+      Invoice AnnInvoice { order: AnnOrder; }
+      OrderDesk -> SendInvoice(AnnInvoice) -> Ann
+      OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       Parcel AnnParcel { order: AnnOrder; }
-      Warehouse -> BookDelivery(AnnParcel, annHome) -> DeliveryCompany
+      Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
     }
   }
@@ -102,9 +113,11 @@ scenarios for "../shop.pulse" {
 
     story Lost at 3d {
       DeliveryCompany -> ParcelLost(AnnParcel) -> Warehouse
-      Warehouse -> RefundDue(AnnOrder, "lost") -> Checkout
-      Checkout -> RefundPayment(AnnOrder) -> Payments
+      Warehouse -> RefundDue(AnnOrder, "lost") -> OrderDesk
+      OrderDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      Payments -> PaymentReturned(AnnOrder) -> OrderDesk
+      OrderDesk -> Refunded(AnnOrder, AnnInvoice.total, "lost") -> Ann
     }
   }
 
@@ -116,9 +129,11 @@ scenarios for "../shop.pulse" {
       DeliveryCompany -> DeliveryFailed(AnnParcel) -> Ann, Warehouse
       wait 5d;
       DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
-      Warehouse -> RefundDue(AnnOrder, "not delivered") -> Checkout
-      Checkout -> RefundPayment(AnnOrder) -> Payments
+      Warehouse -> RefundDue(AnnOrder, "not delivered") -> OrderDesk
+      OrderDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      Payments -> PaymentReturned(AnnOrder) -> OrderDesk
+      OrderDesk -> Refunded(AnnOrder, AnnInvoice.total, "not delivered") -> Ann
     }
   }
 }

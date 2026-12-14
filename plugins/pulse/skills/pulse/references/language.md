@@ -5,7 +5,7 @@ A model is two or three files in one folder:
 | File | Holds |
 |---|---|
 | `x.pulse` | `system X { … }`: types, entities, nodes, devices, knowledge, modules, messages, signals, lifecycles, constraints. No instances, no coordinates. |
-| `x.layout.pulse` (optional) | `layout X { … }`: device and node instances with their geometry and timing, the logical `map`, and `area`s. Leave it out for a system with no floor. Keep it, without a map, to declare an installed base and its partitions. |
+| `x.layout.pulse` (optional) | `layout X { … }`: device and node instances with their geometry and timing, the logical `map`, and `area`s; and `diagram { Checkout at (40, 30); … }`, where the player draws each module and kind of person (percent across, percent down). Found beside `x.pulse` even when the scenarios do not name it. Leave it out for a system with no floor and no diagram. Keep it, without a map, to declare an installed base and its partitions. |
 | `x.scenario.pulse` | `scenarios for "x.pulse" [layout "x.layout.pulse"] { scenario … }`: initial state, world inputs, example decisions, horizon, variations. |
 
 `//` comments. A comment block right above a declaration is its doc: say in words what a module decides there. Format with the formatter, not by hand.
@@ -241,15 +241,15 @@ Sending or hearing a message requires the knowledge it is defined in; `order: Or
 A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it:
 
 ```
-entity StockCount {
+entity Stock {
   product: id Product;
   supplied: list Number from SupplyDelivered;          // a list collects: one entry per delivery
   reserved: Number = sum(r in Reservation where r.items == Reserved: count(x in r.order.cart.items where x == product));
   left: Number = sum(supplied) - reserved - sold;
   availability: Availability = if left <= 0 then NoneLeft else InStock;
 }
-constraint NotOversold { formula { forall s in StockCount: s.left >= 0 } }
-Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann   // in a story: whatever the record says then
+constraint NotOversold { formula { forall s in Stock: s.left >= 0 } }
+Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann   // in a story: whatever the record says then
 ```
 
 Start with the few constraints whose breach costs somebody something (shipped unpaid, oversold, paid and nothing received). No invented deadlines.

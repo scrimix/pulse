@@ -7,6 +7,7 @@
 
 import { itemFor as ownerItem, partyOf, type Model } from '../core/model';
 import type { Run } from '../core/runtime';
+import { renderStories } from './stories';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const FALLBACK = { w: 900, h: 640 };
@@ -206,6 +207,7 @@ const COLORS: Record<Kind, string> = { message: '#3fd0c9', signal: '#9fb4c8', co
 export interface DataflowOptions { since?: number; focus?: string[] }
 
 export function renderDataflow(run: Run, svg: SVGSVGElement, t: number, opts: DataflowOptions = {}): void {
+  if (run.model.flows.length) return renderStories(run, svg, t, opts.focus);
   const W = svg.clientWidth || FALLBACK.w;
   const H = svg.clientHeight || FALLBACK.h;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);

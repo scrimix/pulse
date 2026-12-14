@@ -8,15 +8,18 @@ import { show } from '../core/values';
 import { renderDataflow } from './dataflow';
 import { models } from './models';
 import { renderState } from './state';
+import { messageText } from './stories';
 import { areaColors, hasFloor, renderLive, renderStatic } from './world';
 
 let sources: Sources = models[0].sources;
 type View = 'dataflow' | 'floor' | 'state';
-let view: View = 'floor';
+/** The open views, left to right: one, or two side by side. */
+let open: View[] = ['floor'];
+const VIEW_NAME: Record<View, string> = { dataflow: 'Data flow', floor: 'Floor', state: 'State' };
 const VIEW_DOC: Record<View, string> = {
   dataflow: 'modules, knowledge stores and the modelled world · flows as declared and as used up to now',
   floor: 'recorded state, motion interpolated between transitions',
-  state: 'every entity at the current time · recent writes, copies that disagree with the modelled world',
+  state: 'what each module writes, right now · purple: just changed',
 };
 
 /** How long a read outside declared knowledge stays up as an alert (simulated seconds). */
@@ -28,14 +31,26 @@ const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;
 /** Playback speeds in events per second of watching: quiet stretches take as long as one event, however long they last. */
 const SPEEDS = [2, 5, 10, 30, 100];
 
-/** The speed options, defaulting to the slowest that plays the whole run in about a minute. */
+/** Stories are read message by message: seconds each one stays up, and the one to start with. */
+const READING = [15, 10, 6, 3, 1];
+const READ = 6;
+let reading = READ;
+
+/** The speed options. Stories: time to read a message. Other runs: the slowest that plays the whole run in about a minute. */
 function speedOptions(steps: number) {
+  if (run.model.flows.length) {
+    ($('speed') as HTMLSelectElement).innerHTML = READING.map((s) => `<option value="${1 / s}"${s === reading ? ' selected' : ''}>${s} s per message</option>`).join('');
+    return;
+  }
   const pick = SPEEDS.find((v) => steps / v <= 60) ?? SPEEDS[SPEEDS.length - 1];
   ($('speed') as HTMLSelectElement).innerHTML = SPEEDS.map((v) => `<option value="${v}"${v === pick ? ' selected' : ''}>${v} events/s</option>`).join('');
 }
 
 /** Distinct event times from 0 to the end of the run: playback moves through them at a steady pace. */
 let steps: number[] = [];
+/** Stories open with a step of their own before the first message: who and what is there, and nothing said yet. */
+const BEFORE = -1;
+const begin = () => (run.model.flows.length ? BEFORE : 0);
 
 /** Position in steps (fractional) for a time, and back. */
 function stepOf(time: number) {
@@ -63,16 +78,14 @@ const since = () => timeOf(Math.max(0, stepOf(t) - Number(($('speed') as HTMLSel
 
 function load(name: string) {
   run = simulate(compile(sources, name));
-  t = 0;
+  t = begin();
   $('scenario-doc').textContent = run.model.scenario.doc;
-  steps = [...new Set([0, ...run.events.map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
+  steps = [...new Set([begin(), 0, ...run.events.map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
   // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
   ($('time') as HTMLInputElement).max = String(steps.length - 1);
   speedOptions(steps.length - 1);
   const floor = hasFloor(run);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) if (b.dataset.view === 'floor') b.disabled = !floor;
-  if (!floor && view === 'floor') view = 'dataflow';
-  setView(view);
+  openViews(savedViews() ?? (run.model.flows.length ? ['dataflow', 'state'] : [floor ? 'floor' : 'dataflow']));
   if (floor) renderStatic(run, $<SVGSVGElement>('world'));
   $('world').classList.toggle('areas', ($('show-areas') as HTMLInputElement).checked);
   $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
@@ -194,7 +207,7 @@ function renderTrace() {
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
+    return `<div class="ev" data-t="${e.kind === 'start' ? begin() : e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
 }
 
@@ -214,13 +227,13 @@ function renderAlerts() {
 
 function frame() {
   ($('time') as HTMLInputElement).value = String(stepOf(t));
-  if (view === 'floor') renderLive(run, $<SVGSVGElement>('world'), t);
-  if (view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
-  if (view === 'state') renderState(run, $('state'), t);
+  if (open.includes('floor')) renderLive(run, $<SVGSVGElement>('world'), t);
+  if (open.includes('dataflow')) renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
+  if (open.includes('state')) showState();
   renderAlerts();
-  let now = -1;
+  let now = t < 0 ? 0 : -1; // the start itself
   for (const e of run.events) if (e.time <= t) now = e.index;
-  $('clock').textContent = `${fmt(t)} · ${now + 1}/${run.events.length} events`;
+  $('clock').textContent = `${t < 0 ? 'start' : fmt(t)} · ${now + 1}/${run.events.length} events`;
   for (const el of $('tab-trace').children) {
     const i = Number((el as HTMLElement).dataset.i);
     el.classList.toggle('future', i > now);
@@ -266,48 +279,117 @@ function tick(stamp: number) {
   last = stamp;
   frame();
   if (t >= run.until) {
-    playing = false;
-    $('play').textContent = 'Play';
+    pause();
     return;
   }
   requestAnimationFrame(tick);
 }
 
+function pause() {
+  playing = false;
+  $('play').textContent = 'Play';
+}
+
+/** One event on or back, and stay there: stepping is for reading. */
 function jump(direction: 1 | -1) {
-  const times = [...new Set(run.events.filter((e) => e.kind !== 'action' && e.kind !== 'physics').map((e) => e.time))];
+  pause();
+  const times = [...new Set([begin(), ...run.events.filter((e) => e.kind !== 'action' && e.kind !== 'physics').map((e) => e.time)])];
   const next = direction > 0 ? times.find((x) => x > t + 1e-9) : times.reverse().find((x) => x < t - 1e-9);
   t = next ?? t;
   frame();
 }
 
-function setView(next: View) {
-  view = next;
-  ($('world').parentElement as HTMLElement).dataset.view = view;
-  $('view-doc').textContent = VIEW_DOC[view];
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) b.classList.toggle('on', b.dataset.view === view);
-  for (const el of document.querySelectorAll<HTMLElement>('.floor-only')) el.hidden = view !== 'floor';
-  if (run) frame();
+/** The event whose changes the state view last brought into sight. */
+let shownEvent: Run['events'][number] | undefined;
+function showState() {
+  const el = $('state');
+  renderState(run, el, t);
+  const event = run.events.filter((e) => e.time <= t).at(-1);
+  if (event === shownEvent) return;
+  shownEvent = event;
+  // Only stories: elsewhere something changes all the time.
+  if (run.model.flows.length) el.querySelector('td.recent')?.closest('tr')?.scrollIntoView({ block: 'nearest' });
 }
+
+const panes = [...document.querySelectorAll<HTMLElement>('.view-pane')];
+const viewsThere = (): View[] => (hasFloor(run) ? ['dataflow', 'floor', 'state'] : ['dataflow', 'state']);
+/** Stories and other runs are watched differently, so each remembers its own views. */
+const viewsKey = () => `pulse.views.${run.model.flows.length ? 'stories' : 'other'}`;
+function savedViews(): View[] | undefined {
+  const there = viewsThere();
+  const saved = (localStorage.getItem(viewsKey()) ?? '').split(',').filter((v): v is View => there.includes(v as View));
+  return saved.length ? saved.slice(0, 2) : undefined;
+}
+
+function openViews(next: View[]) {
+  open = next;
+  const el = { dataflow: $('dataflow'), floor: $('world'), state: $('state') };
+  for (const v of Object.keys(el) as View[]) if (!open.includes(v) && el[v].parentElement !== $('closed')) $('closed').append(el[v]);
+  if (!open.includes('floor')) $('closed').append($('floor-options'));
+  panes.forEach((pane, k) => {
+    const view = open[k];
+    pane.hidden = !view;
+    if (!view) return;
+    const stage = pane.querySelector('.stage')!;
+    if (el[view].parentElement !== stage) stage.prepend(el[view]);
+    const doc = view === 'dataflow' && run.model.flows.length ? 'solid: messages · grey in a message: only the id is sent · dashed: looks up another module\'s data' : VIEW_DOC[view];
+    const docEl = pane.querySelector<HTMLElement>('.view-doc')!;
+    docEl.textContent = docEl.title = doc;
+    if (view === 'floor') pane.querySelector('figcaption')!.append($('floor-options'));
+    pane.querySelector('.views')!.innerHTML = viewsThere().map((v) => `<button data-view="${v}" type="button"${v === view ? ' class="on"' : ''}>${VIEW_NAME[v]}</button>`).join('')
+      + (open.length > 1 ? '<button data-pane="close" class="pane-button" type="button" title="Close this side">×</button>' : '<button data-pane="split" class="pane-button" type="button" title="Open another view beside this one">Side by side</button>');
+  });
+  $('split-v').hidden = open.length < 2;
+  frame();
+}
+function chooseViews(next: View[]) {
+  openViews(next);
+  localStorage.setItem(viewsKey(), next.join(','));
+}
+panes.forEach((pane, k) => pane.querySelector('.views')!.addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest('button');
+  if (!button) return;
+  if (button.dataset.pane === 'close') chooseViews(open.filter((_, n) => n !== k));
+  else if (button.dataset.pane === 'split') chooseViews([open[0], viewsThere().reverse().find((v) => v !== open[0])!]);
+  else {
+    // A view is open once: picking the one on the other side swaps them.
+    const view = button.dataset.view as View;
+    chooseViews(open.map((v, n) => (n === k ? view : v === view ? open[k] : v)));
+  }
+}));
 
 const modelSelect = $('model') as HTMLSelectElement;
 modelSelect.innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
 const select = $('scenario') as HTMLSelectElement;
-function pickModel(id: string) {
+function pickModel(id: string, scenario?: string) {
   sources = models.find((m) => m.id === id)!.sources;
   select.innerHTML = scenarioNames(sources).map((name) => `<option>${esc(name)}</option>`).join('');
+  if (scenario && scenarioNames(sources).includes(scenario)) select.value = scenario;
   load(select.value);
 }
 modelSelect.addEventListener('change', () => pickModel(modelSelect.value));
 select.addEventListener('change', () => load(select.value));
-for (const b of document.querySelectorAll<HTMLButtonElement>('.views button')) b.addEventListener('click', () => setView(b.dataset.view as View));
 $('play').addEventListener('click', () => {
   playing = !playing;
   $('play').textContent = playing ? 'Pause' : 'Play';
   if (playing) {
-    if (t >= run.until) t = 0;
+    if (t >= run.until) t = begin();
     last = performance.now();
     requestAnimationFrame(tick);
   }
+});
+$('speed').addEventListener('change', () => {
+  if (run.model.flows.length) reading = Math.round(1 / Number(($('speed') as HTMLSelectElement).value));
+});
+// Arrows step, space plays or pauses; lists and buttons keep their own keys.
+document.addEventListener('keydown', (e) => {
+  const on = e.target as HTMLElement;
+  if (e.ctrlKey || e.metaKey || e.altKey || on.closest('select')) return;
+  if (e.key === 'ArrowRight') jump(1);
+  else if (e.key === 'ArrowLeft') jump(-1);
+  else if (e.key === ' ' && !on.closest('button, input[type=checkbox]')) $('play').click();
+  else return;
+  e.preventDefault();
 });
 $('prev').addEventListener('click', () => jump(-1));
 $('next').addEventListener('click', () => jump(1));
@@ -327,26 +409,28 @@ document.addEventListener('click', (e) => {
 });
 
 // The data flow view draws in screen pixels, so redraw it when its pane changes size.
-new ResizeObserver(() => { if (run && view === 'dataflow') frame(); }).observe($('dataflow'));
+new ResizeObserver(() => { if (run && open.includes('dataflow')) frame(); }).observe($('dataflow'));
 
 // Hovering a module lights up who it talks to.
 function setFocus(next: string[]) {
   if (next.join('|') === focus.join('|')) return;
   focus = next;
-  if (run && view === 'dataflow') renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
+  if (run && open.includes('dataflow')) renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
 }
 $('dataflow').addEventListener('mouseover', (e) => {
   const m = (e.target as Element).closest<SVGElement>('[data-module]')?.dataset.module;
   setFocus(m ? [m] : []);
 });
 $('dataflow').addEventListener('mouseleave', () => setFocus([]));
-// The main view's height, kept between visits.
+// The height of the views and the width of the right one, kept between visits.
 const mainEl = document.querySelector('main')!;
 {
-  const saved = localStorage.getItem('pulse.top');
-  if (saved) mainEl.style.setProperty('--top', saved);
+  for (const name of ['top', 'right']) {
+    const saved = localStorage.getItem(`pulse.${name}`);
+    if (saved) mainEl.style.setProperty(`--${name}`, saved);
+  }
 }
-function splitter(el: HTMLElement, name: 'top', size: (e: PointerEvent, box: DOMRect) => number, min: number, max: () => number) {
+function splitter(el: HTMLElement, name: 'top' | 'right', size: (e: PointerEvent, box: DOMRect) => number, min: number, max: () => number) {
   el.addEventListener('pointerdown', (down) => {
     el.setPointerCapture(down.pointerId);
     el.classList.add('drag');
@@ -368,6 +452,17 @@ function splitter(el: HTMLElement, name: 'top', size: (e: PointerEvent, box: DOM
   el.addEventListener('dblclick', () => { mainEl.style.removeProperty(`--${name}`); localStorage.removeItem(`pulse.${name}`); });
 }
 splitter($('split-h'), 'top', (e, box) => e.clientY - box.top, 240, () => window.innerHeight - box0() - 140);
+splitter($('split-v'), 'right', (e, box) => box.right - 18 - e.clientX, 260, () => mainEl.clientWidth - 420);
 function box0() { return mainEl.getBoundingClientRect().top; }
 
-pickModel(models[0].id);
+// A reload comes back to the same scenario, moment and reading speed. Models and scenarios may have changed since.
+{
+  let was: { model?: string; scenario?: string; t?: number; reading?: number } = {};
+  try { was = JSON.parse(localStorage.getItem('pulse.place') ?? '{}') ?? {}; } catch { /* start afresh */ }
+  if (READING.includes(was.reading!)) reading = was.reading!;
+  const model = models.find((m) => m.id === was.model) ?? models[0];
+  modelSelect.value = model.id;
+  pickModel(model.id, was.scenario);
+  if (model.id === was.model && select.value === was.scenario && Number.isFinite(was.t)) { t = Math.min(run.until, Math.max(begin(), was.t!)); frame(); }
+}
+window.addEventListener('pagehide', () => localStorage.setItem('pulse.place', JSON.stringify({ model: modelSelect.value, scenario: select.value, t, reading })));

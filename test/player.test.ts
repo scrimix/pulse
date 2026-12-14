@@ -5,7 +5,7 @@ import { renderDataflow } from '../src/player/dataflow';
 import { models } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderLive, renderStatic } from '../src/player/world';
-import { run } from './helpers';
+import { run, runModel } from './helpers';
 
 /** Minimal stand-in for an SVG element: the views only set attributes and innerHTML. */
 function fakeSvg() {
@@ -48,7 +48,7 @@ describe('views for any model', () => {
         const svg = element();
         renderDataflow(run, svg as unknown as SVGSVGElement, run.until / 2);
         for (const module of run.model.modules.keys()) expect(svg.innerHTML).toContain(`<title>${module}</title>`);
-        for (const item of run.model.knowledge.keys()) expect(svg.innerHTML).toContain(item.slice(0, 6));
+        if (!run.model.flows.length) for (const item of run.model.knowledge.keys()) expect(svg.innerHTML).toContain(item.slice(0, 6));
         const el = element();
         renderState(run, el as unknown as HTMLElement, run.until / 2);
         expect(el.innerHTML).toContain('<table>');
@@ -66,14 +66,120 @@ describe('views for any model', () => {
     expect(svg.innerHTML).not.toContain("#ff5d5d");
   });
 
-  test('a system with stories shows the people who talk to it instead of the world', () => {
-    const run = simulate(compile(models.find((x) => x.label === 'shop/sketch3/ann-buys')!.sources));
-    const svg = element();
-    renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
-    for (const person of ['Customer', 'Supplier']) expect(svg.innerHTML).toContain(`${person}</text>`);
-    expect(svg.innerHTML).not.toContain('(modelled)');
-    expect(svg.innerHTML).toContain('Customer → Checkout');
-    expect(svg.innerHTML).toContain('Checkout → Customer');
+  describe('a system with stories', () => {
+    const run = simulate(compile(models.find((x) => x.label === 'shop/sketch3/ann-buys')!.sources, 'AnnBuysThreeThings'));
+    const draw = (time: number) => {
+      const svg = element();
+      renderDataflow(run, svg as unknown as SVGSVGElement, time);
+      return svg.innerHTML;
+    };
+    const when = (type: string) => run.messages.find((m) => m.type === type)!.time;
+    const text = (html: string) => html.replace(/<title>.*?<\/title>/gs, '').replace(/<[^>]+>/g, '');
+
+    test('shows the people by name, not the world', () => {
+      const html = draw(0);
+      for (const person of ['Ann', 'Mia']) expect(html).toContain(`>${person}</text>`);
+      expect(html).not.toContain('(modelled)');
+    });
+
+    test('only the message of the moment is lit, with its values', () => {
+      const html = draw(when('AskForPayment'));
+      expect(html.match(/<path class="now"[^>]*marker-end/g)).toHaveLength(1);
+      expect(text(html)).toMatch(/AskForPaymentorderid AnnOrder.*itemsLamp ×2, Chair.*amount260/);
+      expect(text(html)).not.toContain('ItemsReserved');
+      expect(text(draw(when('ShowProduct')))).toMatch(/ShowProductproductid Lamp.*price80.*a desk lamp/);
+      expect(text(draw(when('ShowStock')))).toMatch(/ShowStockproductid Lamp.*availabilityInStock/);
+      expect(text(draw(when('ReserveItems')))).toMatch(/ReserveItemsorderAnnOrder.*itemsLamp ×2, Chair/); // the whole order, not its id
+    });
+
+    const state = (time: number) => {
+      const el = { innerHTML: '' };
+      renderState(run, el as HTMLElement, time);
+      return el.innerHTML;
+    };
+    const row = (html: string, thing: string) => html.match(new RegExp(`<tr class="([^"]*)"><th class="row">${thing}</th>(.*?)</tr>`))!;
+    const cells = (html: string, thing: string) => [...row(html, thing)[2].matchAll(/<td class="([^"]*)"[^>]*><span>(.*?)<\/span>/g)].map((m) => (m[1] ? `[${m[2]}]` : m[2]));
+
+    test('the state view has a row per thing, under the module that writes it, and marks what the message changed', () => {
+      const html = state(when('ItemsReserved'));
+      expect(cells(html, 'LampStock')).toEqual(['Lamp', '10', '[0 → 2]', '0', '[10 → 8]', 'InStock']);
+      expect(cells(html, 'ChairStock')).toEqual(['Chair', '3', '[0 → 1]', '0', '[3 → 2]', '[InStock → FewLeft]']);
+      expect(cells(html, 'Lamp')).toEqual(['a desk lamp', '80']);
+      expect(cells(html, 'AnnOrder')).toEqual(['AnnCart', 'annHome', 'Lamp ×2, Chair', '80 + 80 + 100', '260', 'Placed']);
+      expect(html.match(/<h3>Warehouse<\/h3>.*?<\/section>/s)![0]).toContain('LampStock');
+      expect(cells(state(when('AskForPayment')), 'LampStock')).toEqual(['Lamp', '10', '2', '0', '8', 'InStock']);
+    });
+
+    test('the state view points at the thing the message names, and shows nothing before it exists', () => {
+      const html = state(when('ItemsReserved'));
+      expect(row(html, 'AnnOrder')[1]).toBe('named');
+      expect(html).not.toContain('AnnPayment');
+      const start = state(0); // Mia adds the lamp
+      expect(cells(start, 'Lamp')).toEqual(['[a desk lamp]', '[80]']);
+      expect(start).not.toMatch(/Chair|LampStock|AnnCart/);
+      expect(start).toContain('<h3>Warehouse</h3><p class="muted">nothing yet</p>');
+    });
+
+    test('the state view turns a thing red while it breaks a constraint', () => {
+      const sold = runModel('shop/sketch3/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace('SupplyDelivered(10 Lamp)', 'SupplyDelivered(1 Lamp)'));
+      const el = { innerHTML: '' };
+      renderState(sold, el as HTMLElement, sold.messages.find((m) => m.type === 'ItemsReserved')!.time);
+      expect(row(el.innerHTML, 'LampStock')[1]).toBe('broken');
+    });
+
+    test('before the first message nobody talks, and only the people are there', () => {
+      expect(draw(-1)).not.toContain('class="now"');
+      const start = state(-1);
+      expect(draw(-1)).toContain('>Ann</text>');
+      expect(start).not.toContain('Ann');
+      expect(start).not.toContain('Lamp');
+      expect(start).not.toContain('recent');
+    });
+
+    test('cards stand where the layout file puts them', () => {
+      const html = draw(-1);
+      const [, x, y, w, h] = html.match(/data-module="Checkout"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!.map(Number);
+      const [across, down] = run.model.places.get('Checkout')!;
+      expect((x + w / 2) / 9).toBeCloseTo(across, 1);
+      expect((y + h / 2) / 6.4).toBeCloseTo(down, 1);
+    });
+
+    test('a module shows what it reads, with a dashed line to whoever keeps it, lit when a message uses it', () => {
+      const still = draw(-1);
+      expect(still).toContain('reads Order');
+      expect(still).toContain('<title>Checkout reads Product from Catalog</title>');
+      expect(still).not.toContain('class="looked"');
+      expect(draw(when('ShowStock'))).not.toContain('class="looked"'); // Warehouse's own data
+      const ordered = draw(when('ReserveItems'));
+      expect(ordered).toMatch(/class="looked">.*?>price</);
+      expect(ordered).toMatch(/stroke="#f0b445"[^>]*><title>Checkout reads Product from Catalog/); // the order's total
+    });
+
+    // Cards differ in size with what a scenario puts in them, so every scenario is checked, in wide and narrow panes.
+    const all = models.filter((m) => m.label.startsWith('shop/sketch3/')).flatMap((m) => scenarioNames(m.sources).map((name) => ({ label: `${m.label} ${name}`, sources: m.sources, name })));
+    test.each(all)('$label: no line and no message box over a module', ({ sources, name }) => {
+      const played = simulate(compile(sources, name));
+      const wrong = new Set<string>();
+      for (const [clientWidth, clientHeight] of [[1540, 620], [800, 610], [600, 560]]) for (const m of played.messages) {
+        const svg = Object.assign(element(), { clientWidth, clientHeight });
+        renderDataflow(played, svg as unknown as SVGSVGElement, m.time);
+        const html = svg.innerHTML;
+        const cards = [...html.matchAll(/data-module="(\w+)"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(([, card, ...n]) => ({ card, n: n.map(Number) }));
+        const [bx, by, bw, bh] = html.match(/<g class="now"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!.slice(1).map(Number);
+        for (const { card, n: [x, y, w, h] } of cards) if (bx < x + w && x < bx + bw && by < y + h && y < by + bh) wrong.add(`${m.type} over ${card}`);
+        const lines = [...html.matchAll(/<path d="M([\d.]+),([\d.]+) L([\d.]+),([\d.]+)"[^>]*><title>(\w+) (?:–|reads [\w, ]+ from) (\w+)/g)];
+        for (const label of html.matchAll(/class="looked"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)) {
+          const [lx, ly, lw, lh] = label.slice(1).map(Number);
+          for (const { card, n: [x, y, w, h] } of cards) if (lx < x + w && x < lx + lw && ly < y + h && y < ly + lh) wrong.add(`${m.type}: what was read covers ${card}`);
+        }
+        expect(lines.length).toBeGreaterThan(4);
+        for (const [, x1, y1, x2, y2, a, b] of lines) for (const { card, n: [x, y, w, h] } of cards) {
+          if (card === a || card === b) continue;
+          for (let f = 0; f <= 1; f += 0.005) { const px = +x1 + (+x2 - +x1) * f, py = +y1 + (+y2 - +y1) * f; if (px > x && px < x + w && py > y && py < y + h) wrong.add(`${a}-${b} behind ${card}`); }
+        }
+      }
+      expect([...wrong]).toEqual([]);
+    });
   });
 
   test('the data flow lights up the modules that talk, and dims the rest on focus', () => {

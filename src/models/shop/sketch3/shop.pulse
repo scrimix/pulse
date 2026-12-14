@@ -1,6 +1,6 @@
 // Sketch 3 of the online shop: what there is to know, which module knows it, and what must hold.
 // Who tells whom is in the scenarios.
-// Holes: orders that ship in several parcels, what happens to a returned item, invoices, paying the supplier.
+// Holes: orders that ship in several parcels, what happens to a returned item, tax, discounts, paying the supplier.
 
 system Shop {
   // ------------------------------------------------------------------ what there is to know
@@ -8,33 +8,56 @@ system Shop {
   // What is sold, and for how much.
   knowledge Products {
     entity Supplier;
-    entity Product { price: Number from AddProduct, ChangePrice; }
+    entity Product {
+      description: Text from AddProduct;
+      price: Number from AddProduct, ChangePrice;
+    }
 
     message AddProduct { product: id Product; price: Number; description: Text; }
     message ChangePrice { product: id Product; price: Number; }
-    message ProductPage { product: id Product; price: Number; availability: Availability; }
+    message ShowProduct { product: id Product; price: Number; description: Text; }
     message PriceChanged { product: id Product; price: Number; }
   }
 
   // What a customer picks and orders, and what the shop answers.
   knowledge Orders {
-    entity Customer { address: symbol; }
+    entity Customer;
     entity Cart { customer: Customer; items: list id Product from AddToCart; }
     entity Order {
       cart: Cart;
-      // The prices at the moment of ordering; a later change does not touch it.
-      state total: Number = sum(x in cart.items: x.price);
+      // Where this order goes.
+      address: symbol;
+      // Fixed when ordering: a later change of cart or price does not touch them.
+      state items: list id Product = cart.items;
+      // What each item cost, in the same order.
+      state prices: list Number = map(x in items: x.price);
+      state total: Number = sum(prices);
     }
+
+    // What was charged: copied from the order, and never changed.
+    entity Invoice {
+      order: id Order;
+      state items: list id Product = order.items;
+      state prices: list Number = order.prices;
+      state total: Number = order.total;
+    }
+    // What became of an accepted order.
+    entity OrderFile { order: id Order; }
 
     lifecycle Order.answer {
       Placed -> Accepted on OrderConfirmed;
       Placed -> Refused on OrderRefused;
-      Placed -> Cancelled on OrderCancelled;
-      Accepted -> Cancelled on OrderCancelled;
+    }
+    lifecycle OrderFile.status {
+      New -> Open on OrderConfirmed;
+      Open -> Cancelled on OrderCancelled;
+      Open -> Invoiced on SendInvoice;
+      Invoiced -> MoneyBack on Refunded;
+      Invoiced -> NoMoneyBack on RefundRefused;
     }
 
     message AddToCart { cart: id Cart; product: id Product; }
-    message PlaceOrder { cart: id Cart; }
+    message PlaceOrder { cart: id Cart; address: symbol; }
     message OrderConfirmed { order: id Order; }
     message OrderRefused { order: id Order; reason: Text; }
     message OrderCancelled { order: id Order; reason: Text; }
@@ -42,29 +65,30 @@ system Shop {
     message CancelOrder { order: id Order; }
     message CancelRefused { order: id Order; reason: Text; }
     message ReturnItem { order: id Order; }
+    message SendInvoice { invoice: Invoice; }
+    message Refunded { order: id Order; amount: Number; reason: Text; }
     message RefundRefused { order: id Order; reason: Text; }
   }
 
   // What was supplied, and how much of it is reserved, sold and left.
-  knowledge Stock {
+  knowledge Warehousing {
     // What a customer is told; the exact numbers stay inside.
     enum Availability { InStock, FewLeft, NoneLeft }
 
-    entity StockCount {
+    entity Stock {
       product: id Product;
       // One entry per delivery.
       supplied: list Number from SupplyDelivered;
       // Held while the customer pays.
       reserved: Number = sum(
-          r in Reservation where r.items == Reserved:
-            count(x in r.order.cart.items where x == product)
+          r in Reservation where r.items == Reserved: count(x in r.order.items where x == product)
         );
       // Accepted orders. What came back or is missing stays here: it is not for sale again.
       sold: Number = sum(
           r in Reservation where r.items in [
             ReadyToPack, Missing, Shipped, ToRefund, ReturnRefused
           ]:
-            count(x in r.order.cart.items where x == product)
+            count(x in r.order.items where x == product)
         );
       left: Number = sum(supplied) - reserved - sold;
       availability: Availability = if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
@@ -84,6 +108,7 @@ system Shop {
     }
 
     message SupplyDelivered { product: id Product; quantity: Number; }
+    message ShowStock { product: id Product; availability: Availability; }
     // The whole order: the warehouse looks up what is in it.
     message ReserveItems { order: Order; }
     message ItemsReserved { order: id Order; }
@@ -129,6 +154,7 @@ system Shop {
     message PaymentTaken { order: id Order; }
     message StopPayment { order: id Order; }
     message RefundPayment { order: id Order; }
+    message PaymentReturned { order: id Order; }
 
     // Between the shop and the payment provider.
     message HoldMoney { order: id Order; amount: Number; }
@@ -166,33 +192,34 @@ system Shop {
 
   // ------------------------------------------------------------------ who knows it, and whose data it is
 
-  // Decides what is sold and for how much.
+  // Decides what is sold and for how much, and shows it.
   module Catalog {
     knows: Products;
     writes: Product;
   }
 
-  // The pages customers look at; looks everything up when a page is opened.
-  module Website {
-    knows: Products, Stock;
-    reads: Product, StockCount;
+  // The moment of buying: turns a cart into an accepted order.
+  module Checkout {
+    knows: Products, Orders, Warehousing, CardPayment;
+    writes: Cart, Order;
+    reads: Product;
   }
 
-  // Turns a cart into an order and sees it through.
-  module Checkout {
-    knows: Products, Orders, Stock, CardPayment;
-    writes: Customer, Cart, Order;
-    reads: Product;
+  // Everything after buying: packing, invoice, cancelling, returns, refunds.
+  module OrderDesk {
+    knows: Orders, Warehousing, CardPayment;
+    writes: OrderFile, Invoice;
+    reads: Order;
   }
 
   // The shop's side of the payment provider.
   module Payments { knows: CardPayment; }
 
-  // Counts, reserves, packs and ships.
+  // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
-    knows: Orders, Stock, Delivery;
-    writes: StockCount, Reservation, Parcel.order;
-    reads: Order, Cart, Customer;
+    knows: Orders, Warehousing, Delivery;
+    writes: Stock, Reservation, Parcel.order;
+    reads: Order;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
@@ -231,7 +258,7 @@ system Shop {
   // Not more is reserved and sold than was supplied.
   constraint NotOversold {
     kind: resource;
-    formula { forall s in StockCount: s.left >= 0 }
+    formula { forall s in Stock: s.left >= 0 }
   }
 
   // Who paid and has no goods gets the money back within a day, unless the return was refused.

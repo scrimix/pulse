@@ -1,7 +1,7 @@
 // Screenshots of the player, for checking a view without opening a browser.
 // Usage: pnpm shot [--model energy/battery-fleet.scenario.pulse] [--scenario Name] [--view dataflow|floor|state]
 //                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
-// Starts the dev server unless --url names a running one. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
+// Uses --url, else a running `pnpm dev`, else starts a server of its own. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
 // (the dev container does this when it is built).
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -11,8 +11,10 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, a, k, all) 
 const out = resolve(args.out ?? 'shot.png');
 let server;
 let url = args.url;
+// Vite runs once per project: use `pnpm dev` when it is up.
+if (!url && await fetch('http://localhost:4317/').then((r) => r.ok, () => false)) url = 'http://localhost:4317/';
 if (!url) {
-  server = spawn('npx', ['vite', '--port', '4318', '--strictPort'], { cwd: resolve(import.meta.dirname, '..'), stdio: 'ignore' });
+  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', '4318', '--strictPort'], { cwd: resolve(import.meta.dirname, '..'), stdio: 'ignore' });
   url = 'http://localhost:4318/';
 }
 try {

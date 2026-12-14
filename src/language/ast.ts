@@ -133,6 +133,8 @@ export interface LayoutFile {
   edges: Edge[];
   /** `node rack1: R1S1, R1S2 [outline path];` — one map node standing for several nodes; the outline is drawing only. */
   groups: { name: string; members: Expr[]; outline?: Expr; src: string }[];
+  /** Where the player draws modules and people: percent across and down. Says nothing about the system. */
+  places: { name: string; at: [number, number] }[];
 }
 
 export interface Arrival { parts: string[]; place: Expr; from: Expr; every: Expr; seed: number }

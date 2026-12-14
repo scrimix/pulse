@@ -107,13 +107,25 @@ Revised after reading it back (the designer's calls):
 - **How much is left was defined nowhere**, only worked out inside `NotOversold`, and the product page's answer was typed by hand. `StockCount` now holds supplied (one entry per delivery), reserved, sold, left and availability; the constraint is `left >= 0`, and the page refers to the count. "Promised" was rejected: it mixed reserved (held while the customer pays) with sold (accepted).
 - **A returned lamp silently went back on sale**, even a broken one. It now stays sold until we decide what happens to returned items. "Few left" means under 3, an assumption.
 - **Prices and amounts were typed again in every message.** They now refer to the one place that has them (`Lamp.price`, `AnnOrder.total`, `AnnPayment.amount`); an order's total is worked out from its items when it is placed, and then stays.
+- **Website looked as if it knew nothing**: the diagram showed only messages and what modules write. It now shows that Website reads Catalog's products and Warehouse's stock.
+- **Website is gone.** It decided nothing and only passed on others' data, and it was drawn for showing pages while orders and the supplier's products, which also go through a website, skipped it. Catalog now shows the products (`ShowProduct`, with the description) and Warehouse shows what is in stock (`ShowStock`), each from its own data. A module that shows things returns once it decides something, such as what to list first.
+- **"Stock" named two things**: the topic Warehouse knows, and (as `StockCount`) the count of one product. The count is now `Stock`, one per product, and the topic is `Warehousing`.
+- **Checkout wrote Customer, but no message ever told it anything about one.** The customer now sends the address with `PlaceOrder`, and it stays on the order, so a later move does not redirect it. `Customer` is only a person. Rejected for now: accounts with saved addresses, which some module would then own.
+- **Nobody told customers about their money**, neither when the card was charged nor when it was refunded, so a customer whose parcel got lost heard nothing. They now get an invoice once the money is taken, and `Refunded` with the reason when it goes back. Payments sent a receipt at first, but it knows only an id and an amount, and an invoice lists the items.
+- **The order kept its total but not what each item cost**, so an invoice written after a price change would not have added up. It now keeps the prices too. Tax and discounts are still left out.
+- **Checkout did everything until the last refund**, days after the buying. Checkout is now the moment of buying and ends when the order is accepted; `OrderDesk` does the rest (packing, invoice, cancelling, returns, refunds) and keeps an `OrderFile` of what became of the order. Before acceptance an order can only be refused, so "not paid in time" is now a refusal; only an accepted order can be cancelled.
+- **An invoice is its own thing**: a copy of what was charged, which never changes, while the order can still be cancelled or returned.
+- Rejected: a `Notifications` module. It would only relay what OrderDesk tells the customer. Email stays a way for a message to arrive, not a part of the design.
+- **Products, stock counts and carts existed before anyone made them**: the scenarios declared them beside the people. Now a product appears with `AddProduct`, its stock count with the first delivery, and a cart with the first `AddToCart`.
+- **A product's description was sent and then lost**: `Product` kept only the price. It now keeps both.
+- **An order had no items of its own**, only a cart, so adding to the cart after ordering changed the order. The order now takes the items when it is placed, and Warehouse no longer reads carts.
 - Ben gets a lamp after a second delivery (`MoreLampsArrive`).
 
 Reviewed by the designer so far: `ann-buys` reads fine. The four failure files are not reviewed yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
-Not modelled: an order in several parcels (one parcel per order again, which sketch 3 set out to fix), what happens to a returned lamp, invoices, paying Mia. Kim is refunded for the lost parcel, but nobody tells Kim.
+Not modelled: an order in several parcels (one parcel per order again, which sketch 3 set out to fix), what happens to a returned lamp, invoices, paying Mia.
 
 ## Sketches 1 and 2: the stock feed
 

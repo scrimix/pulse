@@ -5,7 +5,10 @@ import type { LayoutFile } from '../language/ast.ts';
 import { buildModel, type Model } from './model.ts';
 
 /** A system with no floor: no equipment, no map, no areas. */
-const emptyLayout: LayoutFile = { name: '', instances: [], areas: [], edges: [], groups: [] };
+const emptyLayout: LayoutFile = { name: '', instances: [], areas: [], edges: [], groups: [], places: [] };
+
+/** `shop.pulse` → `shop.layout.pulse` */
+export const layoutBeside = (system: string) => system.replace(/\.pulse$/, '.layout.pulse');
 
 export interface Sources {
   /** File name → contents; must contain the scenario file and the files it names (system, and layout if any). */
@@ -20,9 +23,12 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
     return text;
   };
   const scenarios = parseScenarios(read(scenarioFile), scenarioFile);
+  // Named by the scenarios, or beside the system under its name.
+  const beside = layoutBeside(scenarios.system);
+  const layout = scenarios.layout ?? (files[beside] === undefined ? undefined : beside);
   return buildModel(
     parseSystem(read(scenarios.system), scenarios.system),
-    scenarios.layout ? parseLayout(read(scenarios.layout), scenarios.layout) : emptyLayout,
+    layout ? parseLayout(read(layout), layout) : emptyLayout,
     scenarios,
     scenarioName,
   );

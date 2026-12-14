@@ -14,9 +14,9 @@
       <p id="scenario-doc"></p>
     </header>
     <section class="controls">
-      <button id="play" type="button">Play</button>
-      <button id="prev" type="button" title="Previous event">◀</button>
-      <button id="next" type="button" title="Next event">▶</button>
+      <button id="play" type="button" title="Play or pause (space)">Play</button>
+      <button id="prev" type="button" title="Previous event (← key)">◀</button>
+      <button id="next" type="button" title="Next event (→ key)">▶</button>
       <div class="timeline">
         <input id="time" type="range" min="0" step="any" value="0" aria-label="Time" />
         <div id="markers"></div>
@@ -25,25 +25,32 @@
       <select id="speed" aria-label="Playback speed"></select>
     </section>
     <main>
-      <figure class="pane world">
+      <figure class="pane view-pane">
         <figcaption>
-          <nav class="views">
-            <button data-view="dataflow" type="button">Data flow</button>
-            <button data-view="floor" type="button">Floor</button>
-            <button data-view="state" type="button">State</button>
-          </nav>
-          <small id="view-doc"></small>
-          <span class="floor-only toggle"><label><input id="show-map" type="checkbox" /> map</label></span>
-          <span class="floor-only toggle"><label><input id="show-areas" type="checkbox" /> knowledge areas</label> <span id="legend"></span></span>
+          <nav class="views"></nav>
+          <small class="view-doc"></small>
         </figcaption>
-        <div class="stage">
-          <svg id="world" role="img" aria-label="Floor"></svg>
-          <svg id="dataflow" role="img" aria-label="Data flow diagram"></svg>
-          <div id="state" class="state"></div>
-          <div id="alerts" aria-live="polite"></div>
-        </div>
+        <div class="stage"><div id="alerts" aria-live="polite"></div></div>
+      </figure>
+      <div class="split split-v" id="split-v" title="Drag to resize · double-click to reset"></div>
+      <figure class="pane view-pane">
+        <figcaption>
+          <nav class="views"></nav>
+          <small class="view-doc"></small>
+        </figcaption>
+        <div class="stage"></div>
       </figure>
     </main>
+    <!-- The views; an open one is moved into a pane. -->
+    <div id="closed" hidden>
+      <span id="floor-options" class="toggle">
+        <label><input id="show-map" type="checkbox" /> map</label>
+        <label><input id="show-areas" type="checkbox" /> knowledge areas</label> <span id="legend"></span>
+      </span>
+      <svg id="world" role="img" aria-label="Floor"></svg>
+      <svg id="dataflow" role="img" aria-label="Data flow diagram"></svg>
+      <div id="state" class="state"></div>
+    </div>
     <div class="split split-h" id="split-h" title="Drag to resize · double-click to reset"></div>
     <section class="pane tabs">
       <nav>

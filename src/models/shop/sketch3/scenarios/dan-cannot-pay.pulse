@@ -7,23 +7,26 @@ scenarios for "../shop.pulse" {
     // Supplies what the shop sells.
     Supplier Mia;
     // Has trouble with cards.
-    Customer Dan { address: danHome; }
-    Product Lamp;
-    StockCount LampStock { product: Lamp; }
-    Cart DanCart { customer: Dan; }
+    Customer Dan;
 
     story Supply at 0s {
+      Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+
+      Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
     story Order at 10min {
-      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Dan
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Dan
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Dan
+
+      Cart DanCart { customer: Dan; }
       Dan -> AddToCart(DanCart, Lamp) -> Checkout
       wait 1min;
-      Dan -> PlaceOrder(DanCart) -> Checkout
+      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
 
-      Order DanOrder { cart: DanCart; }
+      Order DanOrder { cart: DanCart; address: danHome; }
       Reservation DanReservation { order: DanOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -45,19 +48,24 @@ scenarios for "../shop.pulse" {
       Payments -> HoldMoney(DanOrder, DanPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(DanOrder) -> Payments
       Payments -> PaymentSecured(DanOrder) -> Checkout
-      Checkout -> PackOrder(DanOrder) -> Warehouse
-      Checkout -> OrderConfirmed(DanOrder) -> Dan
+
+      OrderFile DanFile { order: DanOrder; }
+      Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
+      OrderDesk -> PackOrder(DanOrder) -> Warehouse
 
       wait 4h;
-      Warehouse -> ReadyToShip(DanOrder) -> Checkout
-      Checkout -> TakePayment(DanOrder) -> Payments
+      Warehouse -> ReadyToShip(DanOrder) -> OrderDesk
+      OrderDesk -> TakePayment(DanOrder) -> Payments
       Payments -> TakeMoney(DanOrder, DanPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyTaken(DanOrder) -> Payments
-      Payments -> PaymentTaken(DanOrder) -> Checkout
-      Checkout -> ShipOrder(DanOrder) -> Warehouse
+      Payments -> PaymentTaken(DanOrder) -> OrderDesk
+
+      Invoice DanInvoice { order: DanOrder; }
+      OrderDesk -> SendInvoice(DanInvoice) -> Dan
+      OrderDesk -> ShipOrder(DanOrder) -> Warehouse
 
       Parcel DanParcel { order: DanOrder; }
-      Warehouse -> BookDelivery(DanParcel, danHome) -> DeliveryCompany
+      Warehouse -> BookDelivery(DanParcel, DanOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(DanParcel) -> Dan
       wait 1d;
       DeliveryCompany -> ParcelDelivered(DanParcel) -> Warehouse, Dan
@@ -71,7 +79,7 @@ scenarios for "../shop.pulse" {
     story NotPaid at 42min {
       Warehouse -> ReservationExpired(DanOrder) -> Checkout
       Checkout -> StopPayment(DanOrder) -> Payments
-      Checkout -> OrderCancelled(DanOrder, "not paid") -> Dan
+      Checkout -> OrderRefused(DanOrder, "not paid") -> Dan
     }
   }
 }
