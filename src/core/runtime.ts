@@ -235,6 +235,8 @@ class Runtime {
     this.buildState();
     this.current = { index: 0, time: 0, kind: 'start', label: 'initial state', writes: [] };
     this.calculate();
+    this.copyInitial();
+    this.calculate();
     this.current.writes = [];
     this.commit();
     this.scheduleScenario();
@@ -636,16 +638,32 @@ class Runtime {
    * moment. Whoever writes the field looks it up, and has to know what is in it.
    */
   private copied(type: FieldDecl['type'], said: Value, id: string, kind: string, name: string): Value {
-    const one = type.t === 'list' ? type.of : type;
-    const thing = one.t === 'named' && isRef(said) ? this.state.get(said.ref) : undefined;
-    if (!thing) return said;
+    const copy = this.copyOf(type, said);
+    if (copy === said) return said;
+    const thing = this.state.get((copy as { ref: string }).ref)!;
     const module = this.ownerOf(kind, name);
     if (module) {
       const reads = Object.entries(thing.fields).filter(([field]) => this.ownerOf(thing.kind, field) !== module)
         .map(([field, value]) => ({ entity: thing.id, kind: thing.kind, field, value }));
       this.checkKnowledge({ src: `${id}.${name} keeps ${thing.id}` } as Rule, { module, reads, literals: new Set() }, []);
     }
-    return { ref: thing.id, copy: { ...thing.fields } };
+    return copy;
+  }
+
+  /** The thing as it is now, if the type asks for the thing itself; a copy stays the copy it is. */
+  private copyOf(type: FieldDecl['type'], said: Value): Value {
+    const one = type.t === 'list' ? type.of : type;
+    const thing = one.t === 'named' && isRef(said) && !said.copy ? this.state.get(said.ref) : undefined;
+    return thing ? { ref: thing.id, copy: { ...thing.fields } } : said;
+  }
+
+  /** What a scenario puts into such a field at the start is copied too, as it is at the start. */
+  private copyInitial(): void {
+    for (const [id, entity] of [...this.state]) for (const field of this.model.kinds.get(entity.kind)?.fields ?? []) {
+      const value = entity.fields[field.name];
+      if (!field.from || value === undefined) continue;
+      this.write(id, field.name, Array.isArray(value) ? value.map((v) => this.copyOf(field.type, v)) : this.copyOf(field.type, value));
+    }
   }
 
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
@@ -891,7 +909,11 @@ class Runtime {
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });
     if (kind.located) this.write(name, 'location', location, step.in ? ctx?.module : undefined);
-    for (const [field, value] of values) this.write(name, field, value, ctx?.module);
+    for (const [field, value] of values) {
+      const decl = kind.fields.find((f) => f.name === field);
+      const keep = (v: Value) => (decl?.from ? this.copied(decl.type, v, name, kind.name, field) : v);
+      this.write(name, field, Array.isArray(value) ? value.map(keep) : keep(value), ctx?.module);
+    }
     for (const field of kind.fields) {
       if (isCalculated(field) || values.some(([name]) => name === field.name)) continue;
       this.write(name, field.name, field.init ? this.workOut(field.init, name) : null);

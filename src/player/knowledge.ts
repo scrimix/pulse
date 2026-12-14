@@ -3,10 +3,31 @@
 // topic's own row has the messages about it that the module sends and hears, which is mostly why it
 // has to understand it; a thing's row has the fields the module writes, or reads from their writer.
 
-import { itemFor, mustKnow } from '../core/model';
+import { isCalculated, itemFor, mustKnow, refersTo, type Model } from '../core/model';
 import type { Run } from '../core/runtime';
+import type { Expr } from '../language/ast';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** What a formula of a `kind` takes from things of another kind: `s in StockShare where s.status == Reserved` → StockShare.status. */
+function sourcesOf(model: Model, kind: string, formula: Expr): string[] {
+  const found = new Set<string>();
+  const own = new Map(model.kinds.get(kind)!.fields.map((f) => [f.name, refersTo(f.type)]));
+  const visit = (node: unknown, names: Map<string, string>): void => {
+    if (Array.isArray(node)) { node.forEach((item) => visit(item, names)); return; }
+    if (typeof node !== 'object' || node === null) return;
+    const e = node as Expr;
+    if ((e.k === 'map' || e.k === 'count' || e.k === 'quant') && e.source.k === 'name' && model.kinds.has(e.source.name)) names = new Map(names).set(e.name, e.source.name);
+    if (e.k === 'member' && e.target.k === 'name') {
+      const of = model.kinds.get(names.get(e.target.name) ?? '');
+      const field = of?.fields.find((f) => f.name === e.field);
+      if (of && of.name !== kind && field && !model.kinds.has(refersTo(field.type))) found.add(`${of.name}.${field.name}`);
+    }
+    Object.values(e).forEach((child) => visit(child, names));
+  };
+  visit(formula, own);
+  return [...found];
+}
 
 export function knowledgeTable(run: Run): string {
   const { model } = run;
@@ -60,7 +81,14 @@ export function knowledgeTable(run: Run): string {
       const cells = modules.map((m) => {
         const moving = model.lifecycles.has(`${kind}.status`) ? 'status' : undefined;
         const owned = fieldsOf(kind).filter((f) => itemFor(model, kind, f)?.owner === m.name);
-        const written = owned.filter((f) => !refers(kind, f) && f !== moving);
+        // Nobody writes a calculated field: its formula does, from other things (`reserved` from what StockShare goes through).
+        const formulas = new Map(model.kinds.get(kind)!.fields.filter(isCalculated).map((f) => [f.name, f.init!]));
+        const calculated = new Map<string, string[]>();
+        for (const f of owned) if (formulas.has(f)) {
+          const from = sourcesOf(model, kind, formulas.get(f)!).join(', ');
+          calculated.set(from, [...(calculated.get(from) ?? []), f]);
+        }
+        const written = owned.filter((f) => !refers(kind, f) && f !== moving && !formulas.has(f));
         const ids = owned.filter((f) => refers(kind, f)).map((f) => `${f} id`);
         const looked = [...(read.get(`${m.name}|${kind}`) ?? [])];
         const may = m.reads.some((item) => model.knowledge.get(item)?.facts.some((f) => f.kind === kind));
@@ -69,6 +97,7 @@ export function knowledgeTable(run: Run): string {
         const outside = looked.filter(([, out]) => out).map(([f]) => f);
         const parts = [
           written.length ? `<span class="writes">writes: ${fields(written)}</span>` : '',
+          ...[...calculated].map(([from, names]) => `<span class="calculated" title="${esc(names.map((f) => `${f} = ${formulas.get(f)!.src}`).join('\n'))}">calculates: ${fields(names)}${from ? ` <small>from ${esc(from)}</small>` : ''}</span>`),
           moving && owned.includes(moving) ? `<span class="writes">status: ${esc(paths.get(kind)?.join(' / ') ?? 'not moved here')}</span>` : '',
           allowed.length ? `<span class="reads">reads: ${fields(allowed)}</span>` : '',
           outside.length ? `<span class="outside">reads, not allowed: ${fields(outside)}</span>` : '',

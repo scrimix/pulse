@@ -239,7 +239,7 @@ Keep a few scenarios per file, in files whose names say what goes right or wrong
 
 Sending or hearing a message requires the knowledge it is defined in; `order: Order` also requires knowing `Orders`, `order: id Order` does not; so does reading or writing the data. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
 
-A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it. What must not follow later changes is copied by a message: `items: list Product from AddToCart;` (without `id`) keeps each product as it was at that moment.
+A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it. What must not follow later changes is copied by a message: `items: list Product from AddToCart;` (without `id`) keeps each product as it was at that moment. A scenario may also give such a field its starting value (`Cart AnnCart { items: [Lamp, Lamp]; }`), which is copied the same way; that lets a scenario start in the middle.
 
 ```
 entity Stock {

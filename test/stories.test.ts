@@ -100,6 +100,33 @@ describe('stories', () => {
     expect(between.views.at(-1)!.state.get('LampStock')!.fields.sold).toBe(2);
   });
 
+  test('products put into a cart by hand are copied like those added by a message', () => {
+    const end = (r: ReturnType<typeof ann>) => {
+      expect(r.knowledgeViolations).toEqual([]);
+      const { items, total } = r.views.at(-1)!.state.get('AnnOrder')!.fields;
+      return { items, total };
+    };
+    const lamp = { ref: 'Lamp', copy: { description: 'a desk lamp', price: 80 } };
+    const things = (before: string, story: string) => play('ann-buys', 'ReadyMade')('scenarios for "../shop.pulse" {', `scenarios for "../shop.pulse" {
+  scenario ReadyMade {
+    run until 10min;
+    Supplier Mia;
+    Customer Ann;
+    Product Lamp { description: "a desk lamp"; price: 80; }
+    ${before}
+    story Changes at 1min {
+      ${story}
+    }
+  }`);
+    const cart = 'Cart AnnCart { customer: Ann; items: [Lamp, Lamp]; }';
+    const order = 'Order AnnOrder { cart: AnnCart; address: annHome; status: Accepted; }';
+    const change = 'Mia -> ChangeProduct(Lamp, 95, "a lamp") -> Catalog';
+    const place = 'Ann -> PlaceOrder(AnnCart, annHome) -> Checkout';
+    // There from the start, and made during the story.
+    expect(end(things(`${cart}\n${order}`, change))).toEqual({ items: [lamp, lamp], total: 160 });
+    expect(end(things('', `${cart}\n${order}\n${place}\n${change}`))).toEqual({ items: [lamp, lamp], total: 160 });
+  });
+
   test('a forgotten refund is found by a constraint', () => {
     expect(violated(play('shop-fails', 'ParcelIsLost')('      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider\n', ''))).toEqual(['NoGoodsNoMoney/AnnParcel']);
   });

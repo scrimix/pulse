@@ -155,7 +155,8 @@ describe('views for any model', () => {
         expect(text(cell(html, 'Order', 'OrderDesk'))).toBe('status: Placed → Accepted → Packed → Shippedreads: cart, address, items, total'); // all that is on the invoice
         expect(text(cell(html, 'StockShare', 'OrderDesk'))).toBe(''); // it sends PackOrder; Warehouse writes
         expect(text(cell(html, 'Parcel', 'DeliveryCompany'))).toBe('status: Packed → OnTheWay → Delivered');
-        expect(text(cell(html, 'Stock', 'Warehouse'))).toBe('writes: supplied, reserved, sold, left, availabilityreads: product id');
+        expect(text(cell(html, 'Stock', 'Warehouse'))).toBe('writes: suppliedcalculates: reserved, sold from StockShare.statuscalculates: left, availabilityreads: product id');
+        expect(text(cell(html, 'Order', 'Checkout'))).toBe('writes: addresscalculates: items from Cart.itemscalculates: totalreads: cart id');
         expect(html).not.toContain('class="outside"');
       });
 

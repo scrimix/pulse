@@ -131,6 +131,7 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 .know td.knows, .key.knows { background: var(--known); }
 .key { padding: 1px 6px; border-radius: 3px; }
 #knowledge-topics .writes { color: var(--amber); }
+#knowledge-topics .calculated { color: var(--text); }
 #knowledge-topics .reads { color: var(--teal); }
 #knowledge-topics .outside { color: var(--red); }
 #knowledge-topics .unused { opacity: .5; }
