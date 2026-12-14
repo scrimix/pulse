@@ -1,0 +1,77 @@
+// Failures: Dan's card is refused.
+scenarios for "../shop.pulse" {
+  // Dan's card is refused. The scenarios below start here.
+  scenario CardRefused {
+    run until 30min;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // Has trouble with cards.
+    Customer Dan { address: danHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Cart DanCart { customer: Dan; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Dan
+      Dan -> AddToCart(DanCart, Lamp) -> Checkout
+      wait 1min;
+      Dan -> PlaceOrder(DanCart) -> Checkout
+
+      Order DanOrder { cart: DanCart; }
+      Reservation DanReservation { order: DanOrder; }
+      Checkout -> ReserveItems(DanOrder) -> Warehouse
+      Warehouse -> ItemsReserved(DanOrder) -> Checkout
+      Checkout -> AskForPayment(DanOrder, DanOrder.total) -> Payments
+
+      Payment DanPayment { order: DanOrder; amount: DanOrder.total; }
+      Payments -> HoldMoney(DanOrder, DanPayment.amount) -> PaymentProvider
+      PaymentProvider -> HoldRefused(DanOrder, "not enough money") -> Payments
+      Payments -> PaymentFailed(DanOrder) -> Dan
+    }
+  }
+
+  // Dan pays with another card.
+  scenario PaysWithAnotherCard extends CardRefused {
+    run until 3d;
+
+    story AnotherCard at 20min {
+      Dan -> TryAgain(DanOrder, otherCard) -> Payments
+      Payments -> HoldMoney(DanOrder, DanPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(DanOrder) -> Payments
+      Payments -> PaymentSecured(DanOrder) -> Checkout
+      Checkout -> PackOrder(DanOrder) -> Warehouse
+      Checkout -> OrderConfirmed(DanOrder) -> Dan
+
+      wait 4h;
+      Warehouse -> ReadyToShip(DanOrder) -> Checkout
+      Checkout -> TakePayment(DanOrder) -> Payments
+      Payments -> TakeMoney(DanOrder, DanPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(DanOrder) -> Payments
+      Payments -> PaymentTaken(DanOrder) -> Checkout
+      Checkout -> ShipOrder(DanOrder) -> Warehouse
+
+      Parcel DanParcel { order: DanOrder; }
+      Warehouse -> BookDelivery(DanParcel, danHome) -> DeliveryCompany
+      Warehouse -> ParcelShipped(DanParcel) -> Dan
+      wait 1d;
+      DeliveryCompany -> ParcelDelivered(DanParcel) -> Warehouse, Dan
+    }
+  }
+
+  // Dan leaves, and the lamp is free again after half an hour.
+  scenario GivesUp extends CardRefused {
+    run until 3h;
+
+    story NotPaid at 42min {
+      Warehouse -> ReservationExpired(DanOrder) -> Checkout
+      Checkout -> StopPayment(DanOrder) -> Payments
+      Checkout -> OrderCancelled(DanOrder, "not paid") -> Dan
+    }
+  }
+}

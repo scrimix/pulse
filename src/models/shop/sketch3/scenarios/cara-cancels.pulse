@@ -1,0 +1,115 @@
+// Failures: Cara no longer wants what they ordered.
+scenarios for "../shop.pulse" {
+  // Cara's order is accepted. The scenarios below start here.
+  scenario OrderAccepted {
+    run until 1h;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // Changes their mind.
+    Customer Cara { address: caraHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Cart CaraCart { customer: Cara; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Cara
+      Cara -> AddToCart(CaraCart, Lamp) -> Checkout
+      wait 1min;
+      Cara -> PlaceOrder(CaraCart) -> Checkout
+
+      Order CaraOrder { cart: CaraCart; }
+      Reservation CaraReservation { order: CaraOrder; }
+      Checkout -> ReserveItems(CaraOrder) -> Warehouse
+      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
+      Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
+
+      Payment CaraPayment { order: CaraOrder; amount: CaraOrder.total; }
+      Payments -> HoldMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(CaraOrder) -> Payments
+      Payments -> PaymentSecured(CaraOrder) -> Checkout
+      Checkout -> PackOrder(CaraOrder) -> Warehouse
+      Checkout -> OrderConfirmed(CaraOrder) -> Cara
+    }
+  }
+
+  // Cara cancels before the lamp is packed.
+  scenario CancelsInTime extends OrderAccepted {
+    run until 1d;
+
+    story Cancel at 2h {
+      Cara -> CancelOrder(CaraOrder) -> Checkout
+      Checkout -> StopOrder(CaraOrder) -> Warehouse
+      Warehouse -> OrderStopped(CaraOrder) -> Checkout
+      Checkout -> StopPayment(CaraOrder) -> Payments
+      Payments -> ReleaseHold(CaraOrder) -> PaymentProvider
+      Checkout -> OrderCancelled(CaraOrder, "you cancelled") -> Cara
+    }
+  }
+
+  // Cara's parcel is on its way.
+  scenario ParcelOnTheWay extends OrderAccepted {
+    run until 5h;
+
+    story Shipped at 4h {
+      Warehouse -> ReadyToShip(CaraOrder) -> Checkout
+      Checkout -> TakePayment(CaraOrder) -> Payments
+      Payments -> TakeMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(CaraOrder) -> Payments
+      Payments -> PaymentTaken(CaraOrder) -> Checkout
+      Checkout -> ShipOrder(CaraOrder) -> Warehouse
+
+      Parcel CaraParcel { order: CaraOrder; }
+      Warehouse -> BookDelivery(CaraParcel, caraHome) -> DeliveryCompany
+      Warehouse -> ParcelShipped(CaraParcel) -> Cara
+    }
+  }
+
+  // Cara cancels too late, so the lamp is sent back.
+  scenario CancelsTooLate extends ParcelOnTheWay {
+    run until 7d;
+
+    story TooLate at 6h {
+      Cara -> CancelOrder(CaraOrder) -> Checkout
+      Checkout -> StopOrder(CaraOrder) -> Warehouse
+      Warehouse -> AlreadyShipped(CaraOrder) -> Checkout
+      Checkout -> CancelRefused(CaraOrder, "already shipped") -> Cara
+
+      wait 1d;
+      DeliveryCompany -> ParcelDelivered(CaraParcel) -> Warehouse, Cara
+
+      wait 2d;
+      Cara -> ReturnItem(CaraOrder) -> Checkout
+      Checkout -> ReturnExpected(CaraOrder) -> Warehouse
+      Warehouse -> BookReturn(CaraParcel, caraHome) -> DeliveryCompany
+      wait 2d;
+      DeliveryCompany -> ParcelReturned(CaraParcel) -> Warehouse
+      Warehouse -> RefundDue(CaraOrder, "returned") -> Checkout
+      Checkout -> RefundPayment(CaraOrder) -> Payments
+      Payments -> ReturnMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
+    }
+  }
+
+  // Cara sends back a broken lamp.
+  scenario ReturnsItBroken extends ParcelOnTheWay {
+    run until 7d;
+
+    story Broken at 1d {
+      DeliveryCompany -> ParcelDelivered(CaraParcel) -> Warehouse, Cara
+
+      wait 2d;
+      Cara -> ReturnItem(CaraOrder) -> Checkout
+      Checkout -> ReturnExpected(CaraOrder) -> Warehouse
+      Warehouse -> BookReturn(CaraParcel, caraHome) -> DeliveryCompany
+      wait 2d;
+      DeliveryCompany -> ParcelReturned(CaraParcel) -> Warehouse
+      Warehouse -> ReturnRejected(CaraOrder, "broken") -> Checkout
+      Checkout -> RefundRefused(CaraOrder, "broken") -> Cara
+    }
+  }
+}

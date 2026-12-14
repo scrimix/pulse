@@ -43,6 +43,78 @@ Six variations of a clean run, each with its own policy, did not add up to one s
 
 Dropped: the goodwill credit (it needs refunds on receipt, which conflicts with refunds on the first scan) and live availability at checkout (a fix, for a later sketch).
 
-## Both sketches: the stock feed
+## Sketch 3: who tells whom
+
+Reading sketch 2 back, before writing sketch 3. What was wrong with it:
+- **One order was one product, so one parcel.** Real orders hold several items and ship in several parcels: part is out of stock, or an item needs its own box. Money is taken per parcel, and a lost parcel concerns only its own items.
+- **The scenario was an implementation.** Payments and the provider were played by loops, lookups by reference, hand-made record numbers and general rules (`when $a > 200`) instead of examples (Dan's card is refused).
+- **The payment had no lifecycle.** Its state was spread over `captured`, `refunded`, `voided` and `declined`, and nearly every payment step was a message of its own. The states belong in a lifecycle owned by the provider: requested, held or refused, taken or released, returned.
+- **The same news was sent twice.** Checkout sent `OrderPlaced` to Stock and `Authorize` to Payments; customer service sent `CancelOrder` and `VoidPayment`. One message says what happened, and each receiver decides what it means for them.
+- **The names were jargon.** "Authorize" (hold the money on the customer's card), "capture", "void" and "order lines" became hold, take, release and items.
+- **Who talks to whom was hidden.** Messages were declared without their sender and receiver.
+
+Agreed while going through example messages:
+- A flow is written sender, message, receiver, on one line without padding: `Checkout -> OrderPlaced(Order1) -> Stock, Payments`.
+- Items are stated once, in the cart. The order refers to its cart and messages refer to the order; items are written out only where something new is decided or happens (what Stock can send now, what arrived from the supplier).
+- Customers act on what the website shows them; sketch 2 had them order out of nowhere. A Website module (first called Storefront, more jargon) shows the product, its price and whether it is in stock.
+- The shop behaves like an ordinary online shop (the designer's call). Read as: the page says in stock, only a few left, or sold out; a cart reserves nothing; price and stock are checked again when the order is placed, and the customer is told of a change before paying.
+- Products came from nowhere too: Catalog "listed" them, with nobody deciding to sell them.
+- The supplier (Mia) adds the product to Catalog and delivers the goods to Warehouse. Rejected: a shop employee who buys from a supplier through the shop.
+- A supply delivery is a fact, recorded as what arrived. Rejected: a "supply arrives short" failure, since nobody announced a number to fall short of.
+- A refused card does not free the reserved item at once: the reservation lasts a limited time, in which the customer can try to pay again. When it runs out, Warehouse frees the item and the order is cancelled. This settles the question sketch 2 left open.
+- "Order" means only a customer's order; what comes in from the supplier is "supply".
+- The story starts with one order going right (Mia supplies the lamp, Ann buys it), and then its failures, each branching off a step of that order.
+
+What that changes: the sketch 2 findings that came from selling on a stale page (Ben's lamp, Cara's old price) are caught at checkout. Overselling needs its usual cause, a shelf count that is wrong; a split order needs items that do not fit one box.
+
+Built this way, for review:
+- No Pricing and no Purchasing module: the price is part of the product in Catalog, and the supplier sends the goods. Splitting them modelled the departments of a large retailer.
+- The website keeps no copies: it reads Catalog and Warehouse when a page is opened. Messages that only keep a copy up to date (`ProductPublished`, `StockChanged`) are dropped; what a customer sees still goes out of date while the page is open.
+- No Stock module: Warehouse keeps the count, reserves, packs and ships. The count can still be wrong, because the shelf is the world and the count is Warehouse's copy of it. A separate Stock is needed once there are several warehouses and something must choose between them.
+- The supplier sets the price, and is paid by the shop for what is sold (a marketplace; or: the shop buys the goods and sets its own price).
+- A cart is closed once it is ordered; otherwise a later change to it would alter a paid order.
+- A lost parcel is refunded (or: send a replacement).
+- Failures to play: sold out at checkout, card refused, shelf empty at packing, cancelled before shipping, cancelled too late, hold expired before shipping, parcel lost, parcel not accepted, item returned, item returned damaged.
+- A return is refunded when Warehouse has checked the item, not on the first scan as in sketch 2.
+- The reservation lasts 30 minutes from placing the order; retries do not extend it.
+
+What the first run showed (`TwoWeeks`, thirteen customers, each one story):
+- **Nobody told the customer their order was accepted.** Hana and Ivo cancelled, and Noa returned, an order no message had ever told them about.
+- **Jan's lamp shipped and was never paid.** Warehouse packed after eight days, and by then the bank no longer held the money; the money was only taken after the parcel had left.
+
+Revised (the designer's rule: no order is accepted without payment, and nothing ships unpaid; there is no payment on delivery):
+- Checkout confirms the order once the money is held; `AcceptedIsPaid` checks it.
+- Warehouse says an order is ready to ship, Payments takes the money, and only then does the parcel leave. `ShippedIsPaid` now holds at every moment instead of within an hour.
+- When the hold has run out, the lamp stays in the warehouse and the customer is asked to pay again. Jan pays with another card.
+
+What is left: Jan's order still ships after eight days instead of two. Open: what Warehouse does with an order that is never paid again.
+
+Changed while building: orders, carts and parcels are named after the customer (`AnnOrder`), because thirteen numbered orders are unreadable; `AddToCart` names the cart; the provider confirms with `MoneyTaken`, so that a refusal and a success are both answers.
+
+Revised after reading it back (the designer's calls):
+- **The system file listed all 46 messages**, and the scenario then played them again. The list is gone; who tells whom is only in the scenarios.
+- **Facts, lifecycles and constraints were then put inside the modules.** That hid the knowledge. Now knowledge is described on its own, modules say which they write and read (`writes`, `reads`; before: `owns`, `needs`), and lifecycles and constraints stand beside them.
+- **One file held thirteen customers**, one per problem, each repeating the same order. Now there are five small files in `scenarios/`: one where everything goes right and four of failures, named after who or what goes wrong. Variations extend a shared beginning. Rejected: files by stage (ordering, paying, packing, delivery), which hid that most of them are failures.
+- **A name says what a person is like**: Mia supplies, Ann is the ordinary buyer, Ben always acts at the last moment, Cara changes their mind, Dan has trouble with cards.
+- **An order holds several items**: Ann buys two lamps and a chair. `NotOversold` had counted orders, not items, so two lamps in one cart counted as one. An order still ships in one parcel, for now.
+
+- **"Facts" was the wrong idea of knowledge.** It listed fields, which is data access. Now a `knowledge` block is a part of the domain (Products, Orders, Stock, CardPayment, Delivery) with its types, states and messages; modules say what they know, and separately which data they write and read. Named `Orders` because "Ordering" sounds like sorting.
+- **An id is often all a module needs.** The payment provider gets an order's id and an amount and knows nothing about orders. Message types are defined again, inside the knowledge they belong to, saying whether they carry the thing or its id.
+- **The payment and the reserved items were fields of the order**, so another company wrote into our orders. `Payment`, `Reservation` and `StockCount` are now things of their own.
+- **Payments and Warehouse no longer talk to each other**: each would have to know the other's domain. Checkout passes it on (`TakePayment`, `PaymentTaken`, `ShipOrder`, `StopPayment`, `RefundPayment`). The price: Checkout knows four of the five parts.
+- **Most constraints did not matter.** Dropped: `ShippedWithinTwoDays` (an invented deadline about packing that said nothing about when the parcel arrives), `NoForgottenHold` (the bank lets go by itself), `ChargedTheCurrentPrice`. Kept, most important first: shipped is paid, accepted is paid, not oversold, no goods no money, charged the total. The one day in `NoGoodsNoMoney` is still an assumption.
+- **Types in messages were sloppy.** What the product page says about stock was free text, so nothing showed that the page needs `Stock`; it is now the enum `Availability`, defined there. A product's description was a bare word and is now text. Photos are gone: nothing used them.
+- **How much is left was defined nowhere**, only worked out inside `NotOversold`, and the product page's answer was typed by hand. `StockCount` now holds supplied (one entry per delivery), reserved, sold, left and availability; the constraint is `left >= 0`, and the page refers to the count. "Promised" was rejected: it mixed reserved (held while the customer pays) with sold (accepted).
+- **A returned lamp silently went back on sale**, even a broken one. It now stays sold until we decide what happens to returned items. "Few left" means under 3, an assumption.
+- **Prices and amounts were typed again in every message.** They now refer to the one place that has them (`Lamp.price`, `AnnOrder.total`, `AnnPayment.amount`); an order's total is worked out from its items when it is placed, and then stays.
+- Ben gets a lamp after a second delivery (`MoreLampsArrive`).
+
+Reviewed by the designer so far: `ann-buys` reads fine. The four failure files are not reviewed yet.
+
+(The names in "Changed while building" and in the first run's findings are the earlier cast.)
+
+Not modelled: an order in several parcels (one parcel per order again, which sketch 3 set out to fix), what happens to a returned lamp, invoices, paying Mia. Kim is refunded for the lost parcel, but nobody tells Kim.
+
+## Sketches 1 and 2: the stock feed
 
 The feed first resent every product's availability every 15 minutes: about 1150 identical messages in 12 days, burying everything else in the player. It now sends only sell-outs and restocks, 15 minutes late, so the storefront's copy is still stale for those 15 minutes.

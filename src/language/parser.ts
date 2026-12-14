@@ -2,7 +2,7 @@
 
 import type {
   ActionDecl, Arrival, BinaryOp, CommandRight, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, SystemFile, Transition, TransitionCause, Trigger, TypeRef,
+  DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TransitionCause, Trigger, TypeRef,
 } from './ast.ts';
 import { lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 
@@ -165,6 +165,16 @@ class Parser {
       case 'node': case 'device': case 'entity':
         return this.kindDecl(keyword, base);
       case 'knowledge': {
+        if (!this.isP('{') || !['owner', 'facts'].includes(this.peek()?.text ?? '')) {
+          const body: Decl[] = [];
+          this.punct('{');
+          while (!this.isP('}')) {
+            if (!['entity', 'type', 'enum', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, types, messages, lifecycles and constraints, not ${this.describe()}`);
+            body.push(this.decl());
+          }
+          this.punct('}');
+          return { ...base, d: 'domain', body };
+        }
         let owner = '';
         let facts: Fact[] = [];
         this.entries({
@@ -175,11 +185,12 @@ class Parser {
         return { ...base, d: 'knowledge', owner, facts };
       }
       case 'module': {
-        const module = { decides: [] as string[], owns: [] as string[], needs: [] as string[], receives: [] as string[], receiveAreas: {} as Record<string, string>, sends: [] as string[], commands: [] as CommandRight[] };
+        const module = { knows: [] as string[], decides: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], receiveAreas: {} as Record<string, string>, sends: [] as string[], commands: [] as CommandRight[] };
         this.entries({
+          knows: () => { module.knows = this.names(); },
           decides: () => { module.decides = this.names(); },
-          owns: () => { module.owns = this.names(); },
-          needs: () => { module.needs = this.names(); },
+          writes: () => { module.writes = this.list(() => this.fact().src); },
+          reads: () => { module.reads = this.list(() => this.fact().src); },
           // `Signal within area`: the module is wired to that signal only from devices and nodes in the area.
           receives: () => {
             module.receives = this.list(() => {
@@ -223,6 +234,22 @@ class Parser {
         this.i -= 2;
         return this.fail(`unknown declaration "${keyword}"`);
     }
+  }
+
+  /** A line of a story: `From -> Message(values) -> To, To`. */
+  private flow(): { from: string; message: string; values: Expr[]; to: string[] } {
+    const from = this.ident();
+    this.punct('->');
+    const message = this.ident();
+    let values: Expr[] = [];
+    if (this.optP('(')) {
+      if (!this.isP(')')) values = this.nested(() => this.list(() => this.storyValue()).flat());
+      this.punct(')');
+    }
+    this.punct('->');
+    const to = this.names();
+    this.optP(';');
+    return { from, message, values, to };
   }
 
   private entries(handlers: Record<string, () => void>): void {
@@ -341,8 +368,9 @@ class Parser {
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
     const mirrors = this.optW('mirrors') ? this.expr() : undefined;
+    const from = this.optW('from') ? this.names() : undefined;
     this.punct(';');
-    return { name, type, state, key, init, mirrors, at };
+    return { name, type, state: state || Boolean(from), key, init, mirrors, from, at };
   }
 
   private type(): TypeRef {
@@ -352,6 +380,9 @@ class Parser {
       const key = this.type();
       this.word('to');
       type = { t: 'map', key, value: this.type() };
+    } else if (this.isW('id') && this.peek()?.kind === 'name') {
+      this.i++;
+      type = { t: 'id', of: this.ident() };
     } else if (this.optW('symbol')) type = { t: 'symbol' };
     else if (this.optP('(')) {
       const items = this.list(() => this.type());
@@ -565,7 +596,7 @@ class Parser {
   private scenario(): Scenario {
     const doc = this.doc();
     this.word('scenario');
-    const scenario: Scenario = { name: this.ident(), doc, instances: [], arrivals: [], rules: [], without: [] };
+    const scenario: Scenario = { name: this.ident(), doc, instances: [], arrivals: [], rules: [], stories: [], without: [] };
     if (this.optW('extends')) scenario.extends = this.ident();
     this.punct('{');
     while (!this.isP('}')) {
@@ -574,6 +605,8 @@ class Parser {
         this.i += 2;
         scenario.until = this.expr();
         this.punct(';');
+      } else if (this.isW('story') && this.peek()?.kind === 'name' && this.isW('at', 2)) {
+        scenario.stories.push(this.story());
       } else if (this.optW('arrivals')) {
         scenario.arrivals.push(this.arrival());
       } else if (this.optW('without')) {
@@ -590,6 +623,36 @@ class Parser {
     }
     this.punct('}');
     return scenario;
+  }
+
+  private story(): Story {
+    const doc = this.doc();
+    this.word('story');
+    const name = this.ident();
+    this.word('at');
+    const start = this.additive();
+    this.punct('{');
+    const lines: StoryLine[] = [];
+    while (!this.isP('}')) {
+      if (this.isP('->', 1)) {
+        const at = this.loc();
+        const first = this.i;
+        const { from, message, values, to } = this.flow();
+        lines.push({ l: 'message', from, message, values, to, src: this.src(first).replace(/;$/, ''), at });
+      } else if (this.optW('wait')) {
+        lines.push({ l: 'wait', over: this.expr() });
+        this.punct(';');
+      } else lines.push({ l: 'new', instance: this.instance() });
+    }
+    this.punct('}');
+    return { name, doc, start, lines };
+  }
+
+  /** A value of a message; `10 Lamp` is two values, the thing and how many: Lamp, 10. */
+  private storyValue(): Expr[] {
+    const value = this.expr();
+    if (value.k !== 'num' || this.current?.kind !== 'name') return [value];
+    return [this.expr(), value];
   }
 
   private arrival(): Arrival {
@@ -785,23 +848,33 @@ class Parser {
         this.word('in');
         return this.node(start, { k: 'let', name, value, body: this.expr() });
       }
+      case 'if': {
+        this.i++;
+        const cond = this.expr();
+        this.word('then');
+        const then = this.expr();
+        this.word('else');
+        return this.node(start, { k: 'if', cond, then, else: this.expr() });
+      }
       case 'first':
         if (this.isW('time', 1)) {
           this.i += 2;
           return this.node(start, { k: 'firstTime', e: this.not() });
         }
         break;
-      case 'count': case 'map':
+      case 'count': case 'map': case 'sum':
         if (this.isP('(', 1) && this.isW('in', 3)) {
           this.i += 2;
           const { name, source } = this.binder();
           let result: Expr;
+          const where = this.optW('where') ? this.expr() : undefined;
           if (token.text === 'count') {
-            const where = this.optW('where') ? this.expr() : undefined;
             result = this.node(start, { k: 'count', name, source, where });
           } else {
             this.punct(':');
-            result = this.node(start, { k: 'map', name, source, body: this.expr() });
+            const each = this.node(start, { k: 'map', name, source, where, body: this.expr() });
+            // `sum(x in S: e)` is short for `sum(map(x in S: e))`.
+            result = token.text === 'sum' ? this.node(start, { k: 'call', fn: 'sum', args: [each] }) : each;
           }
           this.punct(')');
           return { ...result, src: this.src(start) };

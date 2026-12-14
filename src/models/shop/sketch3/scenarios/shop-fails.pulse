@@ -1,0 +1,124 @@
+// Failures: the shop or the delivery company lets Ann down.
+scenarios for "../shop.pulse" {
+  // Ann's order is accepted. The scenarios below start here.
+  scenario OrderAccepted {
+    run until 1h;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // The ordinary buyer.
+    Customer Ann { address: annHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Cart AnnCart { customer: Ann; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+
+      Order AnnOrder { cart: AnnCart; }
+      Reservation AnnReservation { order: AnnOrder; }
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+
+      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> PackOrder(AnnOrder) -> Warehouse
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+    }
+  }
+
+  // The lamp is broken on the shelf; nobody wrote that down.
+  scenario LampIsMissing extends OrderAccepted {
+    run until 1d;
+
+    story NothingToPack at 3h {
+      Warehouse -> ItemsMissing(AnnOrder) -> Checkout
+      Checkout -> StopPayment(AnnOrder) -> Payments
+      Payments -> ReleaseHold(AnnOrder) -> PaymentProvider
+      Checkout -> OrderCancelled(AnnOrder, "lamp missing") -> Ann
+    }
+  }
+
+  // The warehouse packs after eight days, and the bank no longer holds the money.
+  scenario ShipsLate extends OrderAccepted {
+    run until 12d;
+
+    story PackedLate at 8d {
+      Warehouse -> ReadyToShip(AnnOrder) -> Checkout
+      Checkout -> TakePayment(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> TakeRefused(AnnOrder, "hold expired") -> Payments
+      Payments -> PaymentFailed(AnnOrder) -> Ann
+
+      wait 2h;
+      Ann -> TryAgain(AnnOrder, otherCard) -> Payments
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
+      Payments -> PaymentTaken(AnnOrder) -> Checkout
+      Checkout -> ShipOrder(AnnOrder) -> Warehouse
+
+      Parcel AnnParcel { order: AnnOrder; }
+      Warehouse -> BookDelivery(AnnParcel, annHome) -> DeliveryCompany
+      Warehouse -> ParcelShipped(AnnParcel) -> Ann
+      wait 1d;
+      DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+    }
+  }
+
+  // Ann's parcel is on its way.
+  scenario ParcelOnTheWay extends OrderAccepted {
+    run until 5h;
+
+    story Shipped at 4h {
+      Warehouse -> ReadyToShip(AnnOrder) -> Checkout
+      Checkout -> TakePayment(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
+      Payments -> PaymentTaken(AnnOrder) -> Checkout
+      Checkout -> ShipOrder(AnnOrder) -> Warehouse
+
+      Parcel AnnParcel { order: AnnOrder; }
+      Warehouse -> BookDelivery(AnnParcel, annHome) -> DeliveryCompany
+      Warehouse -> ParcelShipped(AnnParcel) -> Ann
+    }
+  }
+
+  // The delivery company loses the parcel.
+  scenario ParcelIsLost extends ParcelOnTheWay {
+    run until 5d;
+
+    story Lost at 3d {
+      DeliveryCompany -> ParcelLost(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "lost") -> Checkout
+      Checkout -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+    }
+  }
+
+  // Nobody is home, and the parcel comes back.
+  scenario NobodyIsHome extends ParcelOnTheWay {
+    run until 8d;
+
+    story NotDelivered at 1d {
+      DeliveryCompany -> DeliveryFailed(AnnParcel) -> Ann, Warehouse
+      wait 5d;
+      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "not delivered") -> Checkout
+      Checkout -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+    }
+  }
+}

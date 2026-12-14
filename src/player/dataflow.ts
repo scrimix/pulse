@@ -1,11 +1,11 @@
 // Data flow view: the system as a data flow diagram. Modules are processes, knowledge items are data
-// stores (under the module that owns them; the world's along the top), the world is the one
-// external entity (people, devices, operators). Flows are declared (sends/receives, owns/needs,
+// stores (under the module that writes them; the world's along the top), the world is the one
+// external entity (people, devices, operators). Flows are declared (sends/receives, writes/reads,
 // commands) and measured: what the run actually sent, read and wrote up to the current time, with a
 // dot travelling along each flow as it happens. Undeclared flows (reads and writes outside declared knowledge) are orange: for the designer to judge, not errors. The world box is the modelled world: the designer's assumptions about people, devices and the environment.
 // Drawn in screen pixels, like the sequence diagram.
 
-import { isSubtype, type Model } from '../core/model';
+import { itemFor as ownerItem, partyOf, type Model } from '../core/model';
 import type { Run } from '../core/runtime';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -45,12 +45,12 @@ interface Flow {
 const WORLD = 'world';
 const store = (item: string) => `store:${item}`;
 
-/** The knowledge item that holds a fact (`Order.status`), field-specific items first. */
-export function itemFor(model: Model, kind: string, field: string): string | undefined {
-  const items = [...model.knowledge.values()];
-  const match = (exact: boolean) => items.find((k) => k.facts.some((f) =>
-    isSubtype(model, kind, f.kind) && (exact ? f.field === field : !f.field)));
-  return (match(true) ?? match(false))?.name;
+const itemFor = (model: Model, kind: string, field: string) => ownerItem(model, kind, field)?.name;
+
+/** The boxes outside the system: the kinds of people who talk to it when stories name them, else the world. */
+function outside(model: Model): string[] {
+  if (!model.flows.length) return [WORLD];
+  return [...new Set(model.flows.flatMap((f) => [f.from, ...f.to]))].filter((end) => !model.modules.has(end));
 }
 
 function flows(run: Run): Flow[] {
@@ -68,14 +68,20 @@ function flows(run: Run): Flow[] {
   const modules = [...model.modules.values()];
 
   // Declared.
+  const people = new Set(outside(model));
+  for (const declared of model.flows) for (const to of declared.to) {
+    const f = flow(declared.from, to, people.has(declared.from) ? 'signal' : 'message');
+    f.declared = true;
+    f.labels.add(declared.message);
+  }
   const sent = new Set(modules.flatMap((m) => m.sends));
   for (const m of modules) {
-    for (const type of m.sends) for (const r of modules.filter((x) => x.receives.includes(type))) {
+    if (!model.flows.length) for (const type of m.sends) for (const r of modules.filter((x) => x.receives.includes(type))) {
       const f = flow(m.name, r.name, 'message');
       f.declared = true;
       f.labels.add(type);
     }
-    for (const type of m.receives.filter((x) => !sent.has(x))) {
+    if (!model.flows.length) for (const type of m.receives.filter((x) => !sent.has(x))) {
       const f = flow(WORLD, m.name, 'signal');
       f.declared = true;
       f.labels.add(type);
@@ -85,22 +91,23 @@ function flows(run: Run): Flow[] {
       f.declared = true;
       for (const c of m.commands) f.labels.add(`${c.kind}.${c.action}`);
     }
-    for (const item of m.owns) {
+    for (const item of m.writes) {
       flow(m.name, store(item), 'write').declared = true;
       flow(store(item), m.name, 'read').declared = true;
     }
-    for (const item of m.needs) flow(store(item), m.name, 'read').declared = true;
+    for (const item of m.reads) flow(store(item), m.name, 'read').declared = true;
   }
 
   // Measured.
   for (const msg of run.messages) {
-    const f = flow(msg.from, msg.to, msg.from === WORLD ? 'signal' : 'message');
-    if (!f.declared) f.bad = msg.from !== WORLD;
+    const [from, to] = model.flows.length ? [partyOf(model, msg.from), partyOf(model, msg.to)] : [msg.from, msg.to];
+    const f = flow(from, to, people.has(from) ? 'signal' : 'message');
+    if (!f.declared) f.bad = from !== WORLD;
     use(f, msg.emitter ? `${msg.type} (${msg.emitter})` : msg.type, msg.time);
   }
   for (const a of run.actions) if (a.module) use(flow(a.module, WORLD, 'command'), `${a.device}.${a.action}`, a.start.time);
   for (const e of run.events) {
-    if (e.kind === 'decision' || e.kind === 'disturbance') {
+    if (e.kind === 'decision' || e.kind === 'disturbance' || e.kind === 'message') {
       for (const w of e.writes) {
         // Only what a step wrote itself: not device actions it started, physics or defaults.
         const writer = e.kind === 'disturbance' ? WORLD : w.module;
@@ -134,7 +141,8 @@ function layout(run: Run, W: number, H: number) {
   const boxes = new Map<string, Box>();
   // The world's stores along the top, either side of the world box, wrapping onto more rows.
   const worldStores = [...model.knowledge.values()].filter((k) => k.owner === WORLD).map((k) => k.name);
-  const worldBox: Box = { x: W / 2 - 60, y: 10, w: 120, h: 40 };
+  const people = outside(model);
+  const worldBox: Box = { x: W / 2 - 60 - (people.length - 1) * 80, y: 10, w: 120 + (people.length - 1) * 160, h: 40 };
   const SW = 150;
   const slots: number[] = [];
   for (let x = 8; x + SW <= W - 8; x += SW + 8) if (x + SW < worldBox.x - 4 || x > worldBox.x + worldBox.w + 4) slots.push(x);
@@ -144,7 +152,7 @@ function layout(run: Run, W: number, H: number) {
   const span = W / modules.length;
   const mw = Math.min(MOD.w, span - 16);
   modules.forEach((m, k) => boxes.set(m, { x: span * (k + 0.5) - mw / 2, y: rowY - MOD.h / 2, w: mw, h: MOD.h }));
-  boxes.set(WORLD, worldBox);
+  people.forEach((p, k) => boxes.set(p, { ...worldBox, x: worldBox.x + k * 160, w: 120 }));
   // A module's stores in a column under it.
   for (const m of modules) {
     const mine = [...model.knowledge.values()].filter((k) => k.owner === m).map((k) => k.name);
@@ -168,7 +176,7 @@ function geometry(f: Flow, boxes: Map<string, Box>, order: string[]): [P, P, P] 
   const cx = (x: Box) => x.x + x.w / 2;
   const top = (x: Box, dx = 0): P => [cx(x) + dx, x.y];
   const bottom = (x: Box, dx = 0): P => [cx(x) + dx, x.y + x.h];
-  if (f.kind === 'message') {
+  if (f.kind === 'message' && order.includes(f.to)) {
     const forward = order.indexOf(f.from) < order.indexOf(f.to);
     const d = Math.abs(cx(b) - cx(a));
     // Left to right above the row, right to left below it.
@@ -180,7 +188,7 @@ function geometry(f: Flow, boxes: Map<string, Box>, order: string[]): [P, P, P] 
     return [s, [(s[0] + e[0]) / 2, a.y + a.h + 18 + Math.min(70, d * 0.12)], e];
   }
   if (f.kind === 'signal') { const s = bottom(a, -16), e = top(b, -26); return [s, [(s[0] + e[0]) / 2 - 20, (s[1] + e[1]) / 2], e]; }
-  if (f.kind === 'command') { const s = top(a, 26), e = bottom(b, 16); return [s, [(s[0] + e[0]) / 2 + 20, (s[1] + e[1]) / 2], e]; }
+  if (f.kind === 'command' || f.kind === 'message') { const s = top(a, 26), e = bottom(b, 16); return [s, [(s[0] + e[0]) / 2 + 20, (s[1] + e[1]) / 2], e]; }
   // Store flows: a store above the row (the world's) connects to the module's top, one below to its bottom.
   const storeBox = f.kind === 'write' ? b : a;
   const mod = f.kind === 'write' ? a : b;
@@ -263,11 +271,14 @@ export function renderDataflow(run: Run, svg: SVGSVGElement, t: number, opts: Da
     }
   }
 
-  // The world.
-  const wb = boxes.get(WORLD)!;
-  const worldActive = run.events.some((e) => (e.kind === 'disturbance' || (e.kind === 'message' && run.messages[e.message ?? -1]?.from === WORLD)) && isFresh(e.time));
-  out.push(`<rect x="${wb.x}" y="${wb.y}" width="${wb.w}" height="${wb.h}" fill="#20242b" stroke="${worldActive ? '#f0b445' : '#5b6470'}" stroke-width="${worldActive ? 2 : 1.2}"><title>The modelled world: people, devices, operators, as the designer assumes them. External to the system being designed.</title></rect>`);
-  out.push(`<text x="${wb.x + wb.w / 2}" y="${wb.y + 25}" class="dn" text-anchor="middle">World <tspan class="do">(modelled)</tspan></text>`);
+  // The world, or the people who talk to the system.
+  for (const p of outside(model)) {
+    const b = boxes.get(p)!;
+    const active = talking.has(p) || (p === WORLD && run.events.some((e) => e.kind === 'disturbance' && isFresh(e.time)));
+    const tip = p === WORLD ? 'The modelled world: people, devices, operators, as the designer assumes them. External to the system being designed.' : `${p}: people outside the system`;
+    out.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#20242b" stroke="${active ? '#f0b445' : '#5b6470'}" stroke-width="${active ? 2 : 1.2}"><title>${esc(tip)}</title></rect>`);
+    out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 25}" class="dn" text-anchor="middle">${p === WORLD ? 'World <tspan class="do">(modelled)</tspan>' : esc(p)}</text>`);
+  }
 
   // Modules (processes).
   for (const m of modules) {

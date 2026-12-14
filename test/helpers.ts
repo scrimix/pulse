@@ -1,6 +1,7 @@
 import { compile } from '../src/core/compile';
 import type { Model } from '../src/core/model';
 import { simulate, type Run } from '../src/core/runtime';
+import { besides } from '../src/player/models';
 import layout from '../src/models/furniture/furniture-line.layout.pulse?raw';
 import system from '../src/models/furniture/furniture-line.pulse?raw';
 import scenarios from '../src/models/furniture/furniture-line.scenario.pulse?raw';
@@ -33,12 +34,10 @@ export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v
 export const modelFiles = import.meta.glob<string>('../src/models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
 
 /** Run one scenario of a model under src/models (`energy/battery-fleet.scenario.pulse`). */
-export function runModel(scenarioPath: string, scenario?: string): Run {
-  const dir = `../src/models/${scenarioPath.slice(0, scenarioPath.lastIndexOf('/'))}`;
-  const scenarioFile = scenarioPath.slice(scenarioPath.lastIndexOf('/') + 1);
-  const files: Record<string, string> = {};
-  for (const [path, source] of Object.entries(modelFiles)) {
-    if (path.startsWith(`${dir}/`)) files[path.slice(dir.length + 1)] = source;
-  }
+export function runModel(scenarioPath: string, scenario?: string, patch: (source: string) => string = String): Run {
+  const path = `../src/models/${scenarioPath}`;
+  const folder = path.slice(0, path.lastIndexOf('/') + 1);
+  const scenarioFile = path.slice(folder.length);
+  const files = Object.fromEntries(Object.entries(besides(modelFiles, folder)).map(([name, source]) => [name, patch(source)]));
   return simulate(compile({ scenarioFile, files }, scenario));
 }

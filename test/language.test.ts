@@ -9,7 +9,7 @@ describe('Pulse language', () => {
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
     expect(model.messages.size).toBe(12);
     expect([...model.messages.values()].filter((m) => m.signal).map((m) => m.name)).toEqual(['PartIn', 'Arrived', 'TransferDone']);
-    expect(model.modules.get('Warehouse')).toMatchObject({ needs: ['PartSpecs', 'StorageMap'], receiveAreas: { PartIn: 'storage', Arrived: 'storage', TransferDone: 'storage' } });
+    expect(model.modules.get('Warehouse')).toMatchObject({ reads: ['PartSpecs', 'StorageMap'], receiveAreas: { PartIn: 'storage', Arrived: 'storage', TransferDone: 'storage' } });
     expect(model.constraints.map((c) => c.name)).toContain('StackMatchesCargo');
     expect(model.knowledge.get('StoragePosition')).toMatchObject({ owner: 'world', facts: [{ kind: 'Entity', field: 'location', area: 'storage' }] });
     expect(model.modules.get('Warehouse')?.doc).toMatch(/Knows nothing about furniture sets/);
@@ -137,7 +137,7 @@ describe('Pulse language', () => {
         'message RetrievePart { request: RequestId; spec: PartSpec; set: FurnitureSet; }'),
     });
     expect(model.findings).toEqual([
-      { kind: 'leak', subject: 'RetrievePart.set', detail: 'Warehouse receives FurnitureSet but needs no knowledge about it' },
+      { kind: 'leak', subject: 'RetrievePart.set', detail: 'Warehouse receives FurnitureSet but reads no knowledge about it' },
     ]);
   });
 });

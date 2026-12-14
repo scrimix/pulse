@@ -63,7 +63,7 @@ system Medication {
   // (against the same list). The EHR sends new orders and allergy changes over the interface.
   module Ward {
     decides: prescribe, recordAllergy, administer;
-    owns: Chart, Orders, MAR;
+    writes: Chart, Orders, MAR;
     receives: AllergyReported, OrderRejected, ReadyToGive;
     sends: NewOrder, AllergyUpdate;
   }
@@ -72,8 +72,8 @@ system Medication {
   // the pharmacy's profile of the patient, then dispenses it to the ward.
   module Pharmacy {
     decides: verify, dispense;
-    owns: Dispensing;
-    needs: Orders;
+    writes: Dispensing;
+    reads: Orders;
     receives: NewOrder, AllergyUpdate;
     sends: ReadyToGive, OrderRejected;
   }

@@ -66,7 +66,7 @@ system Shop {
   entity Payment {
     order: Order;
     psp: PaymentReference;
-    declined: DeclineReason? = none;
+    state declined: DeclineReason? = none;
   }
 
   // The provider's record of the money, keyed by its own reference.
@@ -74,7 +74,7 @@ system Shop {
     psp: PaymentReference;
     reference: OrderNumber;
     amount: Number;
-    declined: DeclineReason? = none;
+    state declined: DeclineReason? = none;
     state captured: Number = 0;
     state refunded: Number = 0;
     state voided: Bool = false;
@@ -192,20 +192,20 @@ system Shop {
   // Decides which products are listed.
   module Catalog {
     decides: list;
-    owns: Listing;
+    writes: Listing;
   }
 
   // Decides list prices.
   module Pricing {
     decides: setPrice;
-    owns: Prices;
+    writes: Prices;
   }
 
   // The storefront: decides on its copy of stock and the cart's price.
   module Checkout {
     decides: addToCart, placeOrder;
-    owns: Accounts, Carts, Orders;
-    needs: Listing, Prices;
+    writes: Accounts, Carts, Orders;
+    reads: Listing, Prices;
     receives: AddToCart, PlaceOrder, StockFeed;
     sends: Authorize, OrderPlaced;
   }
@@ -213,8 +213,8 @@ system Shop {
   // The shop's side of the payment provider.
   module Payments {
     decides: authorize, capture, void, refund;
-    owns: PaymentRefs;
-    needs: Orders;
+    writes: PaymentRefs;
+    reads: Orders;
     receives: Authorize, ChargeApproved, ChargeDeclined, Shipped, VoidPayment, Refund;
     sends: AuthorizeCharge, CaptureCharge, VoidCharge, RefundCharge, Paid;
   }
@@ -222,8 +222,8 @@ system Shop {
   // Reserves, releases to the warehouse, and feeds the storefront.
   module Stock {
     decides: reserve, release, cancel;
-    owns: Availability;
-    needs: Orders;
+    writes: Availability;
+    reads: Orders;
     receives: OrderPlaced, Paid, CancelOrder, Restocked;
     sends: StockFeed, Release;
   }
@@ -231,8 +231,8 @@ system Shop {
   // Picks, ships and receives returns.
   module Warehouse {
     decides: pick, ship, receive;
-    owns: Fulfilment;
-    needs: Orders;
+    writes: Fulfilment;
+    reads: Orders;
     receives: Release, ParcelArrived;
     sends: Pickup, Shipped, ReturnReceived, Restocked;
     commands: Floor.pick, Floor.restock;
@@ -241,16 +241,16 @@ system Shop {
   // The shop's side of the delivery company: books parcels and follows them by tracking number.
   module Shipping {
     decides: book;
-    owns: Labels;
-    needs: Orders, Accounts, Fulfilment;
+    writes: Labels;
+    reads: Orders, Accounts, Fulfilment;
     receives: Pickup, BookReturn, Booked, Tracked;
     sends: BookShipment, ReturnScanned;
   }
 
   module Returns {
     decides: accept, refund;
-    owns: ReturnLog;
-    needs: Orders, Fulfilment;
+    writes: ReturnLog;
+    reads: Orders, Fulfilment;
     receives: ReturnRequested, ReturnScanned, ReturnReceived;
     sends: BookReturn, Refund;
   }
@@ -258,8 +258,8 @@ system Shop {
   // Cancels orders and gives store credit; sees orders and the provider's dashboard, not returns.
   module CustomerService {
     decides: cancel, goodwill;
-    owns: Cases;
-    needs: Orders, Charges;
+    writes: Cases;
+    reads: Orders, Charges;
     receives: CancelRequest, Complaint;
     sends: CancelOrder, VoidPayment;
   }
@@ -267,8 +267,8 @@ system Shop {
   // Prices invoices from the price list, as an ERP does on import.
   module Accounting {
     decides: invoice;
-    owns: Books;
-    needs: Orders, Prices;
+    writes: Books;
+    reads: Orders, Prices;
     receives: Shipped;
   }
 
@@ -277,7 +277,7 @@ system Shop {
   // The delivery company's system: consignments by tracking number, with the delivery address.
   module DeliveryCompany {
     decides: accept, collect, deliver, collectReturn;
-    owns: Consignments;
+    writes: Consignments;
     receives: BookShipment, Scanned;
     sends: Booked, Tracked;
     commands: Courier.collect, Courier.deliver, Courier.bringBack;
@@ -286,7 +286,7 @@ system Shop {
   // The payment provider: charges by its own reference after its risk check; refuses what it may not do.
   module PaymentProvider {
     decides: authorize, capture, void, refund;
-    owns: Charges;
+    writes: Charges;
     receives: AuthorizeCharge, CaptureCharge, VoidCharge, RefundCharge;
     sends: ChargeApproved, ChargeDeclined;
   }

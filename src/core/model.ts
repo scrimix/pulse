@@ -28,13 +28,18 @@ export interface Kind {
 
 export interface KnowledgeItem { name: string; owner: string; facts: Fact[]; doc: string }
 
+/** A part of the domain to understand: its kinds, types and messages. */
+export interface DomainDef { name: string; doc: string; names: Set<string>; messages: Set<string> }
+
 export interface ModuleDef {
   name: string;
   doc: string;
+  /** The domains it understands. */
+  knows: string[];
   /** The questions this module answers. Scenarios play them; the module never implements them. */
   decides: string[];
-  owns: string[];
-  needs: string[];
+  writes: string[];
+  reads: string[];
   receives: string[];
   /** Signals the module is wired to only from devices and nodes in an area. */
   receiveAreas: Record<string, string>;
@@ -47,10 +52,12 @@ export interface LifecycleDef { kind: string; field: string; doc: string; states
 
 /** A message between modules, or a signal: sent by the world, from a device or node (`emit`). */
 export interface MessageDef { name: string; signal: boolean; fields: FieldDecl[] }
+/** Who tells whom, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
+export interface FlowDef { from: string; message: string; to: string[]; line: number; story: string }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
-  kind: 'leak' | 'unknowable-send' | 'owned-twice' | 'model';
+  kind: 'must-know' | 'leak' | 'unknowable-send' | 'owned-twice' | 'model';
   subject: string;
   detail: string;
 }
@@ -59,9 +66,12 @@ export interface Model {
   name: string;
   kinds: Map<string, Kind>;
   types: Map<string, Decl & ({ d: 'type' } | { d: 'enum' })>;
+  domains: Map<string, DomainDef>;
+  /** Data items: who writes what. */
   knowledge: Map<string, KnowledgeItem>;
   modules: Map<string, ModuleDef>;
   messages: Map<string, MessageDef>;
+  flows: FlowDef[];
   constraints: ConstraintDef[];
   /** Keyed by `Kind.field`. */
   lifecycles: Map<string, LifecycleDef>;
@@ -89,9 +99,11 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     name: system.name,
     kinds: new Map(),
     types: new Map(),
+    domains: new Map(),
     knowledge: new Map(),
     modules: new Map(),
     messages: new Map(),
+    flows: [],
     constraints: [],
     lifecycles: new Map(),
     keyFields: new Set(),
@@ -103,7 +115,11 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     scenario,
     findings: [],
   };
-  for (const decl of system.decls) {
+  for (const decl of system.decls) if (decl.d === 'domain') {
+    const names = (of: string[]) => new Set(decl.body.filter((inner) => of.includes(inner.d)).map((inner) => inner.name));
+    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, names: names(['entity', 'type', 'enum']), messages: names(['message']) });
+  }
+  for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) {
     switch (decl.d) {
       case 'type': case 'enum':
         model.types.set(decl.name, decl);
@@ -116,7 +132,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         });
         break;
       case 'knowledge': model.knowledge.set(decl.name, { name: decl.name, owner: decl.owner, facts: decl.facts, doc: decl.doc }); break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, decides: decl.decides, owns: decl.owns, needs: decl.needs, receives: decl.receives, receiveAreas: decl.receiveAreas, sends: decl.sends, commands: decl.commands }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, decides: decl.decides, writes: decl.writes, reads: decl.reads, receives: decl.receives, receiveAreas: decl.receiveAreas, sends: decl.sends, commands: decl.commands }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, signal: decl.signal, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
       case 'lifecycle': {
@@ -142,8 +158,103 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     }
   };
   for (const rule of scenario.rules) collect(rule.body);
+  for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
+  // `writes: Order, Parcel.place;` names data directly: each is then an item of its own, owned by the writer.
+  const direct = (name: string) => model.kinds.has(name.split('.')[0]) && !model.knowledge.has(name);
+  for (const module of model.modules.values()) for (const name of module.writes.filter(direct)) {
+    const [kind, field] = name.split('.');
+    model.knowledge.set(name, { name, owner: module.name, facts: [{ kind, field, src: name }], doc: '' });
+  }
+  // A read is of the item that holds it: `reads: Product.price` is part of Catalog's `Product`.
+  for (const module of model.modules.values()) module.reads = [...new Set(module.reads.map((name) => {
+    if (!direct(name)) return name;
+    const [kind, field] = name.split('.');
+    return (field ? itemFor(model, kind, field) : undefined)?.name ?? name;
+  }))];
+  playedFlows(model);
   check(model);
   return model;
+}
+
+/** Type of a value in a story: the kind of the thing it names, or what a number or text is. */
+function valueType(model: Model, value: Expr): TypeRef {
+  if (value.k === 'num') return { t: 'named', name: 'Number' };
+  if (value.k === 'str') return { t: 'named', name: 'Text' };
+  // `LampStock.availability`: what that thing's record says.
+  if (value.k === 'member') {
+    const of = valueType(model, value.target);
+    const type = of.t === 'symbol' ? undefined : fieldType(model, refersTo(of), value.field);
+    return type ?? { t: 'symbol' };
+  }
+  const kind = value.k === 'name' ? model.created.get(value.name) ?? model.instances.find((i) => i.name === value.name)?.kind : undefined;
+  return kind ? { t: 'named', name: kind } : { t: 'symbol' };
+}
+
+/** Who tells whom, read from the stories. */
+function playedFlows(model: Model): void {
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
+    const from = partyOf(model, line.from);
+    const to = line.to.map((party) => partyOf(model, party));
+    model.flows.push({ from, message: line.message, to, line: line.at.line, story: story.name });
+    const add = (list: string[] | undefined) => { if (list && !list.includes(line.message)) list.push(line.message); };
+    add(model.modules.get(from)?.sends);
+    to.forEach((party) => add(model.modules.get(party)?.receives));
+  }
+}
+
+/** The domain that defines a kind, a type or a message. */
+const domainOf = (model: Model, name: string, what: 'names' | 'messages') => [...model.domains.values()].find((domain) => domain[what].has(name))?.name;
+
+/** The kinds and types one gets to see with a value of this type. An id shows nothing of what it stands for. */
+function contents(model: Model, type: TypeRef, into = new Set<string>()): Set<string> {
+  for (const name of typeNames(model, type, new Set())) {
+    if (into.has(name)) continue;
+    into.add(name);
+    for (const field of model.kinds.get(name)?.fields ?? []) contents(model, field.type, into);
+  }
+  return into;
+}
+
+/**
+ * What each module has to understand, and why: the domain of every message it sends or hears, the
+ * domain of everything such a message carries in full, and the domain of the data it reads or writes.
+ */
+export function mustKnow(model: Model, module: string): Map<string, Set<string>> {
+  const needed = new Map<string, Set<string>>();
+  const because = (domain: string | undefined, why: string) => {
+    if (domain) needed.set(domain, (needed.get(domain) ?? new Set()).add(why));
+  };
+  const def = model.modules.get(module)!;
+  for (const name of new Set([...def.sends, ...def.receives])) {
+    const own = domainOf(model, name, 'messages');
+    because(own, name);
+    for (const field of model.messages.get(name)?.fields ?? []) for (const type of contents(model, field.type)) {
+      const domain = domainOf(model, type, 'names');
+      if (domain !== own) because(domain, `${name} carries ${type}`);
+    }
+  }
+  for (const [verb, items] of [['writes', def.writes], ['reads', def.reads]] as const) for (const item of items) {
+    for (const fact of model.knowledge.get(item)?.facts ?? []) because(domainOf(model, fact.kind, 'names'), `${verb} ${item}`);
+  }
+  return needed;
+}
+
+/** Are these the same type, seen through aliases (`type Price = Number`)? */
+function sameType(model: Model, a: TypeRef, b: TypeRef): boolean {
+  const plain = (type: TypeRef): string => {
+    if (type.t === 'id') return type.of;
+    if (type.t !== 'named') return type.t;
+    const decl = model.types.get(type.name);
+    return decl?.d === 'type' && decl.alias ? plain(decl.alias) : type.name;
+  };
+  return plain(a) === plain(b);
+}
+
+/** The values of a message that a field kept `from` it could take: the one of the same name, else by type. */
+export function carries(model: Model, message: MessageDef, field: FieldDecl): string[] {
+  const type = field.type.t === 'list' ? field.type.of : field.type;
+  const fits = message.fields.filter((f) => sameType(model, f.type, type)).map((f) => f.name);
+  return fits.includes(field.name) ? [field.name] : fits;
 }
 
 function resolveScenario(file: ScenarioFile, name?: string): Scenario {
@@ -177,6 +288,7 @@ function resolveScenario(file: ScenarioFile, name?: string): Scenario {
       instances: [...replaced, ...added],
       arrivals: [...parent.arrivals, ...scenario.arrivals],
       rules: [...parent.rules.filter((rule) => !rule.label || !dropped.has(rule.label)), ...scenario.rules],
+      stories: [...parent.stories, ...scenario.stories],
     };
   };
   return resolve(chosen, new Set());
@@ -202,7 +314,7 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'optional': case 'list': return typeNames(model, type.of, into, seen);
     case 'map': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
-    case 'symbol': return into;
+    case 'symbol': case 'id': return into;
     case 'named': {
       if (builtinTypes.has(type.name) && !['Node', 'Location'].includes(type.name)) return into;
       into.add(type.name);
@@ -242,10 +354,41 @@ export function factTypes(model: Model, fact: Fact): Set<string> {
   return into;
 }
 
+/** The knowledge item that holds a fact (`Order.status`), field-specific items first. */
+export function itemFor(model: Model, kind: string, field: string): KnowledgeItem | undefined {
+  const items = [...model.knowledge.values()];
+  const match = (exact: boolean) => items.find((k) => k.facts.some((f) =>
+    isSubtype(model, kind, f.kind) && (exact ? f.field === field : !f.field)));
+  return match(true) ?? match(false);
+}
+
+/** The end of a flow a name stands for: the module itself, or a person's kind (Ann → Customer). */
+export function partyOf(model: Model, name: string): string {
+  if (model.modules.has(name)) return name;
+  return model.instances.find((instance) => instance.name === name)?.kind ?? name;
+}
+
+/** `left: Number = e` without `state`: worked out from other things after every event, written by nobody. */
+export const isCalculated = (field: FieldDecl): boolean => Boolean(field.init) && !field.state;
+
+/** The kind a field refers to, in full or by id. */
+export const refersTo = (type: TypeRef): string => (type.t === 'named' ? type.name : type.t === 'id' ? type.of : '');
+
+/**
+ * Can a message say which `kind` it is about? It names one, names something that refers to one (a
+ * parcel: its order), or names what one refers to (an order: the payment for it).
+ */
+export function isAbout(model: Model, message: MessageDef, kind: string): boolean {
+  const links = (name: string) => (model.kinds.get(name)?.fields ?? []).map((field) => refersTo(field.type)).filter((to) => model.kinds.has(to));
+  const named = message.fields.map((field) => refersTo(field.type));
+  const near = [...named, ...named.flatMap(links)];
+  return near.includes(kind) || links(kind).some((to) => near.includes(to));
+}
+
 export function moduleItems(model: Model, module: string): string[] {
   const def = model.modules.get(module);
   if (!def) return [];
-  return [...new Set([...def.owns, ...def.needs])];
+  return [...new Set([...def.writes, ...def.reads])];
 }
 
 export function knownTypes(model: Model, module: string): Set<string> {
@@ -291,12 +434,12 @@ function check(model: Model): void {
     }
   }));
   for (const module of model.modules.values()) {
-    for (const item of [...module.owns, ...module.needs]) {
+    for (const item of [...module.writes, ...module.reads]) {
       if (!model.knowledge.has(item)) finding('model', module.name, `unknown knowledge ${item}`);
     }
-    for (const item of module.owns) {
+    for (const item of module.writes) {
       const owner = model.knowledge.get(item)?.owner;
-      if (owner && owner !== module.name) finding('model', module.name, `owns ${item}, but its owner is ${owner}`);
+      if (owner && owner !== module.name) finding('model', module.name, `writes ${item}, but ${owner} already does`);
     }
     for (const command of module.commands) {
       if (!model.kinds.get(command.kind)?.actions.has(command.action)) finding('model', module.name, `unknown action ${command.kind}.${command.action}`);
@@ -337,8 +480,11 @@ function check(model: Model): void {
       finding('model', `${rule.module}.${rule.decision}`, `a scenario step plays a decision ${rule.module} does not declare`);
     }
   }
+  checkCalculated(model, (subject, detail) => finding('model', subject, detail));
+  checkFlows(model, (subject, detail) => finding('model', subject, detail));
   // Messages: every field must be knowledge its receiver needs (otherwise a leak) and its sender has.
   for (const message of model.messages.values()) {
+    if (domainOf(model, message.name, 'messages')) continue; // judged by what its domain and contents require: see mustKnow
     const fieldTypes = message.fields.map((field) => ({ field, types: [...typeNames(model, field.type, new Set())] }));
     for (const module of model.modules.values()) {
       const receives = module.receives.includes(message.name);
@@ -348,9 +494,68 @@ function check(model: Model): void {
       for (const { field, types } of fieldTypes) {
         const unknown = types.filter((type) => !typeKnown(model, known, type));
         if (!unknown.length) continue;
-        if (receives) finding('leak', `${message.name}.${field.name}`, `${module.name} receives ${unknown.join(', ')} but needs no knowledge about it`);
+        if (receives) finding('leak', `${message.name}.${field.name}`, `${module.name} receives ${unknown.join(', ')} but reads no knowledge about it`);
         if (sends) finding('unknowable-send', `${message.name}.${field.name}`, `${module.name} sends ${unknown.join(', ')} without knowledge about it`);
       }
     }
+  }
+}
+
+/** A calculated field is worked out; nobody gives it a value. */
+function checkCalculated(model: Model, finding: (subject: string, detail: string) => void): void {
+  const born = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => (line.l === 'new' ? [line.instance] : [])));
+  for (const instance of [...model.instances, ...born]) for (const given of instance.fields) {
+    const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
+    if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
+  }
+}
+
+/** Stories: who takes part, and whether the owner of a fact takes part in the messages that change it. */
+function checkFlows(model: Model, finding: (subject: string, detail: string) => void): void {
+  for (const flow of model.flows) for (const end of [flow.from, ...flow.to]) {
+    if (!model.modules.has(end) && !model.kinds.has(end)) finding(`${flow.story}, line ${flow.line}`, `${end} is not a module or a person`);
+  }
+  // The lines against the message types.
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
+    const where = `${story.name}, line ${line.at.line}`;
+    const fields = model.messages.get(line.message)?.fields;
+    if (!fields) { finding(where, `message ${line.message} is not defined`); continue; }
+    if (fields.length !== line.values.length) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
+    else fields.forEach((field, k) => {
+      const value = line.values[k];
+      const choices = field.type.t === 'named' ? model.types.get(field.type.name) : undefined;
+      if (choices?.d === 'enum' && value.k === 'name') {
+        if (!choices.values.includes(value.name)) finding(where, `${line.message}.${field.name} is ${choices.values.join(', ')}; given ${value.name}`);
+        return;
+      }
+      const given = valueType(model, value);
+      const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : refersTo(type));
+      if (!sameType(model, field.type, given)) finding(where, `${line.message}.${field.name} is ${label(field.type)}; given ${label(given)}`);
+    });
+  }
+  for (const module of model.modules.values()) {
+    for (const name of module.knows) if (!model.domains.has(name)) finding(module.name, `knows ${name}, which is not described`);
+    for (const [domain, why] of mustKnow(model, module.name)) {
+      if (!module.knows.includes(domain)) model.findings.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
+    }
+  }
+  // What a message changes is kept by the fact's owner, so the owner must send or hear it.
+  const keeps = (kind: string, field: string, message: string) => {
+    const def = model.messages.get(message);
+    const flows = model.flows.filter((flow) => flow.message === message);
+    if (!def || !flows.length) return; // this scenario does not play it
+    if (!isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
+    const owner = itemFor(model, kind, field)?.owner;
+    if (!owner) finding(`${kind}.${field}`, 'has no owner');
+    else if (flows.some((flow) => flow.from !== owner && !flow.to.includes(owner))) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
+  };
+  for (const lifecycle of model.lifecycles.values()) {
+    for (const message of new Set(lifecycle.transitions.flatMap((t) => ('on' in t.cause ? [t.cause.on] : [])))) keeps(lifecycle.kind, lifecycle.field, message);
+  }
+  for (const kind of model.kinds.values()) for (const field of kind.fields) for (const message of field.from ?? []) {
+    keeps(kind.name, field.name, message);
+    const def = model.messages.get(message);
+    const values = def ? carries(model, def, field).length : 1;
+    if (values !== 1) finding(`${kind.name}.${field.name}`, `${message} carries ${values || 'no'} values it could keep; one is needed`);
   }
 }

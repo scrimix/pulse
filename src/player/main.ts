@@ -126,7 +126,7 @@ function renderKnowledge() {
       cls.push(row.relation);
       if (!row.used.length) cls.push('unused');
       const title = row.used.length ? row.used.join('\n') : 'declared but not used in this run';
-      return `<td class="${cls.join(' ')}" title="${esc(title)}">${row.relation === 'owns' ? '■' : '□'}</td>`;
+      return `<td class="${cls.join(' ')}" title="${esc(title)}">${row.relation === 'writes' ? '■' : '□'}</td>`;
     }).join('');
     return `<tr><th class="row" title="${esc(run.model.modules.get(module)!.doc)}">${esc(module)}</th>${cells}</tr>`;
   }).join('');
@@ -178,6 +178,7 @@ function renderFindings() {
 /** Who an event is about: sender → receiver for a message, else the module or device. */
 function who(e: Run['events'][number]) {
   const m = e.message !== undefined ? messageById.get(e.message) : undefined;
+  if (e.kind === 'message' && e.to) return `<b>${esc(m?.from ?? '')}</b> → <b>${esc(e.to.join(', '))}</b>`;
   if (e.kind === 'message' && m) return `<b>${esc(m.emitter ?? m.from)}</b> → <b>${esc(m.to)}</b>`;
   return esc(e.module ?? e.device ?? '');
 }
@@ -193,7 +194,7 @@ function renderTrace() {
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.label)}${flags}</span></div>`;
+    return `<div class="ev" data-t="${e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
 }
 

@@ -2,8 +2,8 @@
 // set's layout, and stacked in order on a shield; a chariot ships the stack out. Planning composes a
 // cargo, the target set of parts, before anything is stacked; the stack is its physical realization.
 //
-// The system modules are black boxes: each states what it decides (in words), what knowledge it owns
-// and needs, which messages cross its boundary and which devices it commands. Scenarios play example
+// The system modules are black boxes: each states what it decides (in words), what knowledge it writes
+// and reads, which messages cross its boundary and which devices it commands. Scenarios play example
 // decisions on their behalf; runs check them against the constraints and against module knowledge.
 // Instances and geometry: furniture-line.layout.pulse. Example decisions: furniture-line.scenario.pulse.
 
@@ -208,7 +208,7 @@ system FurnitureLine {
 
   // Answers which part specs make a set, in packing order.
   module SetCatalog {
-    owns: SetComposition;
+    writes: SetComposition;
     receives: GetSet;
     sends: SetSpec;
   }
@@ -218,8 +218,8 @@ system FurnitureLine {
   // stored or which CNC lane mills them.
   module Palletization {
     decides: composeCargo, startCargo, releaseNext, pack;
-    owns: PackingProgress;
-    needs: PackingPosition;
+    writes: PackingProgress;
+    reads: PackingPosition;
     receives: SetSpec, PartAllocated, StackShipped;
     sends: GetSet, RetrievePart, Machine, NeedShield, StackReady;
     commands: Arm.transfer within packing;
@@ -231,8 +231,8 @@ system FurnitureLine {
   // its stock is all it has about where parts are.
   module Warehouse {
     decides: store, allocate, deliver;
-    owns: Allocation;
-    needs: PartSpecs, StorageMap;
+    writes: Allocation;
+    reads: PartSpecs, StorageMap;
     receives: RetrievePart, Deliver, PartIn within storage, Arrived within storage,
       TransferDone within storage;
     sends: PartAllocated;
@@ -243,7 +243,7 @@ system FurnitureLine {
   // line's infeed, and releases it into the machine. Does not know sets or cargos.
   module Machining {
     decides: chooseLine, feed;
-    needs: MachiningResult, LinePosition;
+    reads: MachiningResult, LinePosition;
     receives: Machine;
     sends: Deliver;
     commands: CncLine.load, Conveyor.release within machining;
@@ -253,7 +253,7 @@ system FurnitureLine {
   // chariot's route decisions.
   module Shipping {
     decides: stageShield, ship;
-    needs: ShippingPosition;
+    reads: ShippingPosition;
     receives: NeedShield, StackReady;
     sends: StackShipped;
     commands: Gantry.transfer, Chariot.drive, Chariot.shift;

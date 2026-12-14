@@ -66,7 +66,7 @@ system BatteryFleet {
   // called for; not batteries, not homes.
   module GridOperator {
     decides: accept, activate;
-    owns: Market;
+    writes: Market;
     receives: Offer;
     sends: Accepted, Activate;
   }
@@ -75,8 +75,8 @@ system BatteryFleet {
   // its batteries and its own copy of their charge; does not see what homes do with them.
   module Aggregator {
     decides: offer, dispatch, reserve;
-    owns: FleetPlan;
-    needs: Batteries;
+    writes: FleetPlan;
+    reads: Batteries;
     receives: Accepted, Activate, Reading;
     sends: Offer, Reserve;
     commands: Battery.discharge;
@@ -86,8 +86,8 @@ system BatteryFleet {
   // its own battery live; knows nothing of the market unless told.
   module Home2 {
     decides: selfUse;
-    owns: SitePlan2;
-    needs: Site2Battery;
+    writes: SitePlan2;
+    reads: Site2Battery;
     receives: Reserve;
     commands: Battery.discharge within site2;
   }

@@ -18,8 +18,9 @@ export type Expr = (
   | { k: 'prefix'; left: Expr; right: Expr }
   | { k: 'quant'; q: 'forall' | 'exists'; name: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'count'; name: string; source: Expr; where?: Expr }
-  | { k: 'map'; name: string; source: Expr; body: Expr }
+  | { k: 'map'; name: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'let'; name: string; value: Expr; body: Expr }
+  | { k: 'if'; cond: Expr; then: Expr; else: Expr }
   | { k: 'at'; e: Expr; when: Expr }
   | { k: 'firstTime'; e: Expr }
   | { k: 'tuple'; items: Expr[] }
@@ -35,6 +36,8 @@ export type TypeRef =
   | { t: 'list'; of: TypeRef }
   | { t: 'map'; key: TypeRef; value: TypeRef }
   | { t: 'tuple'; items: TypeRef[] }
+  /** `id Order`: which order, without what is in it. */
+  | { t: 'id'; of: string }
   | { t: 'symbol' };
 
 export type Step = (
@@ -73,7 +76,8 @@ export interface Rule {
  * `mirrors e`: the field is a module's copy of a world value. For a map field, each entry's value
  * copies `e` with `key` bound to the entry's key (`state at: map Part to Location mirrors key.location`).
  */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; mirrors?: Expr; at: SourceLocation }
+/** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, written by nobody. */
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; mirrors?: Expr; /** `from Message, …`: the field keeps the value of its type that these messages carry (a list collects). */ from?: string[]; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
@@ -94,8 +98,11 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
   | { d: 'enum'; values: string[] }
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
+  /** Who may hold which data (the older form; modules can also name it directly in `writes` and `reads`). */
   | { d: 'knowledge'; owner: string; facts: Fact[] }
-  | { d: 'module'; decides: string[]; owns: string[]; needs: string[]; receives: string[]; receiveAreas: Record<string, string>; sends: string[]; commands: CommandRight[] }
+  /** What there is to understand about a part of the domain: its types, states, messages and rules. */
+  | { d: 'domain'; body: Decl[] }
+  | { d: 'module'; knows: string[]; decides: string[]; writes: string[]; reads: string[]; receives: string[]; receiveAreas: Record<string, string>; sends: string[]; commands: CommandRight[] }
   | { d: 'lifecycle'; field: string; transitions: Transition[] }
   /** A message between modules, or a signal (`signal`): sent by the world, from a device or node. */
   | { d: 'message'; signal: boolean; fields: FieldDecl[] }
@@ -130,6 +137,15 @@ export interface LayoutFile {
 
 export interface Arrival { parts: string[]; place: Expr; from: Expr; every: Expr; seed: number }
 
+/** One line of a story: a message with its values, time passing, or something new coming into being. */
+export type StoryLine =
+  | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation }
+  | { l: 'wait'; over: Expr }
+  | { l: 'new'; instance: Instance };
+
+/** `story Name at t { … }`: messages in order, on the story's own clock. Stories run side by side. */
+export interface Story { name: string; doc: string; start: Expr; lines: StoryLine[] }
+
 export interface Scenario {
   name: string;
   extends?: string;
@@ -138,6 +154,7 @@ export interface Scenario {
   instances: Instance[];
   arrivals: Arrival[];
   rules: Rule[];
+  stories: Story[];
   without: string[];
 }
 

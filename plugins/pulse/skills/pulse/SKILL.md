@@ -18,7 +18,7 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 
 ## The rules that make it work
 
-1. **Modules are defined from the outside, never implemented.** For each module, write down what it decides (in words), the knowledge it owns and needs, the messages it sends and receives, and the devices it may command. Decisions are *played* by example steps in scenarios. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example decision instead.
+1. **Modules are defined from the outside, never implemented.** For each module, write down what it decides (in words), the knowledge it writes and reads, the messages it sends and receives, and the devices it may command. Decisions are *played* by example steps in scenarios. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example decision instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and a battery told to discharge until empty stops at zero.
 4. **One owner per fact, as a heuristic.** The world owns physical facts, and modules own what they decide and remember. A module's own record of someone else's fact is a declared copy (`mirrors`), and the run measures its drift. A read outside declared knowledge is a question for the designer, not a verdict: a deliberate cross-check (a bedside safety check) may be right, and then the need should be declared.
@@ -54,7 +54,7 @@ Always parse before running, and format after editing.
 `--brief` prints, per scenario:
 - **Trace**: decisions, alerts (`!!`) and drifts (`~~`) in time order. The last event is the horizon (`end`).
 - **Constraint violations**: `Constraint (kind) [key] start–end: detail`. An open end (`–end`) means it never recovered.
-- **Outside declared knowledge**: a step read, named, sent, commanded or wrote something its module did not declare. The decision still executed. Judge it: a missing `needs`, or knowledge in the wrong module.
+- **Outside declared knowledge**: a step read, named, sent, commanded or wrote something its module did not declare. The decision still executed. Judge it: a missing `reads`, or knowledge in the wrong module.
 - **Knowledge distribution**: for each concept, the facts each module read or wrote. A concept every module touches, or a module that touches everything, is worth a look.
 - **Lifecycle violations**: a write to a lifecycle field that is not a declared transition, or that was made by the wrong decision.
 - **Drift**: a module's copy disagreed with the world (or with the owner's record). **Decisions made on drift** are where a stale copy actually mattered.

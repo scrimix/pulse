@@ -1,6 +1,6 @@
 // Text reports of a run: trace, violations, and the module × knowledge matrix.
 
-import { moduleItems } from './model.ts';
+import { itemFor, moduleItems, mustKnow } from './model.ts';
 import type { Run } from './runtime.ts';
 import { show } from './values.ts';
 
@@ -8,7 +8,7 @@ export interface KnowledgeRow {
   module: string;
   item: string;
   owner: string;
-  relation: 'owns' | 'needs';
+  relation: 'writes' | 'reads';
   used: string[];
 }
 
@@ -16,6 +16,15 @@ export interface KnowledgeRow {
 export function knowledgeMatrix(run: Run): KnowledgeRow[] {
   const { model } = run;
   const rows: KnowledgeRow[] = [];
+  // What decisions and messages changed, by module and item.
+  const changed = new Map<string, Set<string>>();
+  for (const e of run.events) if (e.kind === 'message' || e.kind === 'decision') for (const w of e.writes) {
+    const kind = run.views[e.index]?.state.get(w.entity)?.kind;
+    const item = kind && w.module && itemFor(model, kind, w.field);
+    if (!item) continue;
+    const key = `${w.module}|${item.name}`;
+    changed.set(key, (changed.get(key) ?? new Set()).add(`${kind}.${w.field}`));
+  }
   for (const module of model.modules.values()) {
     const used = run.usage.used.get(module.name);
     for (const item of moduleItems(model, module.name)) {
@@ -23,8 +32,8 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
         module: module.name,
         item,
         owner: model.knowledge.get(item)?.owner ?? '?',
-        relation: module.owns.includes(item) ? 'owns' : 'needs',
-        used: [...(used?.get(item) ?? [])].sort(),
+        relation: module.writes.includes(item) ? 'writes' : 'reads',
+        used: [...new Set([...(used?.get(item) ?? []), ...(changed.get(`${module.name}|${item}`) ?? [])])].sort(),
       });
     }
   }
@@ -53,12 +62,16 @@ export function knowledgeDistribution(run: Run): Distribution {
     row.get(module)!.add(fact);
   };
   for (const e of run.events) {
-    if (e.kind !== 'decision' || !e.module || !run.model.modules.has(e.module)) continue;
+    if (e.kind === 'message') for (const w of e.writes) {
+      const kind = w.module && run.views[e.index]?.state.get(w.entity)?.kind;
+      if (kind) add(kind, w.module!, `${kind}.${w.field}`);
+    }
+    if ((e.kind !== 'decision' && e.kind !== 'message') || !e.module || !run.model.modules.has(e.module)) continue;
     for (const r of e.reads ?? []) {
       const fact = r.fact.split(' = ')[0];
       add(fact.split('.')[0], e.module, fact);
     }
-    for (const w of e.writes) {
+    if (e.kind === 'decision') for (const w of e.writes) {
       if (w.module !== e.module) continue;
       const kind = run.views[e.index]?.state.get(w.entity)?.kind;
       if (kind && kind !== 'Transit') add(kind, e.module, `${kind}.${w.field}`);
@@ -152,7 +165,16 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     });
     out.push(`  ${module.name}: ${played.join(', ')}`);
   }
-  out.push('', 'Knowledge used by each module (declared → used in this run)');
+  if (run.model.domains.size) {
+    out.push('', 'What each module has to know (from its messages and data in this run)');
+    for (const { name, knows } of run.model.modules.values()) {
+      const needed = mustKnow(run.model, name);
+      out.push(`  ${name}`);
+      for (const [domain, why] of needed) out.push(`    ${domain}${knows.includes(domain) ? '' : ' (not declared)'}: ${[...why].join(', ')}`);
+      for (const domain of knows) if (!needed.has(domain)) out.push(`    ${domain}: not needed here`);
+    }
+  }
+  out.push('', run.model.domains.size ? 'Data used by each module (declared → used in this run)' : 'Knowledge used by each module (declared → used in this run)');
   let module = '';
   for (const row of knowledgeMatrix(run)) {
     if (row.module !== module) {

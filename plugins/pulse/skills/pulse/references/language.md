@@ -89,8 +89,8 @@ knowledge StorageMap { owner: world; facts: Node within storage; }  // knowing p
 // Verifies each order against its own profile of the patient, then dispenses it.
 module Pharmacy {
   decides: verify, dispense;            // the questions it answers; scenarios play them
-  owns: Dispensing;
-  needs: Orders;                        // world items are sensed instantly; module items via messages
+  writes: Dispensing;
+  reads: Orders;                        // world items are sensed instantly; module items via messages
   receives: NewOrder, AllergyRecorded, Arrived within storage;  // a signal only from that area
   sends: ReadyToGive, OrderRejected;
   commands: Battery.discharge within site2, CncLine.load;
@@ -195,8 +195,63 @@ Triggers: `at t [every p]` (periodic, up to the horizon), `on Message(field: pat
 
 ## Expressions
 
-Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (list, map values, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `min(…)`, `max(…)`, `abs(x)`, `length(x)`, `first(list)`, `last(list)`.
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (list, map values, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `length(x)`, `first(list)`, `last(list)`.
 
 Time literals: `500ms`, `30s`, `15min`, `2h`, `3d` (all in seconds). Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
 
 Geometry and history: `point(x)`, `distance(a, b)`, `distanceToPath(p, path)`, `pathLength(path)`, `entryOrder(place, Kind)`, `actions(Kind.action)` / `actions(device)`, `running(a)`, `start(a)`, `top(location)`, `carried(device)`, `nextNode(node, device)`, `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)`, `members(node)`.
+
+## Domain knowledge and stories
+
+The short form for systems that are mostly messages. The system file describes what there is to know, which module knows it, whose data it is, and what must hold; who tells whom is only in the scenarios:
+
+```
+// shop.pulse
+knowledge Orders {                                     // types, states, messages, rules of one part of the domain
+  entity Order { cart: Cart; total: Number; }
+  lifecycle Order.answer { Placed -> Accepted on OrderConfirmed; }  // the message moves it
+  message OrderConfirmed { order: id Order; }
+}
+knowledge CardPayment {
+  entity Payment { order: id Order; amount: Number; }  // which order, not what is in it
+  message HoldMoney { order: id Order; amount: Number; }
+}
+module Checkout { knows: Orders, CardPayment; writes: Order; }  // one writer per thing
+module PaymentProvider { knows: CardPayment; writes: Payment; }  // never needs to know Orders
+constraint ShippedIsPaid { formula { … } }             // a rule across several parts stands outside
+
+// scenarios/ann-buys.pulse
+scenarios for "../shop.pulse" {
+  scenario AnnBuysALamp {
+    story Order at 10min {
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+      Order AnnOrder { cart: AnnCart; total: 80; }     // comes into being with the next message
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      wait 4h;
+    }
+  }
+  scenario AnnCancels extends AnnBuysALamp { … }       // same beginning, its own story after it
+}
+```
+
+Keep a few scenarios per file, in files whose names say what goes right or wrong, and a small cast whose habits say what will happen (Ben is always late).
+
+Sending or hearing a message requires the knowledge it is defined in; `order: Order` also requires knowing `Orders`, `order: id Order` does not; so does reading or writing the data. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
+
+A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it:
+
+```
+entity StockCount {
+  product: id Product;
+  supplied: list Number from SupplyDelivered;          // a list collects: one entry per delivery
+  reserved: Number = sum(r in Reservation where r.items == Reserved: count(x in r.order.cart.items where x == product));
+  left: Number = sum(supplied) - reserved - sold;
+  availability: Availability = if left <= 0 then NoneLeft else InStock;
+}
+constraint NotOversold { formula { forall s in StockCount: s.left >= 0 } }
+Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann   // in a story: whatever the record says then
+```
+
+Start with the few constraints whose breach costs somebody something (shipped unpaid, oversold, paid and nothing received). No invented deadlines.
+
+The run reports lines that do not fit their message type, messages that arrive in the wrong state, senders that name something nobody told them about, and values that contradict the record. A constraint that counts things may filter: `sum(map(o in Order where o.items == Reserved: …))`.

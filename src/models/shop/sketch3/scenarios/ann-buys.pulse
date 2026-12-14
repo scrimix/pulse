@@ -1,0 +1,103 @@
+// Everything goes right.
+scenarios for "../shop.pulse" {
+  // Ann buys two lamps and a chair; everything goes right.
+  scenario AnnBuysThreeThings {
+    run until 3d;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // The ordinary buyer.
+    Customer Ann { address: annHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Product Chair;
+    StockCount ChairStock { product: Chair; }
+    Cart AnnCart { customer: Ann; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> AddProduct(Chair, 100, "a wooden chair") -> Catalog
+      Mia -> SupplyDelivered(3 Chair) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      Website -> ProductPage(Chair, Chair.price, ChairStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Chair) -> Checkout
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+
+      Order AnnOrder { cart: AnnCart; }
+      Reservation AnnReservation { order: AnnOrder; }
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+
+      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> PackOrder(AnnOrder) -> Warehouse
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+
+      wait 4h;
+      Warehouse -> ReadyToShip(AnnOrder) -> Checkout
+      Checkout -> TakePayment(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
+      Payments -> PaymentTaken(AnnOrder) -> Checkout
+      Checkout -> ShipOrder(AnnOrder) -> Warehouse
+
+      Parcel AnnParcel { order: AnnOrder; }
+      Warehouse -> BookDelivery(AnnParcel, annHome) -> DeliveryCompany
+      Warehouse -> ParcelShipped(AnnParcel) -> Ann
+      wait 1d;
+      DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+    }
+  }
+
+  // The price changes while the chair is in the cart.
+  scenario PriceChanges {
+    run until 1h;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // The ordinary buyer.
+    Customer Ann { address: annHome; }
+    Product Chair;
+    StockCount ChairStock { product: Chair; }
+    Cart AnnCart { customer: Ann; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Chair, 100, "a wooden chair") -> Catalog
+      Mia -> SupplyDelivered(3 Chair) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Chair, Chair.price, ChairStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Chair) -> Checkout
+      Mia -> ChangePrice(Chair, 120) -> Catalog
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+      Checkout -> PriceChanged(Chair, Chair.price) -> Ann
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+
+      Order AnnOrder { cart: AnnCart; }
+      Reservation AnnReservation { order: AnnOrder; }
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+
+      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> PackOrder(AnnOrder) -> Warehouse
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+    }
+  }
+}

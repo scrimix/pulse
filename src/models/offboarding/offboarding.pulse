@@ -49,7 +49,7 @@ system Offboarding {
   // Decides that a person leaves, and when. Knows people, not their logins.
   module HR {
     decides: offboard;
-    owns: Staff;
+    writes: Staff;
     sends: Leaver;
   }
 
@@ -57,8 +57,8 @@ system Offboarding {
   // to the apps subscribed to them (only Wiki is).
   module Identity {
     decides: disable;
-    owns: Accounts;
-    needs: Staff;
+    writes: Accounts;
+    reads: Staff;
     receives: Leaver, CheckAccount;
     sends: AccountDisabled, AccountState;
   }
@@ -66,7 +66,7 @@ system Offboarding {
   // Serves pages to a session's account while its session is valid; drops a session when told.
   module Wiki {
     decides: serve, revoke;
-    owns: WikiSessions;
+    writes: WikiSessions;
     receives: Open, AccountDisabled;
   }
 
@@ -74,7 +74,7 @@ system Offboarding {
   // expires.
   module Payroll {
     decides: serve, refresh;
-    owns: PayrollSessions;
+    writes: PayrollSessions;
     receives: Open, AccountState;
     sends: CheckAccount;
   }

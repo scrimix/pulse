@@ -77,7 +77,7 @@ describe('furniture line runtime', () => {
     expect(first('Warehouse: at 5s => CabinetCargo.zone = zone2;')).toMatchObject({
       module: 'Warehouse',
       problems: [
-        'writes CabinetCargo.zone (Cargo), which is not knowledge it owns (CabinetCargo.zone = zone2)',
+        'writes CabinetCargo.zone (Cargo), outside the knowledge it writes (CabinetCargo.zone = zone2)',
         'names CabinetCargo (Cargo), which it has no knowledge about',
         'names node zone2, outside the areas it knows',
       ],
@@ -85,7 +85,7 @@ describe('furniture line runtime', () => {
     // Palletization owns the cargo's plan, not where it is: the world owns its location.
     expect(first('Palletization: at 0.5s => Stack01.location = zone1;')).toMatchObject({
       module: 'Palletization',
-      problems: ['writes Stack01.location (Stack), which is not knowledge it owns (Stack01.location = zone1)'],
+      problems: ['writes Stack01.location (Stack), outside the knowledge it writes (Stack01.location = zone1)'],
     });
     expect(first('Machining: at 0.5s => send Shipping.StackReady(stack: Stack01, zone: zone1);')).toMatchObject({
       module: 'Machining',
@@ -148,8 +148,8 @@ describe('furniture line runtime', () => {
       scenarios: (s) => s.replace('    // Packing straight', '    Warehouse: at 1s => create Cargo Other { zone: zone2; };\n    // Packing straight'),
     }).knowledgeViolations.find((v) => v.module === 'Warehouse')!;
     expect(bad.problems).toEqual([
-      'writes Other.zone (Cargo), which is not knowledge it owns (create Cargo Other { zone: zone2; })',
-      'creates Other (Cargo), which is not knowledge it owns (create Cargo Other { zone: zone2; })',
+      'writes Other.zone (Cargo), outside the knowledge it writes (create Cargo Other { zone: zone2; })',
+      'creates Other (Cargo), outside the knowledge it writes (create Cargo Other { zone: zone2; })',
       'names node zone2, outside the areas it knows',
     ]);
   });

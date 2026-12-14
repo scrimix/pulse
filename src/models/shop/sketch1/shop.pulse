@@ -146,20 +146,20 @@ system Shop {
   // Decides which products are listed.
   module Catalog {
     decides: list;
-    owns: Listing;
+    writes: Listing;
   }
 
   // Decides list prices.
   module Pricing {
     decides: setPrice;
-    owns: Prices;
+    writes: Prices;
   }
 
   // The storefront: decides on its copy of stock and the cart's price.
   module Checkout {
     decides: addToCart, placeOrder;
-    owns: Accounts, Carts, Orders;
-    needs: Listing, Prices;
+    writes: Accounts, Carts, Orders;
+    reads: Listing, Prices;
     receives: AddToCart, PlaceOrder, StockFeed;
     sends: Authorize, OrderPlaced;
   }
@@ -167,8 +167,8 @@ system Shop {
   // The provider refuses to capture a voided authorization or refund more than was captured.
   module Payments {
     decides: authorize, capture, void, refund;
-    owns: PaymentLedger;
-    needs: Orders;
+    writes: PaymentLedger;
+    reads: Orders;
     receives: Authorize, Shipped, VoidPayment, Refund;
     sends: Authorized;
   }
@@ -176,8 +176,8 @@ system Shop {
   // Screens authorized orders.
   module Fraud {
     decides: screen;
-    owns: Screening;
-    needs: Orders;
+    writes: Screening;
+    reads: Orders;
     receives: Authorized;
     sends: Screened, VoidPayment;
   }
@@ -185,8 +185,8 @@ system Shop {
   // Reserves, releases to the warehouse, and feeds the storefront.
   module Stock {
     decides: reserve, release, cancel;
-    owns: Availability;
-    needs: Orders, Screening;
+    writes: Availability;
+    reads: Orders, Screening;
     receives: OrderPlaced, Screened, CancelOrder, Restocked;
     sends: StockFeed, Release;
   }
@@ -194,8 +194,8 @@ system Shop {
   // Picks, ships and receives returns.
   module Warehouse {
     decides: pick, ship, receive;
-    owns: Fulfilment;
-    needs: Orders;
+    writes: Fulfilment;
+    reads: Orders;
     receives: Release, ParcelArrived;
     sends: Pickup, Shipped, ReturnReceived, Restocked;
     commands: Floor.pick, Floor.restock;
@@ -204,7 +204,7 @@ system Shop {
   // Knows parcels by their label, not orders.
   module Carrier {
     decides: collect, deliver, collectReturn;
-    owns: Tracking;
+    writes: Tracking;
     receives: Pickup, DroppedOff, Scanned;
     sends: ReturnScanned;
     commands: Courier.collect, Courier.deliver, Courier.bringBack;
@@ -212,8 +212,8 @@ system Shop {
 
   module Returns {
     decides: accept, refund;
-    owns: ReturnLog;
-    needs: Orders, Fulfilment;
+    writes: ReturnLog;
+    reads: Orders, Fulfilment;
     receives: ReturnRequested, ReturnScanned, ReturnReceived;
     sends: Refund;
   }
@@ -221,8 +221,8 @@ system Shop {
   // Cancels orders and gives store credit; sees orders and payments, not returns.
   module CustomerService {
     decides: cancel, goodwill;
-    owns: Cases;
-    needs: Orders, PaymentLedger;
+    writes: Cases;
+    reads: Orders, PaymentLedger;
     receives: CancelRequest, Complaint;
     sends: CancelOrder, VoidPayment;
   }
@@ -230,8 +230,8 @@ system Shop {
   // Prices invoices from the price list, as an ERP does on import.
   module Accounting {
     decides: invoice;
-    owns: Books;
-    needs: Orders, Prices;
+    writes: Books;
+    reads: Orders, Prices;
     receives: Shipped;
   }
 

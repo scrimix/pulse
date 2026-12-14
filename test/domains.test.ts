@@ -211,3 +211,42 @@ describe('online shop sketch 2: five customers, one run', () => {
     expect(again.events.map((e) => `${e.time} ${e.label}`)).toEqual(r.events.map((e) => `${e.time} ${e.label}`));
   });
 });
+
+describe('online shop sketch 3: stories of who tells whom', () => {
+  // Scenario → the buyer's order at the end: items, payment, what the buyer was told.
+  const expected: Record<string, Record<string, string>> = {
+    'ann-buys': { AnnBuysThreeThings: 'Ann Shipped Taken Accepted', PriceChanges: 'Ann ReadyToPack Held Accepted' },
+    'ben-is-late': { LastLamp: 'Ben NotAvailable NotAsked Refused', MoreLampsArrive: 'BenNew ReadyToPack Held Accepted', PaysTooLate: 'Ben Expired Released Cancelled' },
+    'cara-cancels': {
+      OrderAccepted: 'Cara ReadyToPack Held Accepted', CancelsInTime: 'Cara Stopped Released Cancelled', ParcelOnTheWay: 'Cara Shipped Taken Accepted',
+      CancelsTooLate: 'Cara ToRefund GivenBack Accepted', ReturnsItBroken: 'Cara ReturnRefused Taken Accepted',
+    },
+    'dan-cannot-pay': { CardRefused: 'Dan Reserved Refused Placed', PaysWithAnotherCard: 'Dan Shipped Taken Accepted', GivesUp: 'Dan Expired Refused Cancelled' },
+    'shop-fails': {
+      OrderAccepted: 'Ann ReadyToPack Held Accepted', LampIsMissing: 'Ann Missing Released Cancelled', ShipsLate: 'Ann Shipped Taken Accepted',
+      ParcelOnTheWay: 'Ann Shipped Taken Accepted', ParcelIsLost: 'Ann ToRefund GivenBack Accepted', NobodyIsHome: 'Ann ToRefund GivenBack Accepted',
+    },
+  };
+  const played = new Set<string>();
+  const moving = new Set<string>();
+
+  for (const [file, scenarios] of Object.entries(expected)) for (const [name, outcome] of Object.entries(scenarios)) {
+    test(`${file} ${name}`, () => {
+      const r = runFile(`shop/sketch3/scenarios/${file}.pulse`, name);
+      const who = outcome.split(' ')[0];
+      const end = r.views.at(-1)!.state;
+      const state = (what: string, field: string) => end.get(`${who}${what}`)?.fields[field] ?? 'NotAsked';
+      expect([who, state('Reservation', 'items'), state('Payment', 'money'), state('Order', 'answer')].join(' ')).toBe(outcome);
+      expect(r.model.findings).toEqual([]);
+      expect(knowledge(r)).toEqual([]);
+      expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
+      expect(violated(r)).toEqual([]);
+      for (const message of r.messages) played.add(message.type);
+      for (const l of r.model.lifecycles.values()) for (const t of l.transitions) if ('on' in t.cause) moving.add(t.cause.on);
+    });
+  }
+
+  test('every message a lifecycle waits for is played by some scenario', () => {
+    expect([...moving].filter((message) => !played.has(message))).toEqual([]);
+  });
+});

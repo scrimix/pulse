@@ -54,7 +54,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after', 'send',
-  'move', 'wait', 'forall', 'exists', 'let', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline', 'mirrors', 'emit', 'signal',
+  'move', 'wait', 'forall', 'exists', 'let', 'if', 'then', 'else', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline', 'mirrors', 'emit', 'signal',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -111,6 +111,7 @@ class Structure {
 
   /** Tokens up to a top-level `;`, or up to a top-level `{…}` block (and a `;` right after it). */
   private statement(): Part[] {
+    if (this.atFlow()) return this.flow();
     const parts: Part[] = [];
     const stack: string[] = [];
     while (this.i < this.tokens.length) {
@@ -128,6 +129,30 @@ class Structure {
       else if (token.kind === 'punct' && token.text === stack[stack.length - 1]) stack.pop();
       else if (!stack.length && isPunct(token, ';')) break;
     }
+    return parts;
+  }
+
+  /** `A -> Message(…) -> B, C`: not a lifecycle transition (`A -> B by …`) or a map edge. */
+  private atFlow(): boolean {
+    const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
+    return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
+  }
+
+  /** A flow has no `;`: it ends with its list of receivers. */
+  private flow(): Part[] {
+    const parts: Part[] = [];
+    const take = () => {
+      const token = this.tokens[this.i++];
+      if (!token || token.kind === 'comment') this.fail('expected "-> receiver"', token);
+      parts.push(token);
+      return token;
+    };
+    take();
+    take();
+    while (!isPunct(take(), '->'));
+    take();
+    while (isPunct(this.tokens[this.i], ',')) { take(); take(); }
+    if (isPunct(this.tokens[this.i], ';')) take();
     return parts;
   }
 
@@ -287,7 +312,8 @@ function expression(tokens: Tok[]): Doc {
   if (!tokens.length) return '';
   const semicolon = isPunct(tokens[tokens.length - 1], ';');
   if (semicolon) return [expression(tokens.slice(0, -1)), ';'];
-  if (isName(tokens[0], 'forall') || isName(tokens[0], 'exists')) {
+  // `forall x in S: …`, and the `x in S: …` of a `map(…)`.
+  if (isName(tokens[0], 'forall') || isName(tokens[0], 'exists') || (isName(tokens[0]) && isName(tokens[1], 'in'))) {
     const colon = topLevel(tokens, (t) => isPunct(t, ':'));
     if (colon > 0 && colon < tokens.length - 1) {
       return group([inline(tokens.slice(0, colon + 1)), indent([line, expression(tokens.slice(colon + 1))])]);
@@ -359,6 +385,10 @@ function inline(tokens: Tok[]): Doc {
       if (!pieces.length) docs.push(token.text + closeText);
       else if (token.text === '{') {
         docs.push(group(['{', indent([line, join([';', line], pieces.map(expression)), trailing ? ';' : '']), line, '}']));
+      } else if (token.text === '[' && pieces.every((piece) => piece.length === 1)) {
+        // A list of plain words fills its lines.
+        const words = pieces.map((piece, n): Doc => [inline(piece), n < pieces.length - 1 ? separator : '']);
+        docs.push(group(['[', indent([softline, { t: 'fill', parts: join(line, words) }]), softline, ']']));
       } else {
         docs.push(group([token.text, indent([softline, join([separator, line], pieces.map(expression))]), softline, closeText]));
       }

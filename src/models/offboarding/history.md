@@ -1,0 +1,3 @@
+# Offboarding: what the runs found
+
+`AliceLeaves`: Wiki is told of a revocation, Payroll asks at token refresh every 15 minutes. Payroll's session drifts from 160 s to 900 s, it serves Alice twice on drift, and the second time breaks the five-minute policy. `ShortTokens` (refresh every 4 minutes) still drifts, within policy. `RevocationLost`: a dropped push leaves Wiki's copy wrong forever, since nothing reconciles it. `WikiAsksHR`: deciding on HR's record is outside Wiki's declared knowledge, and it also opens a drift the other way (Wiki stricter than Identity for 60 s): two sources of truth for "may she log in".

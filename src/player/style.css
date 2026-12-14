@@ -85,8 +85,8 @@ svg { width: 100%; height: auto; display: block; }
 .knowledge th, .knowledge td { border-bottom: 1px solid var(--line); padding: 5px 4px; text-align: center; overflow-wrap: anywhere; }
 .knowledge th { color: var(--muted); font-weight: 500; font-size: 11px; }
 .knowledge th.row { text-align: left; color: var(--text); width: 110px; }
-.knowledge td.owns { color: var(--amber); font-size: 15px; }
-.knowledge td.needs { font-size: 15px; }
+.knowledge td.writes { color: var(--amber); font-size: 15px; }
+.knowledge td.reads { font-size: 15px; }
 .knowledge td.unused { opacity: .3; }
 .knowledge td.shared { background: #22242a; }
 .usage h3 { font-size: 13px; margin: 8px 0 2px; }

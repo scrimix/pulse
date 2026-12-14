@@ -188,7 +188,7 @@
       ]
     },
     "section-keys": {
-      "comment": "Line-leading `key:` entries in a block, e.g. `owns: Part;`, `kind: physical;`.",
+      "comment": "Line-leading `key:` entries in a block, e.g. `writes: Part;`, `kind: physical;`.",
       "patterns": [
         {
           "match": "^\\s*([a-z][A-Za-z0-9_]*)\\s*(:)",
@@ -264,11 +264,11 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(when|on|at|after|run|until|arrivals|from|every|seed|send|emit|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|outline|key)\\b"
+          "match": "\\b(story|when|on|at|after|run|until|arrivals|from|every|seed|send|emit|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|outline|key)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",
-          "match": "\\b(forall|exists|let|in|where|within|first\\s+time|is\\s+prefix\\s+of|is)\\b"
+          "match": "\\b(forall|exists|let|if|then|else|in|where|within|first\\s+time|is\\s+prefix\\s+of|is)\\b"
         },
         {
           "name": "keyword.operator.logical.pulse",

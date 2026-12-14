@@ -26,12 +26,12 @@ describe('Pulse formatter', () => {
 
   test('keeps short one-line blocks and expands long ones', () => {
     const long = Array.from({ length: 12 }, (_, k) => `Message${k}`).join(', ');
-    const source = `system S {\n  module A { needs: X; sends: Y; }\n  module B { needs: X; receives: ${long}; }\n}\n`;
+    const source = `system S {\n  module A { reads: X; sends: Y; }\n  module B { reads: X; receives: ${long}; }\n}\n`;
     expect(formatPulse(source)).toBe([
       'system S {',
-      '  module A { needs: X; sends: Y; }',
+      '  module A { reads: X; sends: Y; }',
       '  module B {',
-      '    needs: X;',
+      '    reads: X;',
       '    receives: Message0, Message1, Message2, Message3, Message4, Message5, Message6, Message7,',
       '      Message8, Message9, Message10, Message11;',
       '  }',

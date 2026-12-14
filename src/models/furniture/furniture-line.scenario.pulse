@@ -1,5 +1,5 @@
 // Example decisions for the furniture line. Each step acts on behalf of one module and is checked
-// against that module's knowledge: its trigger may read only what the module needs, its values must
+// against that module's knowledge: its trigger may read only what the module reads or writes, its values must
 // come from bindings or from literals the module can know, and it may only send or command what the
 // module declares. The world executes every decision; constraints judge the result.
 

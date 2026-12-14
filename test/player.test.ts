@@ -39,7 +39,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding', 'shop/sketch1/shop', 'shop/sketch2/shop']);
+    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding', 'shop/sketch1/shop', 'shop/sketch2/shop', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -64,6 +64,16 @@ describe('views for any model', () => {
     renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
     expect(svg.innerHTML).toMatch(/stroke="#ff9f43"[^>]*marker-end="url\(#df-bad\)"/);
     expect(svg.innerHTML).not.toContain("#ff5d5d");
+  });
+
+  test('a system with stories shows the people who talk to it instead of the world', () => {
+    const run = simulate(compile(models.find((x) => x.label === 'shop/sketch3/ann-buys')!.sources));
+    const svg = element();
+    renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
+    for (const person of ['Customer', 'Supplier']) expect(svg.innerHTML).toContain(`${person}</text>`);
+    expect(svg.innerHTML).not.toContain('(modelled)');
+    expect(svg.innerHTML).toContain('Customer → Checkout');
+    expect(svg.innerHTML).toContain('Checkout → Customer');
   });
 
   test('the data flow lights up the modules that talk, and dims the rest on focus', () => {

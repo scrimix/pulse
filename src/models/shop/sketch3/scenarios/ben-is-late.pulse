@@ -1,0 +1,131 @@
+// Failures: Ben acts at the last moment.
+scenarios for "../shop.pulse" {
+  // Ann and Ben both want the last lamp.
+  scenario LastLamp {
+    run until 1h;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // The ordinary buyer.
+    Customer Ann { address: annHome; }
+    // Always acts at the last moment.
+    Customer Ben { address: benHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Cart AnnCart { customer: Ann; }
+    Cart BenCart { customer: Ben; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(1 Lamp) -> Warehouse
+    }
+
+    story AnnGetsIt at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+
+      Order AnnOrder { cart: AnnCart; }
+      Reservation AnnReservation { order: AnnOrder; }
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+
+      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> PackOrder(AnnOrder) -> Warehouse
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+    }
+
+    story BenIsTooLate at 11min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Ben -> AddToCart(BenCart, Lamp) -> Checkout
+      wait 1min;
+      Ben -> PlaceOrder(BenCart) -> Checkout
+
+      Order BenOrder { cart: BenCart; }
+      Reservation BenReservation { order: BenOrder; }
+      Checkout -> ReserveItems(BenOrder) -> Warehouse
+      Warehouse -> SoldOut(BenOrder) -> Checkout
+      Checkout -> OrderRefused(BenOrder, "sold out") -> Ben
+    }
+  }
+
+  // The last lamp is gone; Mia brings more, and Ben gets one.
+  scenario MoreLampsArrive extends LastLamp {
+    run until 2d;
+
+    story Restock at 1d {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Mia -> SupplyDelivered(5 Lamp) -> Warehouse
+      wait 1h;
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+
+      Cart BenNewCart { customer: Ben; }
+      Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
+      Ben -> PlaceOrder(BenNewCart) -> Checkout
+
+      Order BenNewOrder { cart: BenNewCart; }
+      Reservation BenNewReservation { order: BenNewOrder; }
+      Checkout -> ReserveItems(BenNewOrder) -> Warehouse
+      Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
+      Checkout -> AskForPayment(BenNewOrder, BenNewOrder.total) -> Payments
+
+      Payment BenNewPayment { order: BenNewOrder; amount: BenNewOrder.total; }
+      Payments -> HoldMoney(BenNewOrder, BenNewPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
+      Payments -> PaymentSecured(BenNewOrder) -> Checkout
+      Checkout -> PackOrder(BenNewOrder) -> Warehouse
+      Checkout -> OrderConfirmed(BenNewOrder) -> Ben
+    }
+  }
+
+  // Ben tries again just as the half hour runs out.
+  scenario PaysTooLate {
+    run until 3h;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // Always acts at the last moment.
+    Customer Ben { address: benHome; }
+    Product Lamp;
+    StockCount LampStock { product: Lamp; }
+    Cart BenCart { customer: Ben; }
+
+    story Supply at 0s {
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+    }
+
+    story Order at 10min {
+      Website -> ProductPage(Lamp, Lamp.price, LampStock.availability) -> Ben
+      Ben -> AddToCart(BenCart, Lamp) -> Checkout
+      wait 1min;
+      Ben -> PlaceOrder(BenCart) -> Checkout
+
+      Order BenOrder { cart: BenCart; }
+      Reservation BenReservation { order: BenOrder; }
+      Checkout -> ReserveItems(BenOrder) -> Warehouse
+      Warehouse -> ItemsReserved(BenOrder) -> Checkout
+      Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
+
+      Payment BenPayment { order: BenOrder; amount: BenOrder.total; }
+      Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
+      PaymentProvider -> HoldRefused(BenOrder, "not enough money") -> Payments
+      Payments -> PaymentFailed(BenOrder) -> Ben
+    }
+
+    story TooLate at 42min {
+      Ben -> TryAgain(BenOrder, otherCard) -> Payments
+      Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
+      Warehouse -> ReservationExpired(BenOrder) -> Checkout
+      Checkout -> StopPayment(BenOrder) -> Payments
+      PaymentProvider -> MoneyHeld(BenOrder) -> Payments
+      Payments -> ReleaseHold(BenOrder) -> PaymentProvider
+      Checkout -> OrderCancelled(BenOrder, "not paid in time") -> Ben
+    }
+  }
+}
