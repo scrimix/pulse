@@ -1,12 +1,17 @@
 # Starting from an existing system
 
-Make a Pulse model of a system that is already built, from its code: to understand it, to find where it can go wrong, or to try a change before making it. Only read the code; changing it is a separate request.
+**The goal is not to copy the code.** It is a good design for what the business needs. The code is one source about that: it shows which cases exist, which rules somebody once needed, and where it hurts. How it is cut into parts is only how it was solved so far, and no reason to solve it that way again.
 
-The model is not a translation of the code. It shows who decides what, on which knowledge, and who tells whom. Most of the code does not appear in it.
+Only read the code; changing it is a separate request.
 
-## 1. Choose a piece
+## 1. Ask what they want from it
 
-Ask what the model is for, unless it is clear: a problem they keep having, a planned change, or an overview. Then pick one flow that crosses several parts (an order from placing to refund) instead of the whole repository. If they want everything, start with the most important flow and widen it.
+Unless they already said, ask one question first:
+- **A better design** (the usual one): what should this system look like, given what the business needs? Use the code to learn the requirements, then design from those. Model today's design only where comparing helps.
+- **Where today's design fails**: model the part as it is, and play the cases that break it.
+- **Both**: today's design first, then a better one, on the same scenarios.
+
+Then pick one flow that crosses several parts (an order from placing to refund) instead of the whole repository. If they want everything, start with the most important flow and widen it.
 
 ## 2. Read for design, not for structure
 
@@ -26,13 +31,9 @@ Ask what the model is for, unless it is clear: a problem they keep having, a pla
 - Names in code can be old or wrong. Use the word the business uses, and note the code's name.
 - Follow one case through the code from end to end. A description of the architecture says what was intended; the code says what happens.
 
-## 3. Model it as it is
+## 3. Get from the code to the requirements
 
-Write what the code does, also where it looks wrong. Do not improve it on the way: the problem you quietly fix is the finding. Where reading the code does not settle something, mark it as an assumption.
-
-Keep the evidence. In `history.md`, list for each module, important rule and surprising message the file it comes from, so that people can check it.
-
-## 4. Ask what the code cannot say
+Turn what you found into what the business needs, in its own words: "a customer who paid gets the goods or the money back", not "a job retries failed refunds every hour". For each rule, ask whether it is a need or only a consequence of how the system was built. Needs go into the new design; consequences do not.
 
 Code shows what happens, not why, nor whether it should. A few questions are usually enough:
 - Is this rule wanted, or did it just end up this way?
@@ -42,13 +43,19 @@ Code shows what happens, not why, nor whether it should. A few questions are usu
 
 Constraints come from these answers as much as from the code. A rule taken only from the code will always agree with the code.
 
-## 5. Run it, and judge each finding
+## 4. Design from the requirements
+
+Cut the modules by what has to be decided and known ([design.md](design.md)), as if nothing were built yet. Then compare with the code: where the two differ, either the new design is better, or the code knows something you missed. Ask which. If your modules have the same names and borders as the folders or services, check that you did not just copy them.
+
+## 5. Show where today's design fails, if they want that
+
+Here, do model what the code does, also where it looks wrong: the problem you quietly fix is the finding. Where reading does not settle something, mark it as an assumption. In `history.md`, list the files that the important rules and surprising messages come from, so that people can check them.
 
 Play one normal case, then failures at the places where parts meet: a message lost or late, two at once, a partner who says no. Each finding is one of these:
 - **a gap in the model**: the code handles it and you missed it. Go back to the code and look before reporting anything;
 - **a real problem**: show the story lines that lead to it and the files involved. The run shows that the design allows it, not that it has happened. A test in the code can prove it;
 - **accepted**: they know and live with it. Write down why.
 
-## 6. Then change the design
+## 6. Compare, if there are two
 
-Save the model of today before trying something else, as a folder of its own or a commit. Run the same scenarios on both versions and compare. The difference is what the change would bring and what it costs; moving the code there is a plan of its own.
+Keep today's design and the new one as separate models, and run the same scenarios on both. The difference is what the change would bring and what it costs. How to move the code there is a plan of its own.

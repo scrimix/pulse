@@ -11,7 +11,7 @@ In Claude Code, in any project:
 /plugin install pulse@pulse
 ```
 
-Then ask for it in your own words ("help me design how orders and stock work together", "who should own this data?", "model how orders work in this codebase"). Say "grill me about how refunds should work" for a thorough interview, or type `/pulse:pulse`.
+Then ask for it in your own words ("help me design how orders and stock work together", "who should own this data?", "how should orders in this codebase really work?"). Say "grill me about how refunds should work" for a thorough interview, or type `/pulse:pulse`.
 
 The first command copies this repository to your machine, and the second installs the skill from it. The skill runs models with the runtime in that copy. You need Node 22.18 or later, and nothing else to install.
 
@@ -23,7 +23,7 @@ The first command copies this repository to your machine, and the second install
 |---|---|
 | `skills/pulse/SKILL.md` | the process, how to run a model and how to read a run |
 | `skills/pulse/references/grilling.md` | how to question the designer about the domain and its rules |
-| `skills/pulse/references/existing-system.md` | how to make a model from an existing codebase |
+| `skills/pulse/references/existing-system.md` | how to get from an existing codebase to a good design |
 | `skills/pulse/references/design.md` | guidelines for designing a system well |
 | `skills/pulse/references/language.md` | the language |
 | `skills/pulse/references/shop.md` | a worked example, the online shop |
@@ -31,4 +31,4 @@ The first command copies this repository to your machine, and the second install
 
 ## Releasing a change
 
-`.claude-plugin/marketplace.json` at the top of this repository makes it a marketplace, a list of plugins to install from. To release: change the skill, raise `version` in `.claude-plugin/plugin.json` (without a new version nobody gets the update), and push to `main`. Inside this repository the skill is used directly, through `.claude/skills/pulse`.
+`.claude-plugin/marketplace.json` at the top of this repository makes it a marketplace, a list of plugins to install from. To release: change the skill, raise `version` in `.claude-plugin/plugin.json` by the last number for ordinary changes (without a new version nobody gets the update), and push to `main`. Inside this repository the skill is used directly, through `.claude/skills/pulse`.
