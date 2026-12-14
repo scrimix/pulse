@@ -2,3 +2,4 @@ node_modules
 dist
 *.vsix
 shot.png
+!plugins/pulse/skills/pulse/assets/*.vsix

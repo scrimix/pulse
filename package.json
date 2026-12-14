@@ -11,7 +11,8 @@
     "test": "vitest run",
     "check": "tsc --noEmit",
     "shot": "node scripts/screenshot.mjs",
-    "editor": "sh scripts/install-editor.sh"
+    "editor": "sh scripts/install-editor.sh",
+    "editor:skill": "cd editors/vscode-pulse && vsce package --allow-missing-repository --skip-license -o ../../plugins/pulse/skills/pulse/assets/pulse-language.vsix"
   },
   "devDependencies": {
     "@vscode/vsce": "^4.1.1",

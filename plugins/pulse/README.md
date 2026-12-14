@@ -29,6 +29,10 @@ The first command copies this repository to your machine, and the second install
 | `skills/pulse/references/shop.md` | a worked example, the online shop |
 | `skills/pulse/references/mistakes.md` | what an LLM gets wrong in a model |
 
+## Colours in VS Code
+
+The skill brings an extension with colours and Format Document for `.pulse` files. Tell Claude "install the Pulse editor extension"; this works in a dev container too. By hand: Extensions panel → ⋯ → Install from VSIX, with `skills/pulse/assets/pulse-language.vsix`.
+
 ## Releasing a change
 
-`.claude-plugin/marketplace.json` at the top of this repository makes it a marketplace, a list of plugins to install from. To release: change the skill, raise `version` in `.claude-plugin/plugin.json` by the last number for ordinary changes (without a new version nobody gets the update), and push to `main`. Inside this repository the skill is used directly, through `.claude/skills/pulse`.
+`.claude-plugin/marketplace.json` at the top of this repository makes it a marketplace, a list of plugins to install from. To release: change the skill, raise `version` in `.claude-plugin/plugin.json` by the last number for ordinary changes (without a new version nobody gets the update), and push to `main`. After a change to the formatter or the colours, run `pnpm editor:skill` first, which rebuilds the extension in the skill. Inside this repository the skill is used directly, through `.claude/skills/pulse`.

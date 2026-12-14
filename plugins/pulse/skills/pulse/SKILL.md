@@ -96,6 +96,10 @@ Parse before running, and format after editing. Treat that copy as read-only: up
 
 If nothing is found, the marketplace may have been added from a local folder: its `installLocation` is in `plugins/known_marketplaces.json` in the same configuration folder. Otherwise offer to clone `https://github.com/scrimix/pulse` and ask first. Without a runtime, still write the model, check it by hand, and **say plainly that it was not run**. Do not present expected findings as results.
 
+## Colours in the editor
+
+The skill comes with a VS Code extension: colours and Format Document for `.pulse` files (no checking while typing). When the user asks for it, run `sh <this skill's folder>/scripts/install-editor.sh`, also inside a dev container, and tell them to run **Developer: Reload Window**. The first time they get `.pulse` files to read, mention it once; do not install it unasked. Rebuilding a dev container removes it, and then it has to be installed again.
+
 ## Reading a run
 
 Per scenario (`--brief` shortens the trace):
