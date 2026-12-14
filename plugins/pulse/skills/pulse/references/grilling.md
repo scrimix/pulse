@@ -1,6 +1,8 @@
 # Grilling the designer
 
-Real systems, documents and code show how such things usually work. Only the designer knows how *this* business works: its rules, exceptions, promises, and what it would rather lose. Much of that is in nobody's documents, and people do not mention it, because to them it is obvious. So ask, and keep asking until the answers hold together.
+Real systems, documents and code show how such things usually work. Only the designer knows how *this* business works: its rules, exceptions, promises, and what it would rather lose. Much of that is in nobody's documents, and people do not mention it, because to them it is obvious. So ask.
+
+How much depends on the person and the risk. A few good questions are the normal amount. Keep asking until the answers hold together only when they want to be grilled, or agreed to it. The advice on how to ask holds for both.
 
 ## How to ask
 
