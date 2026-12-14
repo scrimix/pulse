@@ -45,7 +45,6 @@
     <div id="closed" hidden>
       <span id="floor-options" class="toggle">
         <label><input id="show-map" type="checkbox" /> map</label>
-        <label><input id="show-areas" type="checkbox" /> knowledge areas</label> <span id="legend"></span>
       </span>
       <svg id="world" role="img" aria-label="Floor"></svg>
       <svg id="dataflow" role="img" aria-label="Data flow diagram"></svg>
@@ -62,14 +61,8 @@
       <div id="tab-trace" class="tab"></div>
       <button id="follow" type="button" hidden>↓ Follow now</button>
       <div id="tab-knowledge" class="tab" hidden>
-        <div id="knowledge-topics">
-          <p class="muted"><span class="key knows">shaded</span> understands the topic · → sends · ← hears · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
-          <div id="knowledge-table"></div>
-        </div>
-        <div id="knowledge-data">
-          <p class="muted">■ writes · □ reads · faded: declared but not used in this run · hover a cell for the facts used</p>
-          <div class="knowledge"><div id="knowledge-matrix"></div><div id="knowledge-usage"></div></div>
-        </div>
+        <p class="muted"><span class="key knows">shaded</span> understands the topic · → sends · ← hears · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
+        <div id="knowledge-table"></div>
       </div>
       <div id="tab-alerts" class="tab" hidden></div>
       <div id="tab-findings" class="tab" hidden></div>

@@ -1,0 +1,350 @@
+// Failures: parts are moved by hand or cannot be milled, or a machine fails.
+scenarios for "../furniture-line.pulse" {
+  // All parts of a cabinet are on the shelves. The scenarios below start here.
+  scenario PartsAreStored {
+    run until 180s;
+
+    FurnitureSet Cabinet600 { articles: [CAB600T, CAB600L, CAB600R]; }
+    Article CAB600L {
+      kind: sidePanel;
+      color: white;
+      size: (600, 400);
+      lining: { plastic: pvc; side: left; };
+      layout: Cabinet600Left;
+    }
+    Article CAB600R {
+      kind: sidePanel;
+      color: white;
+      size: (600, 400);
+      lining: { plastic: pvc; side: right; };
+      layout: Cabinet600Right;
+    }
+    Article CAB600T { kind: topPanel; color: white; size: (600, 400); layout: Cabinet600Top; }
+    Shield Shield01 in ShieldZone1;
+    // The empty stack base.
+    Stack Stack01 in zone1;
+    // Works in the warehouse.
+    Operator Olaf;
+
+    story PlanCargo at 0s {
+      Palletization -> GetSet(Cabinet600) -> SetCatalog
+      SetCatalog -> SetContents(Cabinet600, Cabinet600.articles) -> Palletization
+      // Sequence and side come from the palletization algorithm.
+      Cargo CabinetCargo {
+        set: Cabinet600;
+        articles: [CAB600L, CAB600R, CAB600T];
+        side: upper;
+        pattern: columns;
+      }
+      Palletization -> MillParts(CabinetCargo, CabinetCargo.articles, upper) -> Machining
+
+      PartRequest LeftRequest { cargo: CabinetCargo; article: CAB600L; }
+      Machining -> RequestPart(LeftRequest, CAB600L, upper) -> Warehouse
+      PartRequest RightRequest { cargo: CabinetCargo; article: CAB600R; }
+      Machining -> RequestPart(RightRequest, CAB600R, upper) -> Warehouse
+      PartRequest TopRequest { cargo: CabinetCargo; article: CAB600T; }
+      Machining -> RequestPart(TopRequest, CAB600T, upper) -> Warehouse
+    }
+
+    story StoreRight at 5s {
+      Part Right01 in mll { article: CAB600R; }
+      mll -> PartIn(Right01) -> Warehouse
+      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
+
+      StoredPart RightStored { part: Right01; slot: R1S2; }
+      Warehouse -> transfer(rackFeed12.end, RightStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(rackFeed12.end, RightStored.slot) -> Warehouse
+      Warehouse -> PartReserved(RightRequest, Right01, upper) -> Machining
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    story StoreTop at 35s {
+      Part Top01 in mll { article: CAB600T; }
+      mll -> PartIn(Top01) -> Warehouse
+      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
+
+      StoredPart TopStored { part: Top01; slot: R1S1; }
+      Warehouse -> transfer(rackFeed12.end, TopStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(rackFeed12.end, TopStored.slot) -> Warehouse
+      Warehouse -> PartReserved(TopRequest, Top01, upper) -> Machining
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    story StoreLeft at 65s {
+      Part Left01 in mll { article: CAB600L; }
+      mll -> PartIn(Left01) -> Warehouse
+      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
+
+      StoredPart LeftStored { part: Left01; slot: R2S1; }
+      Warehouse -> transfer(rackFeed12.end, LeftStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(rackFeed12.end, LeftStored.slot) -> Warehouse
+      Warehouse -> PartReserved(LeftRequest, Left01, upper) -> Machining
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    story StartCargo after PlanCargo, StoreRight, StoreTop, StoreLeft {
+      Machining -> PartsAreIn(CabinetCargo, [upper, upper, upper]) -> Palletization
+      Palletization -> ShipCargo(CabinetCargo, zone1) -> Shipping
+      Palletization -> StartMilling(CabinetCargo) -> Machining
+    }
+
+    story LayShield after StartCargo {
+      Shipment CabinetShipment { cargo: CabinetCargo; stack: Stack01; zone: zone1; }
+      Shipping -> carry(ShieldZone1, chariot.deck) -> gantry1
+      gantry1 -> Carried(ShieldZone1, chariot.deck) -> Shipping
+      Shipping -> drive(zone1Dock) -> chariot
+      chariot -> StoppedAt(zone1Dock) -> Shipping
+      Shipping -> shift(chariot.deck, Stack01) -> chariot
+      chariot -> Shifted(chariot.deck, Stack01) -> Shipping
+      Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization
+    }
+  }
+
+  // Olaf takes the left side away; the warehouse knows, but Machining starts the cargo.
+  scenario PartIsGone extends PartsAreStored {
+    run until 400s;
+
+    story TakeAway at 110s {
+      Olaf -> takeAway(R2S1)
+      Olaf -> PartLifted(R2S1) -> Warehouse
+    }
+
+    story FeedLeft after TakeAway, StartCargo {
+      // Hole: what the warehouse answers.
+      Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
+    }
+  }
+
+  // Olaf swaps the two sides. Both fail in the CNC line, and go back as the part they are not.
+  scenario PartsAreSwapped extends PartsAreStored {
+    run until 600s;
+
+    story Swap at 110s {
+      Olaf -> swap(R1S2, R2S1)
+      Olaf -> PartLifted(R1S2) -> Warehouse
+      Olaf -> PartLifted(R2S1) -> Warehouse
+      Olaf -> PartPut(R1S2) -> Warehouse
+      Olaf -> PartPut(R2S1) -> Warehouse
+    }
+
+    story FeedLeft after Swap, StartCargo {
+      Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story FeedRight after FeedLeft {
+      Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story FeedTop after FeedRight {
+      Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(TopStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(TopStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story MillLeft after Swap, StartCargo {
+      Machining -> load(CAB600L, CAB600L.layout) -> upperCnc
+      upperCnc -> JobFailed(upperCnc.end) -> Machining
+      Machining -> PartFailed(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
+    }
+
+    // The warehouse takes it for the left side again, ready for the next cargo.
+    story ReturnLeft after MillLeft {
+      Machining -> PartComesBack(Left01) -> Warehouse
+      Palletization -> transfer(upperCnc.end, centralReturn.entry) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, centralReturn.entry) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+      centralReturn -> Arrived(centralReturn.end) -> Warehouse
+      // Still back from bringing the top.
+      WarehouseRobot1 -> Ready() -> Warehouse
+      Warehouse -> transfer(centralReturn.end, LeftStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, LeftStored.slot) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    story MillRight after MillLeft {
+      Machining -> load(CAB600R, CAB600R.layout) -> upperCnc
+      upperCnc -> JobFailed(upperCnc.end) -> Machining
+      Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
+    }
+
+    story ReturnRight after MillRight, ReturnLeft {
+      Machining -> PartComesBack(Right01) -> Warehouse
+      Palletization -> transfer(upperCnc.end, centralReturn.entry) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, centralReturn.entry) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+      centralReturn -> Arrived(centralReturn.end) -> Warehouse
+      Warehouse -> transfer(centralReturn.end, RightStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, RightStored.slot) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    story MillTop after MillRight {
+      Machining -> load(CAB600T, CAB600T.layout) -> upperCnc
+      upperCnc -> Milled(upperCnc.end) -> Machining
+      Machining -> PartMilled(CabinetCargo, CAB600T, upperCnc.end) -> Palletization
+    }
+
+    // In columns the top still holds.
+    story StackTop after MillTop, ReturnRight {
+      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+    }
+  }
+
+  // The right side cannot be milled, and the top would not hold without it: the top gets a cargo of its own.
+  scenario CargoIsSplit extends PartsAreStored {
+    run until 700s;
+
+    Shield Shield02 in ShieldZone2;
+    Stack Stack02 in zone2;
+
+    story FeedLeft after StartCargo {
+      Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story FeedRight after FeedLeft {
+      Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story FeedTop after FeedRight {
+      Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(TopStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(TopStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    story MillLeft after StartCargo {
+      Machining -> load(CAB600L, CAB600L.layout) -> upperCnc
+      upperCnc -> Milled(upperCnc.end) -> Machining
+      Machining -> PartMilled(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
+    }
+
+    story StackLeft after MillLeft, LayShield {
+      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+    }
+
+    // Its program is broken.
+    story MillRight after MillLeft {
+      Machining -> load(CAB600R, none) -> upperCnc
+      upperCnc -> JobFailed(upperCnc.end) -> Machining
+      Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
+    }
+
+    story ReturnRight after MillRight, StackLeft {
+      Machining -> PartComesBack(Right01) -> Warehouse
+      Palletization -> transfer(upperCnc.end, centralReturn.entry) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, centralReturn.entry) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+      centralReturn -> Arrived(centralReturn.end) -> Warehouse
+      Warehouse -> transfer(centralReturn.end, RightStored.slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, RightStored.slot) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+    }
+
+    // That the top does not hold comes from the palletization algorithm.
+    story SplitCargo after MillRight, StackLeft {
+      Cargo TopCargo { set: Cabinet600; articles: [CAB600T]; side: upper; pattern: columns; }
+      Palletization -> CargoSplit(CabinetCargo, TopCargo, [CAB600T]) -> Machining
+      Palletization -> CargoStacked(CabinetCargo) -> Shipping
+      Palletization -> ShipCargo(TopCargo, zone2) -> Shipping
+    }
+
+    // The chariot brings the new shield before it takes the first stack out.
+    story LaySecondShield after SplitCargo {
+      Shipment TopShipment { cargo: TopCargo; stack: Stack02; zone: zone2; }
+      Shipping -> drive(shieldPickup1) -> chariot
+      chariot -> StoppedAt(shieldPickup1) -> Shipping
+      Shipping -> carry(ShieldZone2, chariot.deck) -> gantry1
+      gantry1 -> Carried(ShieldZone2, chariot.deck) -> Shipping
+      Shipping -> drive(zone2Dock) -> chariot
+      chariot -> StoppedAt(zone2Dock) -> Shipping
+      Shipping -> shift(chariot.deck, Stack02) -> chariot
+      chariot -> Shifted(chariot.deck, Stack02) -> Shipping
+      Shipping -> ShieldInPlace(TopCargo, Stack02) -> Palletization
+    }
+
+    story ShipFirst after LaySecondShield {
+      Shipping -> drive(zone1Dock) -> chariot
+      chariot -> StoppedAt(zone1Dock) -> Shipping
+      Shipping -> shift(zone1, chariot.deck) -> chariot
+      chariot -> Shifted(zone1, chariot.deck) -> Shipping
+      Shipping -> drive(output) -> chariot
+      chariot -> StoppedAt(output) -> Shipping
+    }
+
+    story MillTop after SplitCargo {
+      Machining -> load(CAB600T, CAB600T.layout) -> upperCnc
+      upperCnc -> Milled(upperCnc.end) -> Machining
+      Machining -> PartMilled(TopCargo, CAB600T, upperCnc.end) -> Palletization
+    }
+
+    story StackTop after MillTop, LaySecondShield, ReturnRight {
+      Palletization -> transfer(upperCnc.end, Stack02) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, Stack02) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+      Palletization -> CargoStacked(TopCargo) -> Shipping
+    }
+  }
+
+  // A warehouse robot fails while it carries the right side. The plant stops until Olaf restarts it.
+  scenario RobotFails extends PartsAreStored {
+    run until 700s;
+
+    story FeedLeft after StartCargo {
+      Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+    }
+
+    // Hole: who finishes this move after the restart.
+    story FeedRight after FeedLeft {
+      Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+    }
+
+    story MillLeft after StartCargo {
+      Machining -> load(CAB600L, CAB600L.layout) -> upperCnc
+      upperCnc -> Milled(upperCnc.end) -> Machining
+      Machining -> PartMilled(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
+    }
+
+    story Failure at 158s {
+      WarehouseRobot1 -> fail()
+      WarehouseRobot1 -> DeviceFailed(
+        WarehouseRobot1
+      ) -> Warehouse, Machining, Palletization, Shipping
+      wait 5min;
+      Olaf -> repair() -> WarehouseRobot1
+      Olaf -> restart()
+      Olaf -> PlantRestarted() -> Warehouse, Machining, Palletization, Shipping
+    }
+
+    // It was milled meanwhile, but nothing starts before the restart.
+    story StackLeft after MillLeft, LayShield, Failure {
+      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      PalletRobot1 -> Ready() -> Palletization
+    }
+  }
+}

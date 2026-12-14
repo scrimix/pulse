@@ -2,23 +2,21 @@
 
 import { fmt } from './time';
 import { compile, scenarioNames, type Sources } from '../core/compile';
-import { knowledgeMatrix } from '../core/report';
 import { knowledgeTable } from './knowledge';
-import { simulate, type Run } from '../core/runtime';
+import { isTold, simulate, type Run } from '../core/runtime';
 import { show } from '../core/values';
-import { renderDataflow } from './dataflow';
 import { models } from './models';
 import { renderState } from './state';
-import { messageText } from './stories';
-import { areaColors, hasFloor, renderLive, renderStatic } from './world';
+import { messageText, renderStories } from './stories';
+import { hasFloor, renderLive, renderStatic } from './world';
 
 let sources: Sources = models[0].sources;
 type View = 'dataflow' | 'floor' | 'state';
 /** The open views, left to right: one, or two side by side. */
-let open: View[] = ['floor'];
+let open: View[] = ['dataflow'];
 const VIEW_NAME: Record<View, string> = { dataflow: 'Data flow', floor: 'Floor', state: 'State' };
 const VIEW_DOC: Record<View, string> = {
-  dataflow: 'modules, knowledge stores and the modelled world · flows as declared and as used up to now',
+  dataflow: 'solid: messages · grey in a message: only the id is sent · dashed: looks up another module\'s data',
   floor: 'recorded state, motion interpolated between transitions',
   state: 'what each module writes, right now · purple: just changed',
 };
@@ -29,29 +27,19 @@ const KNOWLEDGE_ALERT = 30;
 const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Playback speeds in events per second of watching: quiet stretches take as long as one event, however long they last. */
-const SPEEDS = [2, 5, 10, 30, 100];
-
 /** Stories are read message by message: seconds each one stays up, and the one to start with. */
 const READING = [15, 10, 6, 3, 1];
 const READ = 6;
 let reading = READ;
 
-/** The speed options. Stories: time to read a message. Other runs: the slowest that plays the whole run in about a minute. */
-function speedOptions(steps: number) {
-  if (run.model.flows.length) {
-    ($('speed') as HTMLSelectElement).innerHTML = READING.map((s) => `<option value="${1 / s}"${s === reading ? ' selected' : ''}>${s} s per message</option>`).join('');
-    return;
-  }
-  const pick = SPEEDS.find((v) => steps / v <= 60) ?? SPEEDS[SPEEDS.length - 1];
-  ($('speed') as HTMLSelectElement).innerHTML = SPEEDS.map((v) => `<option value="${v}"${v === pick ? ' selected' : ''}>${v} events/s</option>`).join('');
+function speedOptions() {
+  ($('speed') as HTMLSelectElement).innerHTML = READING.map((s) => `<option value="${1 / s}"${s === reading ? ' selected' : ''}>${s} s per message</option>`).join('');
 }
 
-/** Distinct event times from 0 to the end of the run: playback moves through them at a steady pace. */
+/** The distinct times at which something is said, from 0 to the end of the run: playback moves through them at a steady pace. */
 let steps: number[] = [];
-/** Stories open with a step of their own before the first message: who and what is there, and nothing said yet. */
+/** A run opens with a step of its own before the first message: who and what is there, and nothing said yet. */
 const BEFORE = -1;
-const begin = () => (run.model.flows.length ? BEFORE : 0);
 
 /** Position in steps (fractional) for a time, and back. */
 function stepOf(time: number) {
@@ -74,25 +62,20 @@ let last = 0;
 /** Modules to light up while the pointer is on one. */
 let focus: string[] = [];
 
-/** Things that happened in about the last second of watching count as now. */
-const since = () => timeOf(Math.max(0, stepOf(t) - Number(($('speed') as HTMLSelectElement).value) * 1.2));
-
 function load(name: string) {
   run = simulate(compile(sources, name));
-  t = begin();
+  t = BEFORE;
   $('scenario-doc').textContent = run.model.scenario.doc;
-  steps = [...new Set([begin(), 0, ...run.events.map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
+  steps = [...new Set([BEFORE, 0, ...run.events.filter(isTold).map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
   // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
   ($('time') as HTMLInputElement).max = String(steps.length - 1);
-  speedOptions(steps.length - 1);
+  speedOptions();
   const floor = hasFloor(run);
-  openViews(savedViews() ?? (run.model.flows.length ? ['dataflow', 'state'] : [floor ? 'floor' : 'dataflow']));
+  openViews(savedViews() ?? ['dataflow', floor ? 'floor' : 'state']);
   if (floor) renderStatic(run, $<SVGSVGElement>('world'));
-  $('world').classList.toggle('areas', ($('show-areas') as HTMLInputElement).checked);
   $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
-  $('legend').innerHTML = [...areaColors(run)].map(([area, color]) => `<span><i style="background:${color}"></i>${esc(area)}</span>`).join('');
   renderMarkers();
-  renderKnowledge();
+  $('knowledge-table').innerHTML = knowledgeTable(run);
   renderAlertList();
   renderFindings();
   renderTrace();
@@ -119,46 +102,16 @@ function renderMarkers() {
     ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
-    ...run.driftDecisions.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`decided on drift: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...run.driftDecisions.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...run.stuck.map((v) => `<i class="constraint" style="left:${pct(v.since)}" data-t="${v.since}" title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
   ].join('');
 }
 
 const badTransitions = () => run.transitions.filter((x) => x.problems.length);
 const transitionText = (v: Run['transitions'][number]) => `${v.entity}: ${show(v.from)} → ${show(v.to)}`;
 
-function renderKnowledge() {
-  const stories = run.model.domains.size > 0;
-  $('knowledge-topics').hidden = !stories;
-  $('knowledge-data').hidden = stories;
-  if (stories) { $('knowledge-table').innerHTML = knowledgeTable(run); return; }
-  const rows = knowledgeMatrix(run);
-  const items = [...run.model.knowledge.values()];
-  const modules = [...run.model.modules.keys()];
-  const shared = new Set(items.filter((item) => rows.filter((r) => r.item === item.name).length > 1).map((item) => item.name));
-  const head = items.map((item) => `<th title="${esc(item.facts.map((f) => f.src).join(', '))}">${esc(item.name)}<br><small>${esc(item.owner)}</small></th>`).join('');
-  const body = modules.map((module) => {
-    const cells = items.map((item) => {
-      const row = rows.find((r) => r.module === module && r.item === item.name);
-      const cls = [shared.has(item.name) ? 'shared' : ''];
-      if (!row) return `<td class="${cls.join(' ')}"></td>`;
-      cls.push(row.relation);
-      if (!row.used.length) cls.push('unused');
-      const title = row.used.length ? row.used.join('\n') : 'declared but not used in this run';
-      return `<td class="${cls.join(' ')}" title="${esc(title)}">${row.relation === 'writes' ? '■' : '□'}</td>`;
-    }).join('');
-    return `<tr><th class="row" title="${esc(run.model.modules.get(module)!.doc)}">${esc(module)}</th>${cells}</tr>`;
-  }).join('');
-  $('knowledge-matrix').innerHTML = `<table><tr><th class="row"></th>${head}</tr>${body}</table>`;
-  $('knowledge-usage').innerHTML = `<div class="usage">${modules.map((module) => {
-    const lines = rows.filter((r) => r.module === module).map((r) => r.used.length
-      ? `<p><b>${esc(r.item)}</b>: ${esc(r.used.join(', '))}</p>`
-      : `<p class="unused"><b>${esc(r.item)}</b>: declared, not used</p>`).join('');
-    return `<h3>${esc(module)}</h3>${lines}`;
-  }).join('')}</div>`;
-}
-
 function renderAlertList() {
-  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length + run.driftDecisions.length;
+  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length + run.driftDecisions.length + run.stuck.length;
   $('alert-count').textContent = count ? String(count) : '';
   const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
     <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
@@ -167,10 +120,12 @@ function renderAlertList() {
   const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(transitionText(v))}</b> <small>status</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const decided = run.driftDecisions.map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(v.module)}</b> <small>decided on drift</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
+    <b>${esc(v.module)}</b> <small>used a wrong copy</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
+  const stuck = run.stuck.map((v) => `<div class="item constraint" data-t="${v.since}">
+    <b>${esc(v.story)}</b> <small>still waiting</small> <span class="when">${fmt(v.since)}–end</span><br>${esc(v.line)}${v.held.length ? `<br>not started: ${esc(v.held.join(', '))}` : ''}</div>`);
   const drift = run.drifts.map((d) => `<div class="item" data-t="${d.start.time}">
     <b>${esc(`${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`)}</b> <small>drift</small> <span class="when">${fmt(d.start.time)}–${d.end ? fmt(d.end.time) : 'end'}</span><br>believed ${esc(show(d.believed, run.model.keyFields))}, modelled world ${esc(show(d.actual, run.model.keyFields))}</div>`);
-  $('tab-alerts').innerHTML = [...constraint, ...knowledge, ...lifecycle, ...decided, ...drift].join('') || '<p class="muted">No alerts in this run.</p>';
+  $('tab-alerts').innerHTML = [...constraint, ...stuck, ...knowledge, ...lifecycle, ...decided, ...drift].join('') || '<p class="muted">No alerts in this run.</p>';
 }
 
 function renderFindings() {
@@ -183,8 +138,8 @@ function renderFindings() {
 /** Who an event is about: sender → receiver for a message, else the module or device. */
 function who(e: Run['events'][number]) {
   const m = e.message !== undefined ? messageById.get(e.message) : undefined;
-  if (e.kind === 'message' && e.to) return `<b>${esc(m?.from ?? '')}</b> → <b>${esc(e.to.join(', '))}</b>`;
-  if (e.kind === 'message' && m) return `<b>${esc(m.emitter ?? m.from)}</b> → <b>${esc(m.to)}</b>`;
+  if (e.to?.length === 1 && e.to[0] === m?.from) return `<b>${esc(m.from)}</b>`;
+  if (e.to) return `<b>${esc(m?.from ?? '')}</b> → <b>${esc(e.to.join(', '))}</b>`;
   return esc(e.module ?? e.device ?? '');
 }
 let messageById = new Map<number, Run['messages'][number]>();
@@ -197,9 +152,9 @@ function renderTrace() {
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
-      ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
+      ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev" data-t="${e.kind === 'start' ? begin() : e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
+    return `<div class="ev" data-t="${e.kind === 'start' ? BEFORE : e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
 }
 
@@ -210,9 +165,10 @@ function renderAlerts() {
   const transitions = badTransitions().filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   const decided = run.driftDecisions.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
   $('alerts').innerHTML = [
+    ...run.stuck.filter((v) => v.since <= t).map((v) => `<div class="alert" data-t="${v.since}"><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
     ...active.map((v) => `<div class="alert" data-t="${v.start.time}"><b>⚠ ${esc(v.constraint)}</b> · ${esc(v.key)}<small>${esc(v.detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
-    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> decided on a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
+    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
@@ -220,7 +176,7 @@ function renderAlerts() {
 function frame() {
   ($('time') as HTMLInputElement).value = String(stepOf(t));
   if (open.includes('floor')) renderLive(run, $<SVGSVGElement>('world'), t);
-  if (open.includes('dataflow')) renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
+  if (open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus);
   if (open.includes('state')) showState();
   renderAlerts();
   let now = t < 0 ? 0 : -1; // the start itself
@@ -264,7 +220,7 @@ $('follow').addEventListener('click', () => { following = true; frame(); });
 
 function tick(stamp: number) {
   if (!playing) return;
-  const speed = Number(($('speed') as HTMLSelectElement).value) || SPEEDS[0];
+  const speed = Number(($('speed') as HTMLSelectElement).value) || 1 / READ;
   // A frame's timestamp can be earlier than the click that started playing.
   const dt = Math.max(0, (stamp - last) / 1000);
   t = Math.min(run.until, timeOf(stepOf(t) + dt * speed));
@@ -285,7 +241,7 @@ function pause() {
 /** One event on or back, and stay there: stepping is for reading. */
 function jump(direction: 1 | -1) {
   pause();
-  const times = [...new Set([begin(), ...run.events.filter((e) => e.kind !== 'action' && e.kind !== 'physics').map((e) => e.time)])];
+  const times = [...new Set([BEFORE, ...run.events.filter(isTold).map((e) => e.time)])];
   const next = direction > 0 ? times.find((x) => x > t + 1e-9) : times.reverse().find((x) => x < t - 1e-9);
   t = next ?? t;
   frame();
@@ -299,14 +255,13 @@ function showState() {
   const event = run.events.filter((e) => e.time <= t).at(-1);
   if (event === shownEvent) return;
   shownEvent = event;
-  // Only stories: elsewhere something changes all the time.
-  if (run.model.flows.length) el.querySelector('td.recent')?.closest('tr')?.scrollIntoView({ block: 'nearest' });
+  el.querySelector('td.recent')?.closest('tr')?.scrollIntoView({ block: 'nearest' });
 }
 
 const panes = [...document.querySelectorAll<HTMLElement>('.view-pane')];
 const viewsThere = (): View[] => (hasFloor(run) ? ['dataflow', 'floor', 'state'] : ['dataflow', 'state']);
-/** Stories and other runs are watched differently, so each remembers its own views. */
-const viewsKey = () => `pulse.views.${run.model.flows.length ? 'stories' : 'other'}`;
+/** Runs with and without a floor are watched differently, so each remembers its own views. */
+const viewsKey = () => `pulse.views.${hasFloor(run) ? 'floor' : 'stories'}`;
 function savedViews(): View[] | undefined {
   const there = viewsThere();
   const saved = (localStorage.getItem(viewsKey()) ?? '').split(',').filter((v): v is View => there.includes(v as View));
@@ -324,9 +279,8 @@ function openViews(next: View[]) {
     if (!view) return;
     const stage = pane.querySelector('.stage')!;
     if (el[view].parentElement !== stage) stage.prepend(el[view]);
-    const doc = view === 'dataflow' && run.model.flows.length ? 'solid: messages · grey in a message: only the id is sent · dashed: looks up another module\'s data' : VIEW_DOC[view];
     const docEl = pane.querySelector<HTMLElement>('.view-doc')!;
-    docEl.textContent = docEl.title = doc;
+    docEl.textContent = docEl.title = VIEW_DOC[view];
     if (view === 'floor') pane.querySelector('figcaption')!.append($('floor-options'));
     pane.querySelector('.views')!.innerHTML = viewsThere().map((v) => `<button data-view="${v}" type="button"${v === view ? ' class="on"' : ''}>${VIEW_NAME[v]}</button>`).join('')
       + (open.length > 1 ? '<button data-pane="close" class="pane-button" type="button" title="Close this side">×</button>' : '<button data-pane="split" class="pane-button" type="button" title="Open another view beside this one">Side by side</button>');
@@ -365,13 +319,13 @@ $('play').addEventListener('click', () => {
   playing = !playing;
   $('play').textContent = playing ? 'Pause' : 'Play';
   if (playing) {
-    if (t >= run.until) t = begin();
+    if (t >= run.until) t = BEFORE;
     last = performance.now();
     requestAnimationFrame(tick);
   }
 });
 $('speed').addEventListener('change', () => {
-  if (run.model.flows.length) reading = Math.round(1 / Number(($('speed') as HTMLSelectElement).value));
+  reading = Math.round(1 / Number(($('speed') as HTMLSelectElement).value));
 });
 // Arrows step, space plays or pauses; lists and buttons keep their own keys.
 document.addEventListener('keydown', (e) => {
@@ -387,7 +341,6 @@ $('prev').addEventListener('click', () => jump(-1));
 $('next').addEventListener('click', () => jump(1));
 $('time').addEventListener('input', (e) => { t = timeOf(Number((e.target as HTMLInputElement).value)); frame(); });
 $('show-map').addEventListener('change', (e) => $('world').classList.toggle('map', (e.target as HTMLInputElement).checked));
-$('show-areas').addEventListener('change', (e) => $('world').classList.toggle('areas', (e.target as HTMLInputElement).checked));
 for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) {
   button.addEventListener('click', () => {
     for (const other of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) other.classList.toggle('on', other === button);
@@ -407,7 +360,7 @@ new ResizeObserver(() => { if (run && open.includes('dataflow')) frame(); }).obs
 function setFocus(next: string[]) {
   if (next.join('|') === focus.join('|')) return;
   focus = next;
-  if (run && open.includes('dataflow')) renderDataflow(run, $<SVGSVGElement>('dataflow'), t, { since: since(), focus });
+  if (run && open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus);
 }
 $('dataflow').addEventListener('mouseover', (e) => {
   const m = (e.target as Element).closest<SVGElement>('[data-module]')?.dataset.module;
@@ -455,6 +408,6 @@ function box0() { return mainEl.getBoundingClientRect().top; }
   const model = models.find((m) => m.id === was.model) ?? models[0];
   modelSelect.value = model.id;
   pickModel(model.id, was.scenario);
-  if (model.id === was.model && select.value === was.scenario && Number.isFinite(was.t)) { t = Math.min(run.until, Math.max(begin(), was.t!)); frame(); }
+  if (model.id === was.model && select.value === was.scenario && Number.isFinite(was.t)) { t = Math.min(run.until, Math.max(BEFORE, was.t!)); frame(); }
 }
 window.addEventListener('pagehide', () => localStorage.setItem('pulse.place', JSON.stringify({ model: modelSelect.value, scenario: select.value, t, reading })));

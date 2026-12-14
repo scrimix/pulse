@@ -1,9 +1,9 @@
 // Pulse runtime: executes a model's world (device actions and physics) and a scenario's example
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
-import type { FieldDecl, Expr, Rule, Step, StoryLine } from '../language/ast.ts';
+import type { FieldDecl, Expr, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  isCalculated, isLocated, isSubtype, itemFor, knownTypes, moduleItems, carries, refersTo, typeKnown, type LifecycleDef, type Model,
+  carries, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -20,7 +20,8 @@ export interface Write { entity: string; field: string; before: Value; after: Va
 export interface TraceEvent {
   index: number;
   time: number;
-  kind: 'start' | 'arrival' | 'decision' | 'message' | 'action' | 'physics' | 'disturbance' | 'end';
+  /** `new`: things a story brings into being on their own, not with a message. */
+  kind: 'start' | 'new' | 'message' | 'action' | 'physics' | 'end';
   label: string;
   module?: string;
   device?: string;
@@ -29,7 +30,7 @@ export interface TraceEvent {
   message?: number;
   /** Everyone a story's message goes to. */
   to?: string[];
-  /** Knowledge a decision read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
+  /** Data a module read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
   reads?: EventRead[];
 }
 
@@ -44,8 +45,6 @@ export interface MessageRecord {
   payload: Record<string, Value>;
   sent: number;
   time: number;
-  /** A signal: sent by the world (`from` is `world`), emitted by this device or node. */
-  emitter?: string;
 }
 
 export interface ActionRecord {
@@ -76,17 +75,13 @@ export interface KnowledgeViolation {
   problems: string[];
 }
 
-/**
- * A write to a lifecycle field. Checked, never enforced: the write happens even when the
- * transition is undeclared, its cause does not match, or its guard fails (`problems`).
- */
+/** A message moving a status. Checked, never enforced: a message in the wrong state still moves it (`problems`). */
 export interface TransitionRecord {
   lifecycle: string;
   entity: string;
   from: Value;
   to: Value;
   module?: string;
-  decision?: string;
   rule?: string;
   time: number;
   event: number;
@@ -101,7 +96,13 @@ export interface TransitionRecord {
  */
 export interface Drift { entity: string; field: string; key?: string; believed: Value; actual: Value; start: Moment; end?: Moment; read?: boolean }
 
-/** A decision that read a copy while it disagreed with the world. */
+/**
+ * A story that still waits at the end of the run for something a device never said. `held`: the stories that
+ * were to start after it.
+ */
+export interface Stuck { story: string; line: string; since: number; event: number; held: string[] }
+
+/** A module that used a copy while it disagreed with the world. */
 export interface DriftDecision { module: string; rule: string; time: number; event: number; drifts: string[] }
 
 /** A declared edge of the logical map: `device` can move things from `from` to `to`. */
@@ -131,14 +132,13 @@ export interface Run {
   transitions: TransitionRecord[];
   drifts: Drift[];
   driftDecisions: DriftDecision[];
+  stuck: Stuck[];
   edges: MapEdge[];
   /** Map nodes that stand for several nodes → those nodes. */
   nodeMembers: Map<string, string[]>;
   /** Drawing outlines of grouped nodes (layout geometry; nothing in a run reads them). */
   nodeOutlines: Map<string, Point[]>;
   hops: Hop[];
-  /** `Module.decision` → how many times a scenario step played it in this run. */
-  decisions: Map<string, number>;
   usage: Usage;
   /** Nodes devices bring with them: `upperFeed.end` → its device and declaration. */
   deviceNodes: Map<string, { device: string; name: string }>;
@@ -147,8 +147,22 @@ export interface Run {
 /** A fact a decision read; `key` when it read one entry of a map (`stock.at[Left01]`). */
 interface Read { entity: string; kind: string; field: string; value: Value; key?: string }
 
-/** Knowledge context of a decision taken on behalf of a module. */
-interface Ctx { module: string; reads: Read[]; literals: Set<string>; rule?: Rule }
+/** A story being told: where it is, and what it heard before it got there. */
+interface Telling {
+  story: Story;
+  /** The line it is at. */
+  next: number;
+  heard: Set<number>;
+  /** Since when it waits at that line. */
+  waiting?: { since: number; event: number };
+  over: boolean;
+}
+
+type MessageLine = Extract<StoryLine, { l: 'message' }>;
+type NewLine = Extract<StoryLine, { l: 'new' }>;
+
+/** What a module does or says, and what it read for it. */
+interface Ctx { module: string; reads: Read[] }
 
 interface Env {
   view: View;
@@ -204,20 +218,23 @@ class Runtime {
   /** Per located thing: its last location that resolved to a node. */
   private readonly lastAt = new Map<string, Value>();
   private readonly hops: Hop[] = [];
-  private readonly decisions = new Map<string, number>();
   private readonly usage: Usage = { used: new Map() };
   private readonly deviceNodes = new Map<string, { device: string; name: string }>();
-  private readonly areas = new Map<string, Set<string>>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
   private readonly queue: { time: number; seq: number; run: () => void | boolean; meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> }[] = [];
   private readonly triggers = new Map<string, boolean>();
   private readonly order = new Map<string, number>();
+  private readonly tellings: Telling[] = [];
+  /** Stories over, by name → when. */
+  private readonly finished = new Map<string, number>();
   /** Stories: the entities each module or person has been told about or brought up first. */
   private readonly heard = new Map<string, Set<string>>();
   /** Entities some message has named. */
   private readonly named = new Set<string>();
   /** `party|entity.field` → the last value the party was told. */
   private readonly told = new Map<string, Value>();
+  /** How often a device aborted: what it had started before does not go on. */
+  private readonly aborted = new Map<string, number>();
   private seq = 0;
   private transits = 0;
   private now = 0;
@@ -239,14 +256,13 @@ class Runtime {
     this.calculate();
     this.current.writes = [];
     this.commit();
-    this.scheduleScenario();
     this.scheduleStories();
     this.settle();
     while (this.queue.length && this.queue[0].time <= this.until + 1e-9) {
       const next = this.queue.shift()!;
       this.now = next.time;
       this.current = { ...next.meta, index: this.views.length, time: next.time, writes: [] };
-      // A delayed decision whose condition no longer holds does nothing: no event is recorded.
+      // Nothing happened (a story only got to a line it waits at): no event is recorded.
       if (next.run() === false) continue;
       this.calculate();
       this.commit();
@@ -262,7 +278,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, decisions: this.decisions, usage: this.usage, deviceNodes: this.deviceNodes,
+      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
 
@@ -299,15 +315,6 @@ class Runtime {
       for (const field of kind.fields) {
         if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) set(instance.name, field.name, this.eval(field.init, env));
       }
-    }
-    for (const [area, members] of model.areas) {
-      const ids = new Set<string>();
-      for (const member of members) {
-        const value = this.eval(member, { view: initial(), prev: this.state, vars: new Map() });
-        if (!isRef(value)) throw new Error(`area ${area}: ${member.src} is not an instance or node`);
-        ids.add(value.ref);
-      }
-      this.areas.set(area, ids);
     }
     for (const group of model.nodeGroups) {
       const members = group.members.map((e) => {
@@ -375,80 +382,123 @@ class Runtime {
     this.hops.push({ thing, from, to, device: device ?? null, time: this.now, event: this.current!.index });
   }
 
-  private scheduleScenario(): void {
-    const { scenario } = this.model;
-    for (const arrival of scenario.arrivals) {
-      const parts = [...arrival.parts];
-      const random = mulberry32(arrival.seed);
-      for (let i = parts.length - 1; i > 0; i--) {
-        const j = Math.floor(random() * (i + 1));
-        [parts[i], parts[j]] = [parts[j], parts[i]];
-      }
-      const place = this.staticEval(arrival.place);
-      const from = this.num(this.staticEval(arrival.from));
-      const every = this.num(this.staticEval(arrival.every));
-      parts.forEach((part, k) => {
-        if (!this.state.has(part)) throw new Error(`arrival of unknown part ${part}`);
-        this.schedule(from + k * every, { kind: 'arrival', label: `${part} arrives at ${show(place)}` }, () => {
-          this.write(part, 'location', place);
-          this.recordHop(part, undefined);
-        });
-      });
-    }
-    for (const rule of scenario.rules) {
-      if (rule.trigger.t !== 'at') continue;
-      const time = this.num(this.staticEval(rule.trigger.time));
-      const every = rule.trigger.every ? this.num(this.staticEval(rule.trigger.every)) : 0;
-      if (rule.trigger.every && every <= 0) throw new Error(`every ${show(every)}: the period must be positive`);
-      for (let t = time; t <= this.until + 1e-9; t += every) {
-        this.fire(rule, new Map(), undefined, t);
-        if (!every) break;
-      }
-    }
-  }
-
   // ------------------------------------------------------------ stories
 
-  /** A story's messages follow each other a second apart, on its own clock; `wait` lets time pass. */
   private scheduleStories(): void {
     for (const story of this.model.scenario.stories) {
+      if (!story.start) continue;
       const start = this.num(this.staticEval(story.start));
       const every = story.every ? this.num(this.staticEval(story.every)) : 0;
       if (story.every && every <= 0) throw new Error(`story ${story.name}: every ${show(every)}: the period must be positive`);
       for (let again = start; again <= this.until + 1e-9; again += every) {
-        let time = again;
-        let born: Extract<StoryLine, { l: 'new' }>[] = [];
-        for (const line of story.lines) {
-          if (line.l === 'wait') time += this.num(this.staticEval(line.over));
-          else if (line.l === 'new') born.push(line);
-          else {
-            this.tell(line, born, time);
-            born = [];
-            time += 1;
-          }
-        }
-        // After the last message there is no next one to come with: it happens on its own.
-        const last = born;
-        if (last.length) {
-          const { kind } = last[0].instance;
-          const owner = this.ownerOf(kind, this.model.kinds.get(kind)?.fields[0]?.name ?? '');
-          this.schedule(time, { kind: 'decision', label: `new ${last.map((l) => l.instance.name).join(', ')}`, module: owner }, () => {
-            const problems: string[] = [];
-            this.bringIn(last, problems);
-            if (problems.length) this.knowledgeViolations.push({ module: owner ?? story.name, rule: story.name, time: this.now, event: this.current!.index, problems });
-          });
-        }
+        this.begin(story, again);
         if (!every) break;
       }
     }
   }
 
+  private begin(story: Story, time: number): void {
+    const telling: Telling = { story, next: 0, heard: new Set(), over: false };
+    // What a device says before the story starts is not for this story.
+    if (time > this.now) this.schedule(time, { kind: 'message', label: story.name }, () => { this.tellings.push(telling); return false; });
+    else this.tellings.push(telling);
+    this.goOn(telling, time);
+  }
+
+  /**
+   * A story's messages follow each other a second apart, on its own clock; `wait` lets time pass. At a line
+   * that a device says by itself the story waits until it does.
+   */
+  private goOn(telling: Telling, time: number): void {
+    const { story } = telling;
+    let born: NewLine[] = [];
+    for (; telling.next < story.lines.length; telling.next++) {
+      const line = story.lines[telling.next];
+      if (line.l === 'wait') time += this.num(this.staticEval(line.over));
+      else if (line.l === 'new') born.push(line);
+      else if (!isWaitedFor(this.model, line)) {
+        this.tell(line, born, time);
+        born = [];
+        time += 1;
+      } else {
+        // Nobody says a message for them to come with: they are there first (a part at the source, which then reports it).
+        if (born.length) this.bringInAlone(story, born, time);
+        this.schedule(time, { kind: 'message', label: line.src }, () => {
+          if (telling.heard.has(telling.next)) this.afterLine(telling, this.now);
+          else telling.waiting = { since: this.now, event: this.views.length - 1 };
+          return false;
+        });
+        return;
+      }
+    }
+    // After the last message there is no next one to come with: it happens on its own.
+    if (born.length) this.bringInAlone(story, born, time);
+    telling.over = true;
+    this.schedule(time, { kind: 'message', label: story.name }, () => { this.finish(story); return false; });
+  }
+
+  private afterLine(telling: Telling, time: number): void {
+    telling.waiting = undefined;
+    telling.next++;
+    this.goOn(telling, time);
+  }
+
+  /** Stories told `after` this one start once all they follow are over. */
+  private finish(story: Story): void {
+    if (this.finished.has(story.name)) return;
+    this.finished.set(story.name, this.now);
+    for (const next of this.model.scenario.stories) {
+      if (next.after.includes(story.name) && next.after.every((name) => this.finished.has(name))) this.begin(next, this.now);
+    }
+  }
+
+  /**
+   * A device or node says something. The story that waits for it goes on, the one that began first if
+   * several do. A story that has not got there yet has heard it and will not wait (two devices work at
+   * the same time). What no story waits for is heard by nobody.
+   */
+  private emit(emitter: string, type: string, payload: Record<string, Value>): void {
+    const fields = this.model.messages.get(type)?.fields ?? [];
+    const matches = (line: StoryLine): line is MessageLine => line.l === 'message' && line.from === emitter && line.message === type
+      && line.values.length === fields.length && line.values.every((value, k) => sameThing(this.workOut(value), payload[fields[k].name] ?? null));
+    const telling = this.tellings.filter((x) => !x.over);
+    const hear = (x: Telling, k: number, then: () => void) => {
+      this.tell(x.story.lines[k] as MessageLine, [], this.now, payload, then);
+    };
+    for (const x of telling) if (x.waiting && !x.heard.has(x.next) && matches(x.story.lines[x.next])) {
+      x.heard.add(x.next);
+      hear(x, x.next, () => this.afterLine(x, this.now + 1));
+      return;
+    }
+    for (const x of telling) for (let k = x.next; k < x.story.lines.length; k++) if (!x.heard.has(k) && matches(x.story.lines[k])) {
+      x.heard.add(k);
+      hear(x, k, () => {});
+      return;
+    }
+  }
+
+  private stuck(): Stuck[] {
+    const { stories } = this.model.scenario;
+    const behind = (name: string): string[] => stories.filter((s) => s.after.includes(name)).flatMap((s) => [s.name, ...behind(s.name)]);
+    return this.tellings.flatMap(({ story, next, waiting }) => (waiting
+      ? [{ story: story.name, line: (story.lines[next] as MessageLine).src, since: waiting.since, event: waiting.event, held: [...new Set(behind(story.name))] }] : []));
+  }
+
+  private bringInAlone(story: Story, born: NewLine[], time: number): void {
+    const { kind } = born[0].instance;
+    const owner = this.ownerOf(kind, this.model.kinds.get(kind)?.fields[0]?.name ?? '');
+    this.schedule(time, { kind: 'new', label: `new ${born.map((l) => l.instance.name).join(', ')}`, module: owner }, () => {
+      const problems: string[] = [];
+      this.bringIn(born, problems);
+      if (problems.length) this.knowledgeViolations.push({ module: owner ?? story.name, rule: story.name, time: this.now, event: this.current!.index, problems });
+    });
+  }
+
   /** Things written in a story come into being. */
-  private bringIn(born: Extract<StoryLine, { l: 'new' }>[], problems: string[]): void {
+  private bringIn(born: NewLine[], problems: string[]): void {
     for (const { instance } of born) {
       if (this.state.has(instance.name)) { problems.push(`${instance.name} already exists`); continue; }
-      const step = { s: 'create' as const, kind: instance.kind, name: instance.name, fields: instance.fields, at: instance.loc, src: `${instance.kind} ${instance.name}` };
-      this.create(step, this.live(), undefined, problems);
+      this.create(instance);
       for (const w of this.current!.writes) if (w.entity === instance.name) w.module = this.ownerOf(instance.kind, w.field);
       for (const field of this.model.kinds.get(instance.kind)?.fields ?? []) {
         if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) this.checkFormula(instance.name, field.name);
@@ -456,10 +506,16 @@ class Runtime {
     }
   }
 
-  /** One message of a story. What it changes follows from the system file (`on Message`, `from Message`). */
-  private tell(line: Extract<StoryLine, { l: 'message' }>, born: Extract<StoryLine, { l: 'new' }>[], time: number): void {
+  /**
+   * One message of a story. What it changes follows from the system file (`on Message`, `from Message`).
+   * `said`: what a device said by itself. `then`: how the story goes on after it.
+   */
+  private tell(line: MessageLine, born: NewLine[], time: number, said?: Record<string, Value>, then?: () => void): void {
     const { model } = this;
-    const { from, to, message: type } = line;
+    const { from, message: type } = line;
+    // Done unasked: nobody told the device, and nobody hears of it.
+    const alone = !line.to.length;
+    const to = alone ? [from] : line.to;
     const meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> = {
       kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to],
     };
@@ -467,13 +523,14 @@ class Runtime {
       const problems: string[] = [];
       this.bringIn(born, problems);
       const def = model.messages.get(type);
-      const payload: Record<string, Value> = {};
-      const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [], literals: new Set() } : undefined;
-      const quoted: Ctx | undefined = ctx && { module: from, reads: [], literals: new Set() };
-      line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.workOut(value, undefined, quoted); });
+      const payload: Record<string, Value> = { ...said };
+      const ctx: Ctx | undefined = model.modules.has(from) ? { module: from, reads: [] } : undefined;
+      const quoted: Ctx | undefined = ctx && { module: from, reads: [] };
+      if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.workOut(value, undefined, quoted); });
       // `LampStock.availability` in the line: show what it was at that moment.
       line.values.forEach((value, k) => {
-        if (value.k === 'member') this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${this.show(payload[def?.fields[k]?.name ?? `value${k + 1}`])}`);
+        const now = this.show(payload[def?.fields[k]?.name ?? `value${k + 1}`]);
+        if (value.k === 'member' && now !== value.src) this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${now}`);
       });
       this.current!.message = this.messages.length;
       for (const receiver of to) {
@@ -483,15 +540,22 @@ class Runtime {
       for (const { instance } of born) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
       // What the line itself looks up counts as read, unless somebody told the sender.
       const lookedUp = (quoted?.reads ?? []).filter((read) => !this.told.has(`${from}|${read.entity}.${read.field}`));
-      this.judgeTelling(from, to, type, payload, ctx, problems);
+      // What a device reports, and what somebody does with their own hands, needs no telling.
+      this.judgeTelling(from, to, type, payload, ctx, said || alone ? [] : problems);
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
       this.keep(type, payload, [from, ...to]);
       // Told to a device, it is done (a line that does not fit the action does nothing; the static checks say why).
-      if (def?.device && line.values.length === def.fields.length) for (const receiver of to) {
-        if (this.state.get(receiver)?.kind === def.device) this.command(receiver, type, def.fields.map((f) => payload[f.name] ?? null), ctx?.module);
+      if (def?.actor && line.values.length === def.fields.length) for (const receiver of to) {
+        if (this.state.get(receiver)?.kind !== def.actor) continue;
+        const missing = def.fields.filter((f) => f.type.t !== 'optional' && (payload[f.name] ?? null) === null).map((f) => f.name);
+        if (missing.length) problems.push(`tells ${receiver} to ${type} without saying ${missing.join(', ')}; nothing happens`);
+        else this.command(receiver, type, def.fields.map((f) => payload[f.name] ?? null), ctx?.module);
       }
-      if (ctx) this.checkKnowledge({ src: line.src } as Rule, ctx, problems);
-      else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
+      if (ctx) {
+        this.checkKnowledge(line.src, ctx, problems);
+        this.checkDriftReads(line.src, from, quoted!.reads);
+      } else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
+      then?.();
     });
   }
 
@@ -510,8 +574,10 @@ class Runtime {
       return this.heard.get(party)!;
     };
     const needs = ctx ? this.model.modules.get(ctx.module)!.reads : [];
-    const looksUp = (kind: string, field?: string) => needs.some((item) => this.model.knowledge.get(item)?.facts.some((f) =>
-      isSubtype(this.model, kind, f.kind) && (!field || !f.field || f.field === field)));
+    const looksUp = (kind: string, field?: string) => needs.some((item) => {
+      const f = this.model.data.get(item)?.fact;
+      return f && isSubtype(this.model, kind, f.kind) && (!field || !f.field || f.field === field);
+    });
     const writes = (kind: string) => this.model.kinds.get(kind)!.fields.some((f) => this.ownerOf(kind, f.name) === from);
     const things = this.things(payload);
     for (const id of things) {
@@ -519,17 +585,26 @@ class Runtime {
       this.named.add(id);
       for (const party of [from, ...to]) heard(party).add(id);
     }
-    // Sending a whole thing (`order: Order`, not `id Order`) takes reading what is in it; its status is not part of that.
-    if (ctx) for (const { name, type: carried } of this.model.messages.get(type)?.fields ?? []) {
+    // Sending a whole thing (`order: Order`, not `id Order`), or a list of them, takes reading what is in it; its status is not part of that.
+    for (const { name, type: carried } of this.model.messages.get(type)?.fields ?? []) {
+      const one = carried.t === 'list' ? carried.of : carried;
+      if (one.t !== 'named') continue;
       const value = payload[name];
-      if (carried.t !== 'named' || !isRef(value) || !this.state.has(value.ref)) continue;
-      const whole = this.state.get(value.ref)!;
-      for (const field of this.model.kinds.get(whole.kind)!.fields) {
-        if (field.lifecycle || this.ownerOf(whole.kind, field.name) === from) continue;
-        // Nor does what it was told, or wrote itself, as long as that still holds.
-        const known = this.told.get(`${from}|${value.ref}.${field.name}`);
-        if (known !== undefined && deepEqual(known, whole.fields[field.name] ?? null)) continue;
-        ctx.reads.push({ entity: value.ref, kind: whole.kind, field: field.name, value: whole.fields[field.name] ?? null });
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (!isRef(item) || !this.state.has(item.ref)) continue;
+        const whole = this.state.get(item.ref)!;
+        // Who is sent a whole thing is told which things it names.
+        for (const id of this.things(whole.fields)) for (const party of to) heard(party).add(id);
+        for (const field of this.model.kinds.get(whole.kind)!.fields) {
+          if (field.lifecycle) continue;
+          const now = whole.fields[field.name] ?? null;
+          // Nor does what it was told, or wrote itself, as long as that still holds.
+          const known = this.told.get(`${from}|${item.ref}.${field.name}`);
+          if (ctx && this.ownerOf(whole.kind, field.name) !== from && !(known !== undefined && deepEqual(known, now))) {
+            ctx.reads.push({ entity: item.ref, kind: whole.kind, field: field.name, value: now });
+          }
+          if (carried.t === 'list') for (const party of to) this.told.set(`${party}|${item.ref}.${field.name}`, now);
+        }
       }
     }
     // What it says may also be on record with something about that thing (an order's payment), in the
@@ -558,7 +633,7 @@ class Runtime {
 
   /** The things a message names. */
   private things(payload: Record<string, Value>): string[] {
-    return Object.values(payload).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
+    return Object.values(payload).flatMap((v) => (Array.isArray(v) ? v : [v])).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
   }
 
   /** Which `kind` a message is about: one it names, one that thing refers to, or one that refers to them (see `isAbout`). */
@@ -601,12 +676,14 @@ class Runtime {
       this.write(id, field.name, field.type.t === 'list' ? [...(Array.isArray(before) ? before : []), said] : said, owner);
     }
     for (const lifecycle of this.model.lifecycles.values()) {
-      const moves = lifecycle.transitions.filter((t) => 'on' in t.cause && t.cause.on === type);
+      const moves = lifecycle.transitions.filter((t) => t.on === type);
       const id = moves.length ? subject(lifecycle.kind) : undefined;
       if (!id) continue;
       const before = this.state.get(id)!.fields[lifecycle.field] ?? null;
       const move = moves.find((t) => t.from === before);
       const module = this.ownerOf(lifecycle.kind, lifecycle.field);
+      // Many devices say the same thing to different modules: only what the owner hears counts.
+      if (module && !parties.includes(module) && this.model.kinds.get(this.state.get(parties[0])?.kind ?? '')?.tag === 'device') continue;
       // Checked, never repaired: a message in the wrong state still moves it, and the run says so.
       const target = (move ?? moves[0]).to;
       this.transitions.push({
@@ -669,10 +746,10 @@ class Runtime {
     const { kind } = this.state.get(id)!;
     const init = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)?.init;
     const module = this.ownerOf(kind, name);
-    if (!init || !module || !this.model.flows.length) return;
-    const ctx: Ctx = { module, reads: [], literals: new Set() };
+    if (!init || !module) return;
+    const ctx: Ctx = { module, reads: [] };
     this.workOut(init, id, ctx);
-    this.checkKnowledge({ src: `${kind}.${name} = ${init.src}` } as Rule, ctx, []);
+    this.checkKnowledge(`${kind}.${name} = ${init.src}`, ctx, []);
   }
 
   /**
@@ -687,7 +764,7 @@ class Runtime {
     if (module) {
       const reads = Object.entries(thing.fields).filter(([field]) => this.ownerOf(thing.kind, field) !== module)
         .map(([field, value]) => ({ entity: thing.id, kind: thing.kind, field, value }));
-      this.checkKnowledge({ src: `${id}.${name} keeps ${thing.id}` } as Rule, { module, reads, literals: new Set() }, []);
+      this.checkKnowledge(`${id}.${name} keeps ${thing.id}`, { module, reads }, []);
     }
     return copy;
   }
@@ -752,9 +829,6 @@ class Runtime {
     this.checkConstraints();
     this.checkMirrors();
     const env = this.latest();
-    for (const rule of this.model.scenario.rules) {
-      if (rule.trigger.t === 'when') this.evaluateTrigger(rule, env, undefined);
-    }
     for (const entity of env.view.state.values()) {
       const kind = this.model.kinds.get(entity.kind);
       for (const rule of kind?.rules ?? []) this.evaluateTrigger(rule, env, entity.id);
@@ -775,69 +849,32 @@ class Runtime {
     return [...state.values()].filter((e) => isSubtype(this.model, e.kind, kind)).map((e) => e.id);
   }
 
-  private evaluateTrigger(rule: Rule, base: Env, self: string | undefined): void {
-    if (rule.trigger.t !== 'when') return;
-    const cond = rule.trigger.cond;
-    const free = [...freeVars(cond)];
-    const bindings: Map<string, Value>[] = [new Map()];
-    for (const name of free) {
-      const next: Map<string, Value>[] = [];
-      for (const binding of bindings) for (const id of this.domain(cond, name, base.view.state)) next.push(new Map([...binding, [name, ref(id)]]));
-      bindings.splice(0, bindings.length, ...next);
+  private evaluateTrigger(rule: Rule, base: Env, self: string): void {
+    let bindings: Map<string, Value>[] = [new Map()];
+    for (const name of freeVars(rule.cond)) {
+      bindings = bindings.flatMap((binding) => this.domain(rule.cond, name, base.view.state).map((id) => new Map([...binding, [name, ref(id)]])));
     }
     for (const vars of bindings) {
-      const key = `${rule.at.line}:${rule.at.column}|${self ?? ''}|${[...vars.values()].map((v) => show(v)).join(',')}`;
-      const ctx: Ctx | undefined = isModule(rule.module) ? { module: rule.module!, reads: [], literals: new Set() } : undefined;
-      const truth = this.truthy(this.eval(cond, { ...base, vars, self, ctx }));
+      const key = `${rule.at.line}:${rule.at.column}|${self}|${[...vars.values()].map((v) => show(v)).join(',')}`;
+      const truth = this.truthy(this.eval(rule.cond, { ...base, vars, self }));
       const before = this.triggers.get(key) ?? false;
       this.triggers.set(key, truth);
-      if (truth && !before) this.fire(rule, vars, self, undefined, ctx);
+      if (!truth || before) continue;
+      const delay = rule.delay ? this.num(this.staticEval(rule.delay)) : 0;
+      this.schedule(this.now + delay, { kind: 'physics', label: `${self}: ${rule.src}`, device: self, cause: this.current?.index }, () => this.exec(rule.body, 0, this.live(vars, self), () => {}));
     }
-  }
-
-  /** Schedule a rule's body (a decision on behalf of a module, or device physics). */
-  private fire(rule: Rule, vars: Map<string, Value>, self: string | undefined, at?: number, triggerCtx?: Ctx, guard?: Expr): void {
-    const delay = rule.delay ? this.num(this.staticEval(rule.delay)) : 0;
-    const time = (at ?? this.now) + delay;
-    const cause = this.current?.index;
-    const step = rule.src.replace(/^\w+(\.\w+)?(\[\w+\])?:\s*/, '');
-    const label = rule.module ? (rule.decision ? `${rule.decision} · ${step}` : step) : `${self}: ${rule.src}`;
-    const kind = rule.module === 'world' ? 'disturbance' : rule.module ? 'decision' : 'physics';
-    this.schedule(time, { kind, label, module: isModule(rule.module) ? rule.module : undefined, device: self, cause }, () => {
-      const ctx: Ctx | undefined = isModule(rule.module)
-        ? { module: rule.module!, reads: [...(triggerCtx?.reads ?? [])], literals: new Set(triggerCtx?.literals ?? []), rule }
-        : undefined;
-      if (guard) {
-        // `on Message when condition after d`: the module decides d after hearing the message, on
-        // what is true then. Free variables of the condition range over located entities.
-        const env = this.live(vars, self, ctx);
-        const binding = this.bindings(guard, vars, this.state).find((b) => this.truthy(this.eval(guard, { ...env, vars: b })));
-        if (!binding) return false;
-        vars = binding;
-      }
-      if (rule.module && rule.decision) {
-        const key = `${rule.module}.${rule.decision}`;
-        this.decisions.set(key, (this.decisions.get(key) ?? 0) + 1);
-      }
-      const problems: string[] = [];
-      this.exec(rule.body, 0, this.live(vars, self, ctx), problems, () => {});
-      if (ctx) {
-        this.checkKnowledge(rule, ctx, problems);
-        this.checkDriftReads(rule, ctx);
-      }
-    });
   }
 
   // ------------------------------------------------------------ steps
 
-  private exec(steps: Step[], start: number, env: Env, problems: string[], done: () => void): void {
+  private exec(steps: Step[], start: number, env: Env, done: () => void): void {
     for (let i = start; i < steps.length; i++) {
       const step = steps[i];
       const live = this.live(env.vars, env.self, env.ctx);
       switch (step.s) {
         case 'wait': {
           const d = this.num(this.eval(step.over, live));
-          this.continueAt(d, env, `${env.self}: waited`, () => this.exec(steps, i + 1, env, problems, done));
+          this.continueAt(d, env, `${env.self}: waited`, () => this.exec(steps, i + 1, env, done));
           return;
         }
         case 'move': {
@@ -856,7 +893,7 @@ class Runtime {
             this.continueAt(d, env, `${target.ref} reaches ${to.ref}`, () => {
               this.write(target.ref, 'location', to);
               this.recordHop(target.ref, env.self);
-              this.exec(steps, i + 1, env, problems, done);
+              this.exec(steps, i + 1, env, done);
             });
           } else if (typeof target === 'number') {
             const slot = this.lvalue(step.target, live);
@@ -864,7 +901,7 @@ class Runtime {
             this.write(slot.entity, slot.field, { motion: { points: [[target, 0], [to, 0]], t0: this.now, t1: roundTime(this.now + d), scalar: true } });
             this.continueAt(d, env, `${env.self}.${slot.field} reaches ${show(to)}`, () => {
               this.write(slot.entity, slot.field, to);
-              this.exec(steps, i + 1, env, problems, done);
+              this.exec(steps, i + 1, env, done);
             });
           } else {
             const slot = this.lvalue(step.target, live);
@@ -873,18 +910,19 @@ class Runtime {
             this.write(slot.entity, slot.field, { motion: { points: [from, to], t0: this.now, t1: roundTime(this.now + d) } });
             this.continueAt(d, env, `${env.self}.${slot.field} reaches ${show(to)}`, () => {
               this.write(slot.entity, slot.field, to);
-              this.exec(steps, i + 1, env, problems, done);
+              this.exec(steps, i + 1, env, done);
             });
           }
           return;
         }
+        case 'abort': {
+          if (env.self) this.abort(env.self);
+          break;
+        }
         case 'assign': {
           const slot = this.lvalue(step.target, live);
           const value = this.eval(step.value, live);
-          if (env.ctx) this.checkWrite(env.ctx, slot.entity, slot.field, problems, step.src);
-          const lifecycle = this.lifecycleOf(slot.entity, slot.field);
-          if (lifecycle) this.checkTransition(lifecycle, slot.entity, value, env.ctx);
-          this.write(slot.entity, slot.field, slot.update(value), env.ctx?.module);
+          this.write(slot.entity, slot.field, slot.update(value));
           if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
         }
@@ -893,35 +931,14 @@ class Runtime {
           for (const item of items) {
             const inner = { ...env, vars: new Map([...env.vars, [step.name, item]]) };
             if (step.where && !this.truthy(this.eval(step.where, this.live(inner.vars, env.self, env.ctx)))) continue;
-            this.exec(step.body, 0, inner, problems, () => {});
+            this.exec(step.body, 0, inner, () => {});
           }
-          break;
-        }
-        case 'send': {
-          const payload: Record<string, Value> = {};
-          for (const arg of step.args) payload[arg.name] = this.eval(arg.value, live);
-          const from = env.ctx?.module ?? env.self ?? 'world';
-          if (env.ctx) this.checkSend(env.ctx.module, step.module, step.message, problems);
-          this.send(from, step.module, step.message, payload);
           break;
         }
         case 'emit': {
           const payload: Record<string, Value> = {};
           for (const arg of step.args) payload[arg.name] = this.eval(arg.value, live);
-          if (env.ctx || !env.self) problems.push(`emits ${step.message}; only devices and nodes emit signals`);
-          else this.emit(env.self, step.message, payload);
-          break;
-        }
-        case 'create': {
-          this.create(step, live, env.ctx, problems);
-          break;
-        }
-        case 'command': {
-          const device = this.eval(step.device, live);
-          if (!isRef(device) || !this.state.has(device.ref)) throw new EvalError(`${step.src}: ${step.device.src} is not a device`);
-          const args = step.args.map((arg) => this.eval(arg, live));
-          if (env.ctx) this.checkCommand(env.ctx.module, device.ref, step.action, problems);
-          this.command(device.ref, step.action, args, env.ctx?.module);
+          if (env.self) this.emit(env.self, step.message, payload);
           break;
         }
       }
@@ -929,42 +946,51 @@ class Runtime {
     done();
   }
 
-  /**
-   * A decision brings a new entity into being. Its given fields (and its location, with `in`) are
-   * writes by the deciding module, checked like any other; the rest start at their defaults.
-   */
-  private create(step: Extract<Step, { s: 'create' }>, env: Env, ctx: Ctx | undefined, problems: string[]): void {
-    const kind = this.model.kinds.get(step.kind);
-    if (!kind) throw new EvalError(`${step.src}: unknown kind ${step.kind}`);
-    let name = step.name ?? '';
-    if (!step.name) for (let n = 1; !name || this.state.has(name) || this.model.created.has(name); n++) name = `${kind.name}${n}`;
-    if (this.state.has(name)) throw new EvalError(`${step.src}: ${name} already exists`);
-    const values = step.fields.map((f) => [f.name, this.eval(f.value, env)] as const);
-    const location = step.in ? this.eval(step.in, env) : null;
-    if (ctx) {
-      for (const [field] of values) this.checkWrite(ctx, name, field, problems, step.src, step.kind);
-      if (step.in) this.checkWrite(ctx, name, 'location', problems, step.src, step.kind);
-      const owned = (this.model.modules.get(ctx.module)?.writes ?? []).some((item) =>
-        this.model.knowledge.get(item)?.facts.some((fact) => isSubtype(this.model, step.kind, fact.kind)));
-      if (!owned) problems.push(`creates ${name} (${step.kind}), outside the knowledge it writes (${step.src})`);
-    }
+  /** Something new comes into being with the values it was given; the rest start at their defaults. */
+  private create(instance: NewLine['instance']): void {
+    const { name } = instance;
+    const kind = this.model.kinds.get(instance.kind);
+    if (!kind) throw new EvalError(`${name}: unknown kind ${instance.kind}`);
+    const env = this.live();
+    const values = instance.fields.map((f) => [f.name, this.eval(f.value, env)] as const);
+    const location = instance.in ? this.eval(instance.in, env) : null;
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });
-    if (kind.located) this.write(name, 'location', location, step.in ? ctx?.module : undefined);
+    if (kind.located) this.write(name, 'location', location);
     for (const [field, value] of values) {
       const decl = kind.fields.find((f) => f.name === field);
       const keep = (v: Value) => (decl?.from ? this.copied(decl.type, v, name, kind.name, field) : v);
-      this.write(name, field, Array.isArray(value) ? value.map(keep) : keep(value), ctx?.module);
+      this.write(name, field, Array.isArray(value) ? value.map(keep) : keep(value));
     }
     for (const field of kind.fields) {
-      if (isCalculated(field) || values.some(([name]) => name === field.name)) continue;
+      if (isCalculated(field) || values.some(([given]) => given === field.name)) continue;
       this.write(name, field.name, field.init ? this.workOut(field.init, name) : null);
     }
     if (kind.located && this.nodeOf(location)) this.lastAt.set(name, location);
   }
 
   private continueAt(d: number, env: Env, label: string, run: () => void): void {
-    this.schedule(this.now + d, { kind: 'action', label, device: env.self, module: env.ctx?.module, cause: this.current?.index }, run);
+    const device = env.self ?? '';
+    const aborted = this.aborted.get(device);
+    this.schedule(this.now + d, { kind: 'action', label, device: env.self, module: env.ctx?.module, cause: this.current?.index }, () => {
+      if (this.aborted.get(device) !== aborted) return false;
+      run();
+    });
+  }
+
+  /** The device's actions end here, and whatever it was moving stays where it has got to. */
+  private abort(device: string): void {
+    this.aborted.set(device, (this.aborted.get(device) ?? 0) + 1);
+    for (const entity of [...this.state.values()]) {
+      const transit = entity.kind === 'Transit' && sameThing(entity.fields.device, ref(device));
+      if (entity.id !== device && !transit) continue;
+      for (const [field, value] of Object.entries(entity.fields)) {
+        if (isMotion(value) && value.motion.t1 > this.now) this.write(entity.id, field, motionValue(value.motion, this.now));
+      }
+    }
+    // The action that aborts is running too, and goes on.
+    const [aborting, ...before] = this.actions.filter((a) => a.device === device && !a.end).reverse();
+    for (const action of aborting ? before : []) action.end = { moment: this.current!.index, time: this.now };
   }
 
   private command(device: string, action: string, args: Value[], module?: string): void {
@@ -978,68 +1004,9 @@ class Runtime {
       start: { moment: this.current!.index, time: this.now },
     };
     this.actions.push(record);
-    this.exec(decl.body, 0, { ...this.live(vars, device), ctx: undefined }, [], () => {
+    this.exec(decl.body, 0, this.live(vars, device), () => {
       record.end = { moment: this.current!.index, time: this.now };
     });
-  }
-
-  private send(from: string, to: string, type: string, payload: Record<string, Value>, emitter?: string): void {
-    const record: MessageRecord = { id: this.messages.length, from, to, type, payload, sent: this.current!.index, time: this.now, emitter };
-    this.messages.push(record);
-    const label = `${emitter ?? from} -> ${type}(${Object.entries(payload).map(([k, v]) => `${k}: ${this.show(v)}`).join(', ')}) -> ${to}`;
-    this.schedule(this.now, { kind: 'message', label, module: to, cause: this.current?.index, message: record.id }, () => {
-      for (const rule of this.model.scenario.rules) {
-        if (rule.module !== to || rule.trigger.t !== 'on' || rule.trigger.message !== type) continue;
-        const vars = new Map<string, Value>();
-        const ctx: Ctx = { module: to, reads: [], literals: new Set() };
-        const env = this.live(vars, undefined, ctx);
-        const matches = rule.trigger.fields.every(({ name, pattern }) => {
-          const value = payload[name] ?? null;
-          if (pattern.k === 'var') {
-            if (vars.has(pattern.name)) return deepEqual(vars.get(pattern.name), value);
-            vars.set(pattern.name, value);
-            return true;
-          }
-          return deepEqual(this.eval(pattern, env), value);
-        });
-        if (!matches) continue;
-        const guard = rule.trigger.when;
-        if (!guard) {
-          this.fire(rule, vars, undefined, undefined, ctx);
-          continue;
-        }
-        if (rule.delay) {
-          this.fire(rule, vars, undefined, undefined, ctx, guard);
-          continue;
-        }
-        // `on Message(…) when condition`: the condition is read by the module; its free variables
-        // not bound by the message range over located entities, as in `when` triggers.
-        for (const binding of this.bindings(guard, vars, env.view.state)) {
-          const guardCtx: Ctx = { module: to, reads: [...ctx.reads], literals: new Set(ctx.literals) };
-          if (this.truthy(this.eval(guard, { ...env, vars: binding, ctx: guardCtx }))) this.fire(rule, binding, undefined, undefined, guardCtx);
-        }
-      }
-    });
-  }
-
-  /** A device or node emits a signal: every module wired to it (within its area, if given) receives it. */
-  private emit(emitter: string, type: string, payload: Record<string, Value>): void {
-    for (const module of this.model.modules.values()) {
-      if (!module.receives.includes(type)) continue;
-      const area = module.receiveAreas[type];
-      if (area && !this.within(emitter, area)) continue;
-      this.send('world', module.name, type, payload, emitter);
-    }
-  }
-
-  /** Every binding of an expression's free variables (beyond those given) to located entities. */
-  private bindings(e: Expr, given: Map<string, Value>, state: State): Map<string, Value>[] {
-    let out: Map<string, Value>[] = [new Map(given)];
-    for (const name of freeVars(e)) {
-      if (given.has(name)) continue;
-      out = out.flatMap((binding) => this.domain(e, name, state).map((id) => new Map([...binding, [name, ref(id)]])));
-    }
-    return out;
   }
 
   private lvalue(expr: Expr, env: Env): { entity: string; field: string; update: (value: Value) => Value } {
@@ -1124,7 +1091,7 @@ class Runtime {
             return failing ? this.explain(failing, env) : `${e.src} is false`;
           }
           if (e.op === '=>') return this.explain(e.right, env);
-          if (e.op === 'or') return `${e.src} is false`;
+          if (e.op === 'or') return `${this.explain(e.left, env)}; ${this.explain(e.right, env)}`;
           return `${e.src}: ${this.show(this.eval(e.left, env))} ${e.op} ${this.show(this.eval(e.right, env))} is false`;
         }
         case 'quant': {
@@ -1228,117 +1195,35 @@ class Runtime {
     return running.some((a) => Object.values(a.args).some((v) => deepEqual(v, believed)));
   }
 
-  /**
-   * A decision that read a copy while it drifted: record which entries were wrong. Only steps that
-   * play a declared decision count; bookkeeping (a copy kept from signals) reads an entry to update it.
-   */
-  private checkDriftReads(rule: Rule, ctx: Ctx): void {
-    if (!rule.decision) return;
+  /** A module used a copy that was wrong: record what it believed and what was so. */
+  private checkDriftReads(src: string, module: string, reads: Read[]): void {
     const drifts: string[] = [];
-    for (const read of ctx.reads) {
-      for (const [id, open] of this.openDrifts) {
-        if (open.entity !== read.entity || open.field !== read.field) continue;
-        if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
-        open.read = true;
-        const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, modelled world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
-        if (!drifts.includes(text)) drifts.push(text);
-      }
+    for (const read of reads) for (const [id, open] of this.openDrifts) {
+      if (open.entity !== read.entity || open.field !== read.field) continue;
+      if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
+      open.read = true;
+      const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, modelled world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
+      if (!drifts.includes(text)) drifts.push(text);
     }
-    if (drifts.length) this.driftDecisions.push({ module: ctx.module, rule: rule.src, time: this.now, event: this.current!.index, drifts });
-  }
-
-  // ------------------------------------------------------------ lifecycles
-
-  private lifecycleOf(entity: string, field: string): LifecycleDef | undefined {
-    const kind = this.state.get(entity)?.kind;
-    if (!kind) return undefined;
-    return [...this.model.lifecycles.values()].find((l) => l.field === field && isSubtype(this.model, kind, l.kind));
-  }
-
-  /** Check a lifecycle write against the declared transitions, before it happens. */
-  private checkTransition(lifecycle: LifecycleDef, entity: string, to: Value, ctx: Ctx | undefined): void {
-    const from = this.state.get(entity)!.fields[lifecycle.field] ?? null;
-    if (deepEqual(from, to)) return;
-    const name = `${lifecycle.kind}.${lifecycle.field}`;
-    const problems: string[] = [];
-    const transition = lifecycle.transitions.find((t) => t.from === from && t.to === to);
-    const rule = ctx?.rule;
-    const record: TransitionRecord = {
-      lifecycle: name, entity, from, to, module: ctx?.module, decision: rule?.decision, rule: rule?.src,
-      time: this.now, event: this.current!.index, problems,
-    };
-    this.transitions.push(record);
-    if (!transition) {
-      problems.push(`${show(from)} -> ${show(to)} is not a transition of ${name}`);
-      return;
-    }
-    // Guards and conditions are evaluated by the runtime, not read by the module: no knowledge context.
-    const env = this.live(new Map(), entity);
-    const holds = (e: Expr) => {
-      try {
-        return this.truthy(this.eval(e, env));
-      } catch (error) {
-        problems.push(`${e.src}: ${(error as Error).message}`);
-        return true;
-      }
-    };
-    const cause = transition.cause;
-    if ('by' in cause) {
-      const { module, decision } = cause.by;
-      if (ctx?.module !== module || rule?.decision !== decision) {
-        const actual = ctx ? (rule?.decision ? `${ctx.module}.${rule.decision}` : `a ${ctx.module} step that plays no decision`) : 'the world';
-        problems.push(`${transition.from} -> ${transition.to} by ${module}.${decision}: made by ${actual}`);
-      }
-    } else if ('on' in cause) {
-      if (rule?.trigger.t !== 'on' || rule.trigger.message !== cause.on) problems.push(`${transition.from} -> ${transition.to} on ${cause.on}: not made on ${cause.on}`);
-    } else if (!holds(cause.when)) {
-      problems.push(`${transition.from} -> ${transition.to} when: ${this.explain(cause.when, env)}`);
-    }
-    if (transition.guard && !holds(transition.guard)) problems.push(`guard failed: ${this.explain(transition.guard, env)}`);
+    if (drifts.length) this.driftDecisions.push({ module, rule: src, time: this.now, event: this.current!.index, drifts });
   }
 
   // ------------------------------------------------------------ knowledge checks
 
-  private checkWrite(ctx: Ctx, entity: string, field: string, problems: string[], src: string, kindName?: string): void {
-    const kind = kindName ?? this.state.get(entity)?.kind ?? '';
-    const owned = this.model.modules.get(ctx.module)?.writes ?? [];
-    const ok = owned.some((item) => this.model.knowledge.get(item)?.facts.some((fact) =>
-      isSubtype(this.model, kind, fact.kind) && (!fact.field || fact.field === field)));
-    if (!ok) problems.push(`writes ${entity}.${field} (${kind}), outside the knowledge it writes (${src})`);
-  }
-
-  private checkSend(module: string, to: string, message: string, problems: string[]): void {
-    if (!this.model.modules.get(module)?.sends.includes(message)) problems.push(`sends ${message}, which it does not declare`);
-    const receiver = this.model.modules.get(to);
-    if (!receiver) problems.push(`sends to unknown module ${to}`);
-    else if (!receiver.receives.includes(message)) problems.push(`sends ${message} to ${to}, which does not receive it`);
-  }
-
-  private checkCommand(module: string, device: string, action: string, problems: string[]): void {
-    const kind = this.state.get(device)!.kind;
-    const rights = this.model.modules.get(module)?.commands ?? [];
-    const ok = rights.some((right) => isSubtype(this.model, kind, right.kind) && right.action === action
-      && (!right.area || this.areas.get(right.area)?.has(device)));
-    if (!ok) problems.push(`commands ${device}.${action}, which it may not command`);
-  }
-
-  private factMatches(fact: { kind: string; field?: string; area?: string }, read: Read): boolean {
-    if (!isSubtype(this.model, read.kind, fact.kind)) return false;
-    if (fact.field && fact.field !== read.field) return false;
-    if (fact.area && read.field === 'location' && read.value !== null) return isRef(read.value) && this.within(read.value.ref, fact.area);
-    return true;
-  }
-
-  private checkKnowledge(rule: Rule, ctx: Ctx, problems: string[]): void {
+  private checkKnowledge(src: string, ctx: Ctx, problems: string[]): void {
     const { model } = this;
     const items = moduleItems(model, ctx.module);
+    const holds = (name: string, read: Read) => {
+      const fact = model.data.get(name)?.fact;
+      return Boolean(fact && isSubtype(model, read.kind, fact.kind) && (!fact.field || fact.field === read.field));
+    };
     const used = this.usage.used.get(ctx.module) ?? new Map<string, Set<string>>();
     this.usage.used.set(ctx.module, used);
     for (const read of ctx.reads) {
-      const item = items.find((name) => model.knowledge.get(name)?.facts.some((fact) => this.factMatches(fact, read)));
+      const item = items.find((name) => holds(name, read));
       const fact = `${read.kind}.${read.field}${read.field === 'location' ? ` = ${show(read.value)}` : ''}`;
       const reads = (this.current!.reads ??= []);
-      const holder = item ?? [...model.knowledge.values()].find((k) => k.facts.some((f) => this.factMatches(f, read)))?.name;
+      const holder = item ?? [...model.data.keys()].find((name) => holds(name, read));
       if (!reads.some((r) => r.item === holder && r.fact === fact && r.module === ctx.module)) reads.push({ item: holder, fact, outside: !item, module: ctx.module });
       if (!item) {
         problems.push(`reads ${read.entity}.${read.field} = ${show(read.value)}, outside its knowledge`);
@@ -1347,53 +1232,7 @@ class Runtime {
       if (!used.has(item)) used.set(item, new Set());
       used.get(item)!.add(fact);
     }
-    const known = knownTypes(model, ctx.module);
-    for (const literal of ctx.literals) {
-      const entity = this.state.get(literal);
-      if (entity && model.kinds.get(entity.kind)?.tag !== 'node' && model.kinds.get(entity.kind)?.tag !== 'device') {
-        if (!typeKnown(model, known, entity.kind)) problems.push(`names ${literal} (${entity.kind}), which it has no knowledge about`);
-        continue;
-      }
-      if (entity?.kind && model.kinds.get(entity.kind)?.tag === 'device') continue;
-      // A node: it must lie in an area the module knows positions in, or knows the map of (a fact on
-      // the node's kind: `Node within storage`). Device nodes are of their device's kind.
-      const nodeKind = entity?.kind ?? this.state.get(this.deviceNodes.get(literal)?.device ?? '')?.kind ?? '';
-      const covers = (f: { kind: string; field?: string; area?: string }) =>
-        (f.field === 'location' || (!f.field && (f.kind === 'Node' || isSubtype(model, nodeKind, f.kind))))
-        && (!f.area || this.within(literal, f.area));
-      // Prefer a map item (nodes) over a position item for the usage record.
-      const item = items.find((name) => model.knowledge.get(name)?.facts.some((f) => !f.field && covers(f)))
-        ?? items.find((name) => model.knowledge.get(name)?.facts.some(covers));
-      if (!item) {
-        problems.push(`names node ${literal}, outside the areas it knows`);
-        continue;
-      }
-      if (model.knowledge.get(item)?.facts.some((f) => !f.field && covers(f))) {
-        if (!used.has(item)) used.set(item, new Set());
-        used.get(item)!.add(`node ${literal}`);
-      }
-    }
-    if (problems.length) {
-      this.knowledgeViolations.push({ module: ctx.module, rule: rule.src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
-    }
-  }
-
-  private within(id: string, area: string, depth = 0): boolean {
-    const members = this.areas.get(area);
-    if (!members || depth > 8) return false;
-    if (members.has(id)) return true;
-    const sub = this.deviceNodes.get(id);
-    if (sub) return members.has(sub.device);
-    const entity = this.state.get(id);
-    if (entity?.kind === 'Transit') {
-      const device = entity.fields.device;
-      return isRef(device) && members.has(device.ref);
-    }
-    if (entity && isLocated(this.model, entity.kind)) {
-      const place = entity.fields.location;
-      return isRef(place) && this.within(place.ref, area, depth + 1);
-    }
-    return false;
+    if (problems.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
   }
 
   // ------------------------------------------------------------ evaluation
@@ -1440,10 +1279,9 @@ class Runtime {
       if (this.deviceNodes.has(`${env.self}.${name}`)) return ref(`${env.self}.${name}`);
     }
     if (env.view.state.has(name) || this.deviceNodes.has(name)) {
-      env.ctx?.literals.add(name);
       return ref(name);
     }
-    if (this.model.created.has(name)) return null; // created later by a decision
+    if (this.model.created.has(name)) return null; // comes into being later in a story
     if (this.model.kinds.has(name) || ['Entity', 'Node', 'Device'].includes(name)) return { kindOf: name };
     return name; // a symbol
   }
@@ -1777,11 +1615,6 @@ class Runtime {
   }
 }
 
-/** A scenario step's actor is a module, not the world (`world:` steps are disturbances). */
-function isModule(name: string | undefined): boolean {
-  return Boolean(name) && name !== 'world';
-}
-
 /** Short name for a quantified item: a record with an id shows as its id. */
 function label(item: Value): string {
   return isObject(item) && !isRef(item) && 'id' in item ? show(item.id) : show(item);
@@ -1807,6 +1640,9 @@ function freeVars(e: Expr, into = new Set<string>()): Set<string> {
 }
 
 // ------------------------------------------------------------ helpers for reports and the player
+
+/** What a reader follows: what is said and what comes into being, not each step of a device in between. */
+export const isTold = (event: TraceEvent): boolean => event.kind !== 'action' && event.kind !== 'physics';
 
 /** State and positions at any time, interpolating moves in progress. */
 export function viewAt(run: Run, time: number): View {

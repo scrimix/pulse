@@ -9,8 +9,8 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 
 ## Concepts
 - **Entity**: a domain thing with identity and state, physical or not. `located` entities have a location and move; `carries` lets others be located on it (a carrier is not a node). Each fact (an entity's field) is meant to have one owner, the world or one module; knowledge distribution and asymmetry are a heuristic for architectural thinking, and reads or writes outside declared knowledge are findings to judge, not errors.
-- **Module**: an architectural boundary, defined from the outside: what it decides (in words), what it knows (a part of the domain: types, states, messages, rules), the data it writes and reads, its messages and commands. Its decisions are played by scenarios, never implemented. The world (located entities, places, and devices with timed actions) models the environment; modules are the system being designed. Detail goes wherever the complexity is.
-- **Signal**: a message the world sends (a sensor, a device finishing an action), received by the modules wired to it. Signals carry devices and nodes, not identity, unless identity really comes with the thing. A module that sees only signals keeps its own copy of the world (`mirrors`), and the run measures its drift.
+- **Module**: an architectural boundary, defined from the outside: what it decides (in words), what it knows (a part of the domain: types, states, messages, rules), and the data it writes and reads. Who tells whom is in the scenarios' stories. Its decisions are played by scenarios, never implemented. The world (located entities, places, and devices with timed actions) models the environment; modules are the system being designed. Detail goes wherever the complexity is.
+- **What devices say**: a device or node emits a message (a sensor, a device finishing an action), and the story line that has it waits until it comes; if it never comes, the run reports the story as stuck. Devices speak of places, not identity, unless identity really comes with the thing. A module that sees only what devices say keeps its own copy of the world (`mirrors`), and the run measures its drift.
 - **Map**: the layout's logical view. The system declares node kinds; the map declares every node, groups of nodes (a rack), and edges saying which device moves things between which nodes. Geometry checks the map; the map checks moves.
 - **Constraint**: central to the system. Kinds: physical, resource, obligation, quality. **The simulation checks constraints and never enforces them.** The system's logic must prevent violations. The runtime never repairs state.
 - **Assumption / hole**: every model states its assumptions explicitly and marks undecided behavior as a hole. Do not silently invent domain policy. The world in a model is the modelled world: the designer's assumptions, not reality.
@@ -21,15 +21,15 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - Optimize for low modeling effort and mixed fidelity: a box with bullets, then a stub, then a rough rule, then detailed logic.
 - Messages must causally affect receivers. Model message hops and delays only where they change outcomes.
 - Measure coherence (who reads and writes what) from actual runs; do not rely on declarations.
-- Deterministic and reproducible runs: (model, seed, horizon) gives the same trace.
+- Deterministic and reproducible runs: (model, scenario) gives the same trace.
 - The runtime is independent of the player. No domain behavior in the UI.
 - Prefer general primitives over domain-specific keywords, and add one only when an example needs it. Models are `.pulse` files.
 
 ## Layout
 - `src/language`: lexer, parser, formatter for `.pulse` files.
 - `src/core`: model building and static checks (`model.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
-- `src/models/furniture`: the furniture line (system, layout, scenarios).
-- `src/models/shop`: the online shop, told in stories (current sketch only; `history.md` tells the earlier ones). `src/models/energy`: home batteries sold to the grid (continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. Both told in stories.
+- `src/models/furniture`: the furniture line (system, layout, scenarios; devices on a floor).
+- `src/models/shop`: the online shop, told in stories (current sketch only; `history.md` tells the earlier ones). `src/models/energy`: home batteries sold to the grid (continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.
 - `plugins/pulse`: the Pulse modeling skill, installable in other projects (see its README).
 - `src/player`: browser player (Vite, plain TS and SVG): any model; views: data flow diagram, floor (models with geometry), state, and the trace.
 - `test`: vitest.

@@ -77,7 +77,7 @@
       "comment": "Block headers: `entity Part {`, `module Warehouse {`, `scenario X {`.",
       "patterns": [
         {
-          "match": "\\b(system|layout|scenarios|module|device|world)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(system|layout|module|device)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.module.pulse"
@@ -88,7 +88,7 @@
           }
         },
         {
-          "match": "\\b(node|entity|type|enum|message|signal|knowledge|constraint|area|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(node|entity|type|enum|message|knowledge|constraint|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.pulse"
@@ -134,27 +134,6 @@
             },
             "2": {
               "name": "entity.name.function.pulse"
-            }
-          }
-        },
-        {
-          "comment": "Scenario steps: `Module[label]:`",
-          "match": "^\\s*([A-Z][A-Za-z0-9_]*)(?:(\\[)([A-Za-z0-9_]+)(\\]))?\\s*(:)(?=\\s*(at|on|when)\\b)",
-          "captures": {
-            "1": {
-              "name": "entity.name.class.pulse"
-            },
-            "2": {
-              "name": "punctuation.section.brackets.pulse"
-            },
-            "3": {
-              "name": "entity.name.label.pulse"
-            },
-            "4": {
-              "name": "punctuation.section.brackets.pulse"
-            },
-            "5": {
-              "name": "punctuation.separator.key-value.pulse"
             }
           }
         }
@@ -232,7 +211,7 @@
       "patterns": [
         {
           "comment": "Durations: 8s, 450ms, 1.2s.",
-          "match": "\\b(\\d+(?:\\.\\d+)?)(ms|s)\\b",
+          "match": "\\b(\\d+(?:\\.\\d+)?)(ms|s|min|h|d)\\b",
           "captures": {
             "1": {
               "name": "constant.numeric.pulse"
@@ -264,11 +243,11 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(story|when|on|at|after|run|until|arrivals|from|every|seed|send|emit|move|to|along|over|wait|extends|without|holds|many|by|guard|located|carries|map|diagram|outline|key)\\b"
+          "match": "\\b(story|when|on|at|after|run|until|from|every|emit|move|to|along|over|wait|abort|extends|id|mirrors|holds|many|by|located|carries|map|diagram|outline|key)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",
-          "match": "\\b(forall|exists|let|if|then|else|in|where|within|first\\s+time|is\\s+prefix\\s+of|is)\\b"
+          "match": "\\b(forall|exists|let|if|then|else|in|where|first\\s+time|is\\s+prefix\\s+of|is)\\b"
         },
         {
           "name": "keyword.operator.logical.pulse",

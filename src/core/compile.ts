@@ -1,17 +1,17 @@
-// Builds a model from the text of a scenario file and the system and layout files it names.
+// Builds a model from the text of a scenario file, the system it names and the layout beside it.
 
 import { parseLayout, parseScenarios, parseSystem } from '../language/parser.ts';
 import type { LayoutFile } from '../language/ast.ts';
 import { buildModel, type Model } from './model.ts';
 
-/** A system with no floor: no equipment, no map, no areas. */
-const emptyLayout: LayoutFile = { name: '', instances: [], areas: [], edges: [], groups: [], places: [] };
+/** A system with no floor: no equipment and no map. */
+const emptyLayout: LayoutFile = { name: '', instances: [], edges: [], groups: [], places: [] };
 
 /** `shop.pulse` → `shop.layout.pulse` */
 export const layoutBeside = (system: string) => system.replace(/\.pulse$/, '.layout.pulse');
 
 export interface Sources {
-  /** File name → contents; must contain the scenario file and the files it names (system, and layout if any). */
+  /** File name → contents; must contain the scenario file, the system it names, and the layout beside that, if any. */
   files: Record<string, string>;
   scenarioFile: string;
 }
@@ -23,9 +23,8 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
     return text;
   };
   const scenarios = parseScenarios(read(scenarioFile), scenarioFile);
-  // Named by the scenarios, or beside the system under its name.
   const beside = layoutBeside(scenarios.system);
-  const layout = scenarios.layout ?? (files[beside] === undefined ? undefined : beside);
+  const layout = files[beside] === undefined ? undefined : beside;
   return buildModel(
     parseSystem(read(scenarios.system), scenarios.system),
     layout ? parseLayout(read(layout), layout) : emptyLayout,

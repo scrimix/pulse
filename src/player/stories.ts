@@ -1,8 +1,8 @@
-// Data flow of a system described by stories: people and modules, a line between those who talk, and
+// Data flow: people, devices and modules, a line between those who talk, and
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
 import { partyOf, type Model } from '../core/model';
-import type { Run, State, TraceEvent, View } from '../core/runtime';
+import { isTold, type Run, type State, type TraceEvent } from '../core/runtime';
 import { deepEqual, isRef, show, type Ref, type Value } from '../core/values';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -79,6 +79,8 @@ const cardOf = (model: Model, module: string) => {
   return { w: Math.max(CARD.w, module.length * 9 + 2 * CARD.pad, ...data.map((line) => line.length * 5.6 + 2 * CARD.pad)), h: CARD.h + Math.max(0, data.length - 1) * 14 };
 };
 
+const personOf = (name: string) => ({ ...PERSON, w: Math.max(PERSON.w, name.length * 8.5 + 2 * CARD.pad) });
+
 const center = (b: Box): P => [b.x + b.w / 2, b.y + b.h / 2];
 
 /** Does a segment pass through the box around a point? */
@@ -99,6 +101,7 @@ interface Layout { boxes: Map<string, Box>; width: number; height: number; links
 function linksOf(run: Run): [string, string][] {
   const pairs = new Map<string, [string, string]>();
   for (const m of run.messages) {
+    if (m.from === m.to) continue; // done unasked
     const pair = [m.from, m.to].sort() as [string, string];
     pairs.set(pair.join('|'), pair);
   }
@@ -110,7 +113,7 @@ function lookupsOf(model: Model): { reader: string; keeper: string; items: strin
   return [...model.modules.values()].flatMap((module) => {
     const by = new Map<string, string[]>();
     for (const item of module.reads) {
-      const keeper = model.knowledge.get(item)?.owner;
+      const keeper = model.data.get(item)?.owner;
       if (keeper && keeper !== module.name && model.modules.has(keeper)) by.set(keeper, [...(by.get(keeper) ?? []), item]);
     }
     return [...by].map(([keeper, items]) => ({ reader: module.name, keeper, items }));
@@ -118,8 +121,8 @@ function lookupsOf(model: Model): { reader: string; keeper: string; items: strin
 }
 
 /**
- * Places come from the diagram in the model's layout file, in percent of the pane; several people of a kind stand
- * below each other. Without a file: people on the left, modules in a ring.
+ * Places come from the diagram in the model's layout file, in percent of the pane: for a module, a person or
+ * device, or a kind of them, who then stand below each other. Without a file: people on the left, modules in a ring.
  */
 function layout(run: Run, paneW: number, paneH: number): Layout {
   const W = Math.max(760, paneW);
@@ -130,10 +133,14 @@ function layout(run: Run, paneW: number, paneH: number): Layout {
     x: Math.max(8, Math.min(W - w - 8, (x / 100) * W - w / 2)), y: Math.max(8, Math.min(H - h - 8, (y / 100) * H - h / 2)), w, h,
   });
   const kinds = new Map<string, string[]>();
-  for (const name of people(run)) { const kind = partyOf(model, name); kinds.set(kind, [...(kinds.get(kind) ?? []), name]); }
+  for (const name of people(run)) {
+    const own = model.places.get(name);
+    if (own) { put(name, own, personOf(name)); continue; }
+    const kind = partyOf(model, name); kinds.set(kind, [...(kinds.get(kind) ?? []), name]);
+  }
   [...kinds].forEach(([kind, names], g) => {
     const [x, y] = model.places.get(kind) ?? [7, (100 * (g + 0.5)) / kinds.size];
-    names.forEach((name, k) => put(name, [x, y + (k - (names.length - 1) / 2) * 24], { ...PERSON, w: Math.max(PERSON.w, name.length * 8.5 + 2 * CARD.pad) }));
+    names.forEach((name, k) => put(name, [x, y + (k - (names.length - 1) / 2) * 24], personOf(name)));
   });
   const modules = [...model.modules.keys()];
   modules.forEach((name, k) => {
@@ -161,7 +168,7 @@ function tooltip(model: Model, module: string): string {
 export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: string[] = []): void {
   const { boxes, width, height, links } = layout(run, svg.clientWidth || 900, svg.clientHeight || 640);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  const event = run.events.filter((e) => e.time <= t + 1e-9).at(-1);
+  const event = run.events.filter((e) => isTold(e) && e.time <= t + 1e-9).at(-1);
   const message = event?.message !== undefined ? run.messages[event.message] : undefined;
   const talking = new Set(message ? [message.from, ...(event!.to ?? [message.to])] : []);
   const out: string[] = [
@@ -203,7 +210,7 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
   let label = '';
   if (message && event) {
     const receivers = event.to ?? [message.to];
-    const next = run.events[event.index + 1]?.time ?? run.until;
+    const next = run.events.slice(event.index + 1).find(isTold)?.time ?? run.until;
     const along = next > event.time ? (t - event.time) / (next - event.time) : 0;
     receivers.forEach((to, k) => {
       const [from, into] = [boxes.get(message.from)!, boxes.get(to)!];

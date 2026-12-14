@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { formatPulse, PulseFormatError, pulseTokens } from '../src/language/format';
 import { modelFiles } from './helpers';
 
-// Every model file in the repo, not only the furniture line.
+// Every model file in the repo.
 const files = Object.entries(modelFiles).map(([path, source]) => [path.replace('../src/models/', ''), source] as const);
 
 describe('Pulse formatter', () => {
@@ -57,24 +57,24 @@ describe('Pulse formatter', () => {
 
   test('keeps comments, collapses blank runs, and respects a break before =>', () => {
     const source = [
-      'scenario S {',
+      'device D {',
       '  // first',
-      '  run until 8s;   // trailing',
+      '  speed: Number;   // trailing',
       '',
       '',
-      '  A: on Ping(x: $x)',
-      '      => send B.Pong(x: $x);',
-      '  A: on Ping(x: 1) after 10ms => send B.Pong(x: 1);',
+      '  when $m.location == entry',
+      '      => $m.done = true;',
+      '  when $m.location == end after 10ms => $m.done = false;',
       '}',
     ].join('\n');
     expect(formatPulse(source)).toBe([
-      'scenario S {',
+      'device D {',
       '  // first',
-      '  run until 8s; // trailing',
+      '  speed: Number; // trailing',
       '',
-      '  A: on Ping(x: $x)',
-      '    => send B.Pong(x: $x);',
-      '  A: on Ping(x: 1) after 10ms => send B.Pong(x: 1);',
+      '  when $m.location == entry',
+      '    => $m.done = true;',
+      '  when $m.location == end after 10ms => $m.done = false;',
       '}',
       '',
     ].join('\n'));

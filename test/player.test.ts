@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { compile, scenarioNames } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
-import { renderDataflow } from '../src/player/dataflow';
 import { knowledgeTable } from '../src/player/knowledge';
 import { models } from '../src/player/models';
 import { renderState } from '../src/player/state';
+import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { run, runModel } from './helpers';
+import { furniture, unnoticed, runModel } from './helpers';
 
 /** Minimal stand-in for an SVG element: the views only set attributes and innerHTML. */
 function fakeSvg() {
@@ -23,16 +23,18 @@ function fakeSvg() {
 
 describe('player views', () => {
   test('render recorded state without NaN or missing values', () => {
-    const r = run();
+    // One robot is sent the whole way across, further than it reaches.
+    const r = furniture('part-is-on-the-other-side', undefined, (x) => x.replace('transfer(lowerCnc.end, central.end)', 'transfer(lowerCnc.end, Stack01)'));
+    const far = r.violations.find((v) => v.constraint === 'WithinReach')!.start.time;
     const world = fakeSvg();
     renderStatic(r, world as unknown as SVGSVGElement);
-    for (const t of [0, 24.8, 200, 330, 400, 600]) {
+    for (const t of [-1, 0, 24.8, 100, far, 300]) {
       renderLive(r, world as unknown as SVGSVGElement, t);
       expect(world.live.innerHTML).not.toMatch(/NaN|undefined/);
     }
     expect(world.attrs.viewBox).toMatch(/^-?\d/);
-    renderLive(r, world as unknown as SVGSVGElement, 330);
-    expect(world.live.innerHTML).toContain('ArmReach');
+    renderLive(r, world as unknown as SVGSVGElement, far);
+    expect(world.live.innerHTML).toContain('WithinReach');
   });
 });
 
@@ -40,16 +42,15 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/ann-and-ben-deliver', 'energy/ben-cooks', 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
+    expect(models.map((m) => m.label)).toEqual([...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'energy/ann-and-ben-deliver', 'energy/ben-cooks', 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
       test(`${m.label} ${name}: data flow and state draw`, () => {
         const run = simulate(compile(m.sources, name));
         const svg = element();
-        renderDataflow(run, svg as unknown as SVGSVGElement, run.until / 2);
+        renderStories(run, svg as unknown as SVGSVGElement, run.until / 2);
         for (const module of run.model.modules.keys()) expect(svg.innerHTML).toContain(`<title>${module}</title>`);
-        if (!run.model.flows.length) for (const item of run.model.knowledge.keys()) expect(svg.innerHTML).toContain(item.slice(0, 6));
         const el = element();
         renderState(run, el as unknown as HTMLElement, run.until / 2);
         expect(el.innerHTML).toContain('<table>');
@@ -58,20 +59,44 @@ describe('views for any model', () => {
     }
   }
 
-  test('a read outside declared knowledge is drawn orange, not red: Palletization watches the storage', () => {
-    const m = models.find((x) => x.label === 'furniture/furniture-line')!;
-    const run = simulate(compile(m.sources, 'PalletizationWatchesStorage'));
-    const svg = element();
-    renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
-    expect(svg.innerHTML).toMatch(/stroke="#ff9f43"[^>]*marker-end="url\(#df-bad\)"/);
-    expect(svg.innerHTML).not.toContain("#ff5d5d");
+  describe('a system with devices', () => {
+    const run = unnoticed();
+    const draw = (time: number) => {
+      const svg = element();
+      renderStories(run, svg as unknown as SVGSVGElement, time);
+      return svg.innerHTML;
+    };
+
+    test('a message stays lit while devices work, until the next one', () => {
+      const order = run.messages.find((m) => m.type === 'transfer' && m.to === 'WarehouseRobot1')!;
+      expect(run.events.some((e) => e.kind === 'action' && e.time > order.time)).toBe(true);
+      const device = run.events.find((e) => e.kind === 'action' && e.time > order.time)!;
+      const said = run.events.filter((e) => e.message !== undefined && e.time <= device.time).at(-1)!;
+      expect(draw(device.time)).toContain(`class="sm">${run.messages[said.message!].type}<`);
+    });
+
+    test('devices stand where the diagram puts them; what a device does unasked has no line', () => {
+      const html = draw(run.messages.find((m) => m.type === 'takeAway')!.time);
+      expect(html).toContain('>Olaf</text>');
+      expect(html).toMatch(/class="sm">takeAway</);
+      expect(html).not.toContain('Olaf – Olaf');
+      expect(html).toContain('>WarehouseRobot1</text>');
+      expect(html).not.toMatch(/NaN|undefined/);
+    });
+
+    test('the state view shows the copy that is wrong, and keeps physical things with the world', () => {
+      const el = { innerHTML: '' };
+      renderState(run, el as HTMLElement, 112);
+      expect(el.innerHTML).toMatch(/class="[^"]*drift" title="LeftStored.believedAt"><span>R2S1<\/span> <small>modelled world: none/);
+      expect(el.innerHTML.match(/<h3>The modelled world<\/h3>.*?<\/section>/s)![0]).toContain('Left01');
+    });
   });
 
   describe('a system with stories', () => {
     const run = simulate(compile(models.find((x) => x.label === 'shop/sketch3/ann-buys')!.sources, 'AnnBuysThreeThings'));
     const draw = (time: number) => {
       const svg = element();
-      renderDataflow(run, svg as unknown as SVGSVGElement, time);
+      renderStories(run, svg as unknown as SVGSVGElement, time);
       return svg.innerHTML;
     };
     const when = (type: string) => run.messages.find((m) => m.type === type)!.time;
@@ -135,6 +160,13 @@ describe('views for any model', () => {
       const el = { innerHTML: '' };
       renderState(sold, el as HTMLElement, sold.messages.find((m) => m.type === 'ItemsReserved')!.time);
       expect(row(el.innerHTML, 'LampStock')[1]).toBe('broken');
+    });
+
+    test('the knowledge table says how much each module has to know', () => {
+      const html = knowledgeTable(runModel('furniture/scenarios/cabinet-is-shipped.pulse'));
+      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 8 topics/g)];
+      expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 5], ['Warehouse', 4], ['Machining', 6], ['Shipping', 3]]);
+      expect(loads.every((m) => m[2].split('class="on"').length - 1 === Number(m[3]))).toBe(true);
     });
 
     describe('the knowledge table: topics and their things by module, with field names', () => {
@@ -203,7 +235,7 @@ describe('views for any model', () => {
       const wrong = new Set<string>();
       for (const [clientWidth, clientHeight] of [[1540, 620], [800, 610], [600, 560]]) for (const m of played.messages) {
         const svg = Object.assign(element(), { clientWidth, clientHeight });
-        renderDataflow(played, svg as unknown as SVGSVGElement, m.time);
+        renderStories(played, svg as unknown as SVGSVGElement, m.time);
         const html = svg.innerHTML;
         const cards = [...html.matchAll(/data-module="(\w+)"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(([, card, ...n]) => ({ card, n: n.map(Number) }));
         const [bx, by, bw, bh] = html.match(/<g class="now"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!.slice(1).map(Number);
@@ -221,20 +253,5 @@ describe('views for any model', () => {
       }
       expect([...wrong]).toEqual([]);
     });
-  });
-
-  test('the data flow lights up the modules that talk, and dims the rest on focus', () => {
-    const m = models.find((x) => x.label === 'furniture/furniture-line')!;
-    const run = simulate(compile(m.sources, 'CabinetShift'));
-    const asked = run.messages.find((x) => x.type === 'GetSet')!;
-    expect([asked.from, asked.to]).toEqual(['Palletization', 'SetCatalog']);
-    const svg = element();
-    renderDataflow(run, svg as unknown as SVGSVGElement, asked.time, { since: asked.time });
-    expect(svg.innerHTML).toMatch(/data-module="Palletization"><rect[^>]*fill="#3fd0c9"/);
-    expect(svg.innerHTML).toMatch(/data-module="SetCatalog"><rect[^>]*fill="#3fd0c9"/);
-    expect(svg.innerHTML).not.toMatch(/data-module="Shipping"><rect[^>]*fill="#3fd0c9"/);
-    renderDataflow(run, svg as unknown as SVGSVGElement, run.until, { focus: ['SetCatalog'] });
-    expect(svg.innerHTML).toContain('class="dim"');
-    expect(svg.innerHTML).toMatch(/data-module="Shipping" opacity=".45"/);
   });
 });

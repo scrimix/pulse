@@ -2,7 +2,7 @@
 // doctor and an online shop. Each test pins the finding its scenario is there to show.
 import { describe, expect, test } from 'vitest';
 import type { Run } from '../src/core/runtime';
-import { runModel as runFile, violated } from './helpers';
+import { runModel as runFile, violated, without } from './helpers';
 
 const knowledge = (r: Run) => r.knowledgeViolations.flatMap((v) => v.problems);
 
@@ -51,11 +51,6 @@ describe('battery fleet: batteries are told what to do in a story', () => {
 
 describe('family doctor: one case, told by two national registers and an employer', () => {
   const ben = (patch?: (text: string) => string) => told('healthcare/scenarios/ben-is-ill-for-three-weeks.pulse', 'BenIsIllForThreeWeeks', patch);
-  /** Leaves out every line that matches. */
-  const without = (...lines: RegExp[]) => (text: string) => lines.reduce((rest, line) => {
-    if (!line.test(rest)) return rest;
-    return rest.split('\n').filter((l) => !line.test(l)).join('\n');
-  }, text);
   const noIbuprofen = without(/BenBuysIbuprofen|AskForDrug\(Ben, Ibuprofen\)/);
   const endsOnDay18 = (text: string) => text.replace('CloseSickLeave(BenLeave, 21)', 'CloseSickLeave(BenLeave, 18)');
 
@@ -138,7 +133,7 @@ describe('online shop sketch 3: stories of who tells whom', () => {
       expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
       expect(violated(r)).toEqual([]);
       for (const message of r.messages) played.add(message.type);
-      for (const l of r.model.lifecycles.values()) for (const t of l.transitions) if ('on' in t.cause) moving.add(t.cause.on);
+      for (const l of r.model.lifecycles.values()) for (const t of l.transitions) moving.add(t.on);
     });
   }
 

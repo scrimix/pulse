@@ -3,12 +3,12 @@ import { readSources } from './load.mjs';
 import { formatRun } from '../src/core/report.ts';
 import { simulate } from '../src/core/runtime.ts';
 
-// Usage: pnpm scenario <file.scenario.pulse> [Scenario | --all] [--brief]
+// Usage: pnpm scenario <scenario file> [Scenario | --all] [--brief]
 const args = process.argv.slice(2);
 const brief = args.includes('--brief');
 const [file, name] = args.filter((arg) => !arg.startsWith('--'));
 if (!file) {
-  console.error('Usage: pnpm scenario <file.scenario.pulse> [Scenario | --all] [--brief]');
+  console.error('Usage: pnpm scenario <scenario file> [Scenario | --all] [--brief]');
   process.exitCode = 1;
 } else {
   try {

@@ -53,8 +53,8 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
-  'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after', 'send',
-  'move', 'wait', 'forall', 'exists', 'let', 'if', 'then', 'else', 'within', 'holds', 'from', 'every', 'seed', 'time', 'prefix', 'by', 'guard', 'located', 'carries', 'outline', 'mirrors', 'emit', 'signal',
+  'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after',
+  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'time', 'prefix', 'by', 'located', 'carries', 'outline', 'mirrors', 'emit',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -132,13 +132,13 @@ class Structure {
     return parts;
   }
 
-  /** `A -> Message(…) -> B, C`: not a status transition (`A -> B by …`) or a map edge. */
+  /** `A -> Message(…) -> B, C`: not a status transition (`A -> B on …`) or a map edge. */
   private atFlow(): boolean {
     const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
     return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
   }
 
-  /** A flow has no `;`: it ends with its list of receivers. */
+  /** A flow has no `;`: it ends with its list of receivers, or, done unasked, with its values. */
   private flow(): Part[] {
     const parts: Part[] = [];
     const take = () => {
@@ -149,8 +149,13 @@ class Structure {
     };
     take();
     take();
-    while (!isPunct(take(), '->'));
     take();
+    if (isPunct(this.tokens[this.i], '(')) for (let depth = 0; ;) {
+      const token = take();
+      if (isPunct(token, '(')) depth++;
+      if (isPunct(token, ')') && --depth === 0) break;
+    }
+    if (isPunct(this.tokens[this.i], '->')) { take(); take(); }
     while (isPunct(this.tokens[this.i], ',')) { take(); take(); }
     if (isPunct(this.tokens[this.i], ';')) take();
     return parts;
@@ -240,20 +245,11 @@ function statementDoc(parts: Part[]): Doc {
 /** `head => body`: a rule arrow at top level breaks before `=>` (kept when the source broke there). */
 function rule(tokens: Tok[], beforeBlock: boolean): Doc {
   const arrow = topLevel(tokens, (t) => isPunct(t, '=>'));
-  if (arrow < 0) return transition(tokens);
-  const head = triggerHead(tokens.slice(0, arrow));
+  if (arrow < 0) return expression(tokens);
+  const head = expression(tokens.slice(0, arrow));
   if (beforeBlock && arrow === tokens.length - 1) return [head, ' =>'];
   const brk = tokens[arrow].newlines > 0 ? hardline : line;
   return group([head, indent([brk, '=> ', expression(tokens.slice(arrow + 1))])]);
-}
-
-/** `on Message(…) when condition`: too long, it breaks before `when` (and then in the condition). */
-function triggerHead(tokens: Tok[]): Doc {
-  const on = topLevel(tokens, (t) => isName(t, 'on'));
-  const when = on < 0 ? -1 : topLevel(tokens.slice(on + 1), (t) => isName(t, 'when'));
-  if (when < 0) return expression(tokens);
-  const split = on + 1 + when;
-  return group([inline(tokens.slice(0, split)), indent([line, 'when ', expression(tokens.slice(split + 1))])]);
 }
 
 /** A map node: `node name: members` and, when too long, its outline on the next line. */
@@ -261,15 +257,6 @@ function nodeDoc(tokens: Tok[]): Doc {
   const outline = tokens.findIndex((t) => isName(t, 'outline'));
   if (outline < 0) return inline(tokens);
   return group([inline(tokens.slice(0, outline)), indent([line, inline(tokens.slice(outline))])]);
-}
-
-/** A status transition breaks before its `when` condition and before its `guard`. */
-function transition(tokens: Tok[]): Doc {
-  if (!isPunct(tokens[1], '->')) return expression(tokens);
-  const splits = tokens.map((t, k) => (k > 0 && (isName(t, 'when') || isName(t, 'guard')) ? k : -1)).filter((k) => k > 0);
-  if (!splits.length) return expression(tokens);
-  const pieces = [tokens.slice(0, splits[0]), ...splits.map((k, n) => tokens.slice(k, splits[n + 1]))];
-  return group([inline(pieces[0]), ...pieces.slice(1).map((piece) => indent([line, inline([piece[0]]), ' ', expression(piece.slice(1))]))]);
 }
 
 function entryDoc(tokens: Tok[], colon: number): Doc {

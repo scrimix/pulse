@@ -1,5 +1,5 @@
-// Every model under src/models: each scenario file (`x.scenario.pulse`, or any file in a `scenarios` folder)
-// with the system and layout files beside it or, for a `scenarios` folder, in the folder above.
+// Every model under src/models: each file in a `scenarios` folder, with the system and
+// layout files in the folder above.
 
 import type { Sources } from '../core/compile';
 
@@ -15,12 +15,12 @@ export function besides(all: Record<string, string>, folder: string): Record<str
 export interface ModelEntry { id: string; label: string; sources: Sources }
 
 export const models: ModelEntry[] = Object.keys(files)
-  .filter((path) => path.endsWith('.scenario.pulse') || path.includes('/scenarios/'))
-  .sort((a, b) => (a.includes('/furniture/') ? -1 : b.includes('/furniture/') ? 1 : a.localeCompare(b)))
+  .filter((path) => path.includes('/scenarios/'))
+  .sort((a, b) => Number(b.includes('/furniture/')) - Number(a.includes('/furniture/')) || a.localeCompare(b))
   .map((path) => {
     const folder = path.slice(0, path.lastIndexOf('/') + 1);
     const local = besides(files, folder);
     const scenarioFile = path.slice(folder.length);
     const id = path.replace('../models/', '');
-    return { id, label: id.replace('/scenarios/', '/').replace(/(\.scenario)?\.pulse$/, ''), sources: { files: local, scenarioFile } };
+    return { id, label: id.replace('/scenarios/', '/').replace(/\.pulse$/, ''), sources: { files: local, scenarioFile } };
   });

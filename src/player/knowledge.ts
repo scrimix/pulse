@@ -1,4 +1,4 @@
-// Knowledge tab of a system with stories: one table. Down the side the topics of the domain and the
+// Knowledge tab: one table. Down the side the topics of the domain and the
 // things in each; across, the modules. A column is shaded where the module understands the topic. A
 // topic's own row has the messages about it that the module sends and hears, which is mostly why it
 // has to understand it; a thing's row has the fields the module writes, or reads from their writer.
@@ -66,6 +66,15 @@ export function knowledgeTable(run: Run): string {
     if (!paths.get(kind)?.includes(path)) paths.set(kind, [...(paths.get(kind) ?? []), path]);
   }
 
+  // How much a module has to deal with, to compare the columns at a glance.
+  const topics = [...model.domains.keys()];
+  const load = (m: (typeof modules)[number]) => {
+    const known = topics.filter((name) => m.knows.includes(name)).length;
+    const messages = new Set([...m.sends, ...m.receives]).size;
+    return `<div class="load">${topics.map((_, i) => `<i${i < known ? ' class="on"' : ''}></i>`).join('')}</div>`
+      + `<small>knows ${known} of ${topics.length} topics<br>${messages} kinds of message</small>`;
+  };
+
   const rows = [...model.domains.values()].map((topic) => {
     const knows = (module: (typeof modules)[number]) => module.knows.includes(topic.name);
     const head = modules.map((m) => {
@@ -91,7 +100,7 @@ export function knowledgeTable(run: Run): string {
         const written = owned.filter((f) => !refers(kind, f) && f !== moving && !formulas.has(f));
         const ids = owned.filter((f) => refers(kind, f)).map((f) => `${f} id`);
         const looked = [...(read.get(`${m.name}|${kind}`) ?? [])];
-        const may = m.reads.some((item) => model.knowledge.get(item)?.facts.some((f) => f.kind === kind));
+        const may = m.reads.some((item) => model.data.get(item)?.fact.kind === kind);
         const fields = (names: string[]) => esc(names.join(', '));
         const allowed = [...ids, ...looked.filter(([, outside]) => !outside).map(([f]) => f)];
         const outside = looked.filter(([, out]) => out).map(([f]) => f);
@@ -109,5 +118,5 @@ export function knowledgeTable(run: Run): string {
     }).join('');
     return `<tbody><tr class="topic"><th class="row" title="${esc(topic.doc)}">${esc(topic.name)}</th>${head}</tr>${things}</tbody>`;
   }).join('');
-  return `<table class="know"><thead><tr><th class="row"></th>${modules.map((m) => `<th title="${esc(m.doc)}">${esc(m.name)}</th>`).join('')}</tr></thead>${rows}</table>`;
+  return `<table class="know"><thead><tr><th class="row"></th>${modules.map((m) => `<th title="${esc(m.doc)}">${esc(m.name)}${load(m)}</th>`).join('')}</tr></thead>${rows}</table>`;
 }

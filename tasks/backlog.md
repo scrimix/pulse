@@ -30,11 +30,9 @@ Only if design sessions show a need; each adds constructs, and constructs are ma
 - Module roles with many instances (likely needed in sprint 1).
 - Entity supertypes ("an access by any app").
 - Copies of numbers compared with a tolerance or a declared staleness.
-- Periodic world inputs (a meter every 30 minutes) without one step per reading.
-- People as declared actors, so what they may send is checked.
-- Usage that counts writes, not only reads (a module that only records knowledge shows it as unused).
 - "Layout" is a floor word; without geometry it is the installed base and its partitions.
-- A message carrying a reference versus carrying the fact.
+- A shared beginning for scenarios in several files (`extends` works inside one file).
+- A story that waits for whichever comes first, or gives up after a time.
 
 ## Code
 

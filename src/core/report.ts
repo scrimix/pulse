@@ -18,7 +18,7 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
   const rows: KnowledgeRow[] = [];
   // What decisions and messages changed, by module and item.
   const changed = new Map<string, Set<string>>();
-  for (const e of run.events) if (e.kind === 'message' || e.kind === 'decision') for (const w of e.writes) {
+  for (const e of run.events) if (e.kind === 'message' || e.kind === 'new') for (const w of e.writes) {
     const kind = run.views[e.index]?.state.get(w.entity)?.kind;
     const item = kind && w.module && itemFor(model, kind, w.field);
     if (!item) continue;
@@ -31,7 +31,7 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
       rows.push({
         module: module.name,
         item,
-        owner: model.knowledge.get(item)?.owner ?? '?',
+        owner: model.data.get(item)?.owner ?? '?',
         relation: module.writes.includes(item) ? 'writes' : 'reads',
         used: [...new Set([...(used?.get(item) ?? []), ...(changed.get(`${module.name}|${item}`) ?? [])])].sort(),
       });
@@ -50,7 +50,7 @@ export interface Distribution {
 
 /**
  * How the system's concepts are spread over its modules, measured from the run: which facts of each
- * concept each module's decisions read or wrote. A heuristic for the designer (a concept every
+ * concept each module read or wrote. A heuristic for the designer (a concept every
  * module touches, a module that touches everything), not a rule.
  */
 export function knowledgeDistribution(run: Run): Distribution {
@@ -62,22 +62,15 @@ export function knowledgeDistribution(run: Run): Distribution {
     row.get(module)!.add(fact);
   };
   for (const e of run.events) {
-    if (e.kind === 'message') for (const w of e.writes) {
+    for (const w of e.writes) {
       const kind = w.module && run.views[e.index]?.state.get(w.entity)?.kind;
       if (kind) add(kind, w.module!, `${kind}.${w.field}`);
     }
-    if (e.kind !== 'decision' && e.kind !== 'message') continue;
-    // A formula is read by the module that writes the field, whoever sent the message.
+        // A formula is read by the module that writes the field, whoever sent the message.
     for (const r of e.reads ?? []) {
       const reader = r.module ?? e.module;
       const fact = r.fact.split(' = ')[0];
       if (reader && run.model.modules.has(reader)) add(fact.split('.')[0], reader, fact);
-    }
-    if (!e.module || !run.model.modules.has(e.module)) continue;
-    if (e.kind === 'decision') for (const w of e.writes) {
-      if (w.module !== e.module) continue;
-      const kind = run.views[e.index]?.state.get(w.entity)?.kind;
-      if (kind && kind !== 'Transit') add(kind, e.module, `${kind}.${w.field}`);
     }
   }
   const concepts = [...cells.keys()].sort((a, b) => cells.get(b)!.size - cells.get(a)!.size || a.localeCompare(b));
@@ -121,12 +114,16 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
       out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
     }
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
-      out.push(`  ${''.padStart(8)}  !! ${d.module} decided on drift: ${d.drifts.join('; ')}`);
+      out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
     }
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
       out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
     }
+  }
+  if (run.stuck.length) {
+    out.push('', 'Stories still waiting at the end');
+    for (const s of run.stuck) out.push(`  ${s.story} since ${time(s.since)}: ${s.line}${s.held.length ? ` (not started: ${s.held.join(', ')})` : ''}`);
   }
   out.push('', 'Constraint violations');
   if (!run.violations.length) out.push('  none');
@@ -144,7 +141,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const bad = run.transitions.filter((t) => t.problems.length);
   if (!bad.length) out.push('  none');
   for (const t of bad) {
-    out.push(`  ${time(t.time)} ${t.entity}: ${show(t.from)} -> ${show(t.to)}${t.module ? ` by ${t.module}${t.decision ? `.${t.decision}` : ''}` : ''}`);
+    out.push(`  ${time(t.time)} ${t.entity}: ${show(t.from)} -> ${show(t.to)}${t.module ? ` by ${t.module}` : ''}`);
     for (const problem of t.problems) out.push(`      ${problem}`);
   }
   out.push('', 'Drift (module copies that disagreed with the modelled world)');
@@ -153,31 +150,20 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     const span = d.end ? `${time(d.start.time)}–${time(d.end.time)}` : `${time(d.start.time)}–end`;
     out.push(`  ${driftName(d)} ${span}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
   }
-  out.push('', 'Decisions made on drift');
+  out.push('', 'Wrong copies used');
   if (!run.driftDecisions.length) out.push('  none');
   for (const d of run.driftDecisions) {
     out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
     for (const drift of d.drifts) out.push(`      ${drift}`);
   }
-  out.push('', 'Decisions (declared → played in this run)');
-  for (const module of model.modules.values()) {
-    if (!module.decides.length) continue;
-    const played = module.decides.map((d) => {
-      const n = run.decisions.get(`${module.name}.${d}`) ?? 0;
-      return n ? `${d} ×${n}` : `${d} never`;
-    });
-    out.push(`  ${module.name}: ${played.join(', ')}`);
+  out.push('', 'What each module has to know (from its messages and data in this run)');
+  for (const { name, knows } of run.model.modules.values()) {
+    const needed = mustKnow(run.model, name);
+    out.push(`  ${name}`);
+    for (const [domain, why] of needed) out.push(`    ${domain}${knows.includes(domain) ? '' : ' (not declared)'}: ${[...why].join(', ')}`);
+    for (const domain of knows) if (!needed.has(domain)) out.push(`    ${domain}: not needed here`);
   }
-  if (run.model.domains.size) {
-    out.push('', 'What each module has to know (from its messages and data in this run)');
-    for (const { name, knows } of run.model.modules.values()) {
-      const needed = mustKnow(run.model, name);
-      out.push(`  ${name}`);
-      for (const [domain, why] of needed) out.push(`    ${domain}${knows.includes(domain) ? '' : ' (not declared)'}: ${[...why].join(', ')}`);
-      for (const domain of knows) if (!needed.has(domain)) out.push(`    ${domain}: not needed here`);
-    }
-  }
-  out.push('', run.model.domains.size ? 'Data used by each module (declared → used in this run)' : 'Knowledge used by each module (declared → used in this run)');
+  out.push('', 'Data used by each module (declared → used in this run)');
   let module = '';
   for (const row of knowledgeMatrix(run)) {
     if (row.module !== module) {

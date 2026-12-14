@@ -4,9 +4,10 @@ These are four models from the Pulse repository (`src/models/`), each picked bec
 
 ## Furniture line (manufacturing): interactions on a shared floor
 Parts are stored, milled and stacked in order; robots, belts, CNC lines, a chariot and gantries move them. Modules: SetCatalog, Palletization, Warehouse, Machining, Shipping.
-- Machining picks a CNC lane without knowing where Warehouse stored the part, and the robot serving that rack cannot reach the lane (`ArmReach`, plus `MovesAlongEdges`: no edge in the map). Neither decision is wrong on its own.
-- Warehouse sees only signals and keeps its own stock (`mirrors key.location`). An operator moving a part by hand makes it decide on drift, and the robot picks from an empty slot.
-- Teaches: map, devices, signals, copies, lifecycles (`Cargo.status`), knowledge restricted by area.
+- A part ends up on the other side of the plant than its cargo. The first model called that a failure, since no robot reaches all the way; the designer corrected it: the robots hand it over on the central belt, which is slow, not wrong (`PartIsOnTheOtherSide`). Check a missing map edge before calling it a fact.
+- Warehouse does not see its shelves; it keeps a record from what belts and robots tell it (`mirrors part.location`). An operator takes a reserved part: the warehouse notices, nobody tells Machining, and the cargo starts incomplete (`PartIsGone`). Two parts are swapped: the warehouse notices that both are back, not which is where. Both fail in the CNC line, go back, and are stored as the part they are not, ready for the next cargo (`PartsAreSwapped`). A failed job stops nothing; a broken robot stops the plant, and after the restart nobody finishes the move it was in (`RobotFails`). When the rest of a stack does not hold without a skipped part, the cargo is split, and what is stacked leaves on its own (`CargoIsSplit`).
+- Palletization had to understand every topic, from articles to shields. Giving each stage (store, mill, stack, prepare the shield) to one module took it from seven topics to five.
+- Teaches: map, devices, stories that wait for what a device says, `after`, copies, a device acting unasked.
 
 ## Battery fleet (energy): commitments on a shared, depleting resource
 An aggregator sells the power of home batteries to the grid operator, on meter readings 30 minutes apart, while each home uses the same battery for the house. Told in stories; the batteries are devices that are told what to do (`HomeManager -> supplyHouse(4, 43min) -> BenBattery`).
@@ -30,6 +31,6 @@ Customers order, the shop reserves, takes the money, ships and refunds, with a p
 
 ## Choosing scenarios
 - The clean scenario proves the design can work at all. Keep it clean.
-- Each variation changes one thing: a decision (`without` plus a new step), timing, or a disturbance (`world:`).
+- Each failure changes one thing: a decision, its timing, somebody who is not told, or something done by hand.
 - Name each variation after what it shows (`ParcelIsLost`, `CooksDuringDelivery`), and say the expected finding in its doc comment.
 - What the model looked like before a fix belongs in its `history.md`.

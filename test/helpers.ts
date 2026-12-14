@@ -1,32 +1,6 @@
 import { compile } from '../src/core/compile';
-import type { Model } from '../src/core/model';
 import { simulate, type Run } from '../src/core/runtime';
 import { besides } from '../src/player/models';
-import layout from '../src/models/furniture/furniture-line.layout.pulse?raw';
-import system from '../src/models/furniture/furniture-line.pulse?raw';
-import scenarios from '../src/models/furniture/furniture-line.scenario.pulse?raw';
-
-export const sources = { system, layout, scenarios };
-
-/** Compile the furniture line, optionally with text patches to any of its three files. */
-export function furniture(
-  scenario?: string,
-  patch: { system?: (s: string) => string; layout?: (s: string) => string; scenarios?: (s: string) => string } = {},
-): Model {
-  return compile({
-    scenarioFile: 'furniture-line.scenario.pulse',
-    files: {
-      'furniture-line.scenario.pulse': (patch.scenarios ?? String)(scenarios),
-      'furniture-line.pulse': (patch.system ?? String)(system),
-      'furniture-line.layout.pulse': (patch.layout ?? String)(layout),
-    },
-  }, scenario);
-}
-
-export function run(scenario?: string, patch?: Parameters<typeof furniture>[1]): Run {
-  return simulate(furniture(scenario, patch));
-}
-
 /** `Constraint/key` for every violation, in order of appearance. */
 export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v.key}`);
 
@@ -41,3 +15,18 @@ export function runModel(scenarioPath: string, scenario?: string, patch: (source
   const files = Object.fromEntries(Object.entries(besides(modelFiles, folder)).map(([name, source]) => [name, patch(source)]));
   return simulate(compile({ scenarioFile, files }, scenario));
 }
+
+/** Runs a scenario of the furniture line (`part-is-on-the-other-side`), after changing any of its three files. */
+export const furniture = (file: string, scenario?: string, patch?: (source: string) => string): Run => runModel(`furniture/scenarios/${file}.pulse`, scenario, patch);
+
+/** Leaves out every line that matches. */
+export const without = (...lines: RegExp[]) => (text: string): string => lines.reduce((rest, line) => rest.split('\n').filter((l) => !line.test(l)).join('\n'), text);
+
+/** Olaf takes a part away and the shelf does not notice: the warehouse sends a robot for it. */
+export const unnoticed = (): Run => furniture('parts-go-wrong', 'PartIsGone', (s) => without(/Olaf -> PartLifted/)(s).replace(
+  /(Hole: what the warehouse answers\.\n.*\n)/,
+  `$1      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      upperCnc -> TakenIn(upperFeed.end) -> Machining
+`,
+));

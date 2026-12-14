@@ -16,7 +16,7 @@ Teaches Claude the Pulse process. Sketch a system as modules with owned knowledg
 Writing models needs nothing. Running them needs the Pulse runtime, which is in this repository, with Node 22.18 or later and no install step. Point `PULSE_HOME` at a checkout:
 
 ```sh
-node "$PULSE_HOME/scripts/run-scenario.mjs" path/to/x.scenario.pulse --all --brief
+node "$PULSE_HOME/scripts/run-scenario.mjs" path/to/scenarios/x.pulse --all --brief
 ```
 
 Without a runtime, Claude writes and reviews the model and says that it was not run.

@@ -6,20 +6,8 @@ import type { Entity, Run } from '../core/runtime';
 import { fieldAt, positionOf, viewAt } from '../core/runtime';
 import { distance, isPoint, isRef, type Point } from '../core/values';
 
-const palette = ['#5aa9ff', '#a68bff', '#f0b445', '#3fd0c9', '#e86fb0', '#5fd38d'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const pts = (path: Point[]) => path.map((p) => `${p[0]},${p[1]}`).join(' ');
-
-/** Area → color, in layout order. */
-export function areaColors(run: Run): Map<string, string> {
-  return new Map([...run.model.areas.keys()].map((name, k) => [name, palette[k % palette.length]]));
-}
-
-function areaOf(run: Run): (id: string) => string | undefined {
-  const members = new Map<string, string>();
-  for (const [area, exprs] of run.model.areas) for (const e of exprs) if (!members.has(e.src)) members.set(e.src, area);
-  return (id) => members.get(id) ?? members.get(run.deviceNodes.get(id)?.device ?? '');
-}
 
 function bounds(run: Run): string {
   const points: Point[] = [];
@@ -72,13 +60,6 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
   const under: string[] = [];
   const out: string[] = [];
   const labels: string[] = [];
-  const areas: string[] = [];
-  const colors = areaColors(run);
-  const area = areaOf(run);
-  const halo = (id: string, shape: string) => {
-    const color = colors.get(area(id) ?? '');
-    if (color) areas.push(shape.replace(/STROKE/g, color));
-  };
   const stops: Point[] = [];
   const entities = [...state.values()].filter((e) => !run.model.kinds.get(e.kind)?.located);
   // Grouped map nodes with an outline (racks): drawn under everything, from the layout's map.
@@ -99,11 +80,11 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
       const [nx, ny] = normal(path);
       out.push(`<line x1="${mid[0] + nx * 75}" y1="${mid[1] + ny * 75}" x2="${mid[0] - nx * 75}" y2="${mid[1] - ny * 75}" stroke="#3a3d44" stroke-width="46"/>`);
       labels.push(label(mid[0], mid[1] - 80 * Math.sign(ny || 1) + 4, entity.id));
-      halo(entity.id, `<polyline points="${pts(path)}" fill="none" stroke="STROKE" stroke-opacity="0.35" stroke-width="84"/>`);
     } else if (kind === 'Conveyor' && Array.isArray(f.path)) {
       const path = f.path as Point[];
       const z = /return/i.test(entity.id) ? under : out;
-      const storage = area(entity.id) === 'storage';
+      // Belts inside a warehouse look different: they pass the racks.
+      const storage = /rack/i.test(entity.id);
       z.push(storage ? belt(path, '#7a4a2c', '#b07a52') : /return/i.test(entity.id) ? belt(path, '#3c3850', '#6a6385', 70) : belt(path, '#1f5d62', '#3fa3aa'));
       const end = path[path.length - 1];
       const start = path[0];
@@ -111,7 +92,6 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
       if (!/return/i.test(entity.id)) {
         labels.push(horizontal ? label((start[0] + end[0]) / 2, start[1] - 38, entity.id) : label(start[0] + 40, (start[1] + end[1]) / 2, entity.id, 'start'));
       }
-      halo(entity.id, `<polyline points="${pts(path)}" fill="none" stroke="STROKE" stroke-opacity="0.35" stroke-width="80"/>`);
     } else if (Array.isArray(f.rail)) {
       const rail = f.rail as Point[];
       const [nx, ny] = normal(rail);
@@ -120,11 +100,9 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
         out.push(`<polyline points="${pts(shifted)}" fill="none" stroke="#5b6270" stroke-width="5"/>`);
       }
       labels.push(label(rail[0][0] - 10, rail[0][1] + 4, entity.id, 'end'));
-      halo(entity.id, `<polyline points="${pts(rail)}" fill="none" stroke="STROKE" stroke-opacity="0.3" stroke-width="80"/>`);
     } else if (isPoint(f.base) && typeof f.reach === 'number') {
       out.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="20" fill="#2a2f38" stroke="#6b7280" stroke-width="3"/>`);
       labels.push(label(f.base[0], f.base[1] + 38, entity.id));
-      halo(entity.id, `<circle cx="${f.base[0]}" cy="${f.base[1]}" r="34" fill="STROKE" fill-opacity="0.3"/>`);
     } else if (isPoint(f.at)) {
       const p = f.at as Point;
       switch (kind) {
@@ -135,7 +113,6 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
         case 'PalletizationZone':
           out.push(`<rect x="${p[0] - 70}" y="${p[1] - 36}" width="140" height="72" rx="4" fill="#c07ac8" fill-opacity="0.18" stroke="#c07ac8" stroke-opacity="0.7" stroke-width="2"/>`);
           labels.push(label(p[0] + 60, p[1] - 22, entity.id, 'end', 'lbl dim'));
-          halo(entity.id, `<rect x="${p[0] - 80}" y="${p[1] - 46}" width="160" height="92" fill="STROKE" fill-opacity="0.25"/>`);
           break;
         case 'ShieldZone':
           out.push(`<rect x="${p[0] - 55}" y="${p[1] - 28}" width="110" height="56" rx="3" fill="#4a3424" stroke="#8a6440" stroke-width="2"/>`);
@@ -150,7 +127,6 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
           out.push(`<rect x="${p[0] - 40}" y="${p[1] - 30}" width="80" height="60" rx="8" fill="#26313a" stroke="#5fd38d" stroke-width="2"/>`);
           labels.push(label(p[0], p[1] + 5, entity.id));
       }
-      halo(entity.id, `<circle cx="${p[0]}" cy="${p[1]}" r="30" fill="STROKE" fill-opacity="0.25"/>`);
     }
   }
   if (stops.length > 1) {
@@ -160,7 +136,7 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
       under.unshift(`<line x1="${x + dx}" y1="${Math.min(...ys) - 40}" x2="${x + dx}" y2="${Math.max(...ys) + 40}" stroke="#5b6270" stroke-width="6"/>`);
     }
   }
-  svg.innerHTML = `<g id="world-areas">${areas.join('')}</g><g>${under.join('')}</g><g>${out.join('')}</g>`
+  svg.innerHTML = `<g>${under.join('')}</g><g>${out.join('')}</g>`
     + `<g id="world-reach"></g><g id="world-live"></g><g class="labels">${labels.join('')}</g>`;
 }
 
