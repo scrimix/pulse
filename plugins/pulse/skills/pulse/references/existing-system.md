@@ -29,8 +29,8 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Rules | validations, database constraints, tests, error messages | constraints |
 | Trouble they have had | retries, reconciliation jobs, "fix" scripts, comments, the git history | scenarios |
 
-- For a first list of modules, go through the files and folders and ask what each one decides, instead of starting from what is deployed (browser, server, database). A large codebase has many decisions, and its file names often hint at them. These are candidates: merge, split and rename them by what they decide.
-- Modules are the parts that decide, which need not be the folders or services. Two services that only decide together are one module; one service with two jobs may be two. Say where the model's cut differs from the code's.
+- For a first list of modules, go through the files and folders and ask what each one takes care of, instead of starting from what is deployed (browser, server, database). In a large codebase that is a lot, and the file names often hint at it. These are candidates: merge, split and rename them.
+- Modules need not be the folders or services. Two services that only decide together are one module; one service with two jobs may be two. Say where the model's cut differs from the code's.
 - One file can hold the decisions of several modules, and one decision can be spread over many (an access check repeated everywhere, a rule inside a query about who sees what).
 - Leave out frameworks, storage, formats, and layers that only pass data on.
 - Names in code can be old or wrong. Use the word the business uses, and note the code's name.

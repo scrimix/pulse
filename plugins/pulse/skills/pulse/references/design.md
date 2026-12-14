@@ -27,14 +27,14 @@ Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge an
 
 ## 3. Cutting the system into modules
 
-A module is worth having when it **decides** something and can keep the reasons to itself.
+A module is worth having when it takes care of something, so that the others do not have to know about it. That can be a decision, a record that must be right, a part of the domain, or dealing with an outside party.
 
-- To find them, imagine the system as a company without computers: which jobs would there be, and what would each one decide and keep records of? Write down more candidates than you need, then merge those that only decide together.
-- Compare the number with the size of the system. Two modules for a large product means that most of its decisions are hidden inside them; five to ten is common for a whole product. It is a hint, not a target: each one still needs a decision of its own.
-- Say its decision in one sentence. An "and" in it often means two modules, above all when the two parts run on different clocks (a day ahead and by the minute) or change for different reasons.
-- A module that only passes on or shows others' data decides nothing, and can go.
+- To find modules, go through what the system has to take care of, and, if there is code, through its files. It sometimes helps to imagine a person in a role: what would they be responsible for, and what would they have to know? Where that feels forced, drop it.
+- Compare the number with the size of the system. Two modules for a large product means that most of the design is hidden inside them; five to ten is common for a whole product. It is a hint, not a target: each one still needs a job of its own.
+- Say in one sentence what it takes care of. An "and" in it often means two modules, above all when the two parts run on different clocks (a day ahead and by the minute) or change for different reasons.
+- If a module only passes on or shows others' data, ask what the others would have to know without it. If the answer is nothing, it can go.
 - Follow stages of the work or kinds of decision, not the organisation chart, screens or technical layers.
-- Where a part runs (browser, server, device) is not a decision. If the modules are named after places to run and all the complexity is in the messages between them, you have drawn the transport. Ask what is decided on each side.
+- Where a part runs (browser, server, device) says little about what it is for. If the modules are named after places to run and all the complexity is in the messages between them, you have drawn the transport. Ask what each side takes care of.
 - Who gets to see or hear what is a decision too, often with rules about privacy and roles. Give it an owner instead of hiding it in the delivery.
 - Look at what each module has to know. One that has to know every topic does several jobs. A topic that every module has to know is cut in the wrong place, or its messages carry too much.
 - Check that a split really moves knowledge. A central planner divided into a planner and a helper still knows everything: the same problem under another name. Giving each stage its own decisions usually works better.
