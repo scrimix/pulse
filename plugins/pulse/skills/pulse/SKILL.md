@@ -1,6 +1,6 @@
 ---
 name: pulse
-description: Sketch a system's architecture as an executable Pulse model (.pulse files), run it, and let broken constraints, reads outside declared knowledge, drifting copies and stalls show where the design contradicts itself. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations before building, or works with .pulse files.
+description: Sketch a system's architecture as an executable Pulse model (.pulse files), run it, and let broken constraints, reads outside declared knowledge, drifting copies and stalls show where the design contradicts itself. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), wants to be grilled or interviewed about a domain, its business logic or requirements before building, asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations, or works with .pulse files.
 ---
 
 # Pulse: design a system by running a sketch of it
@@ -12,7 +12,7 @@ Pulse is a system design language used as a **process**: maximum semantic expres
 
 **What it cannot give you.** A run examines the designer's current understanding. It cannot prove the design correct or find what nobody knows was left out; a consistent model can still be wrong, and the "world" in a model is the designer's assumption. Say so when you report. Production is the final test.
 
-**The designer decides.** You draft, run, report and propose alternatives. Domain policy (how the real system works), constraints and fixes are the designer's choices: when the domain is not clear, ask or offer options with their trade-offs, and say which ones you assumed.
+**The designer decides.** You draft, run, report and propose alternatives. Domain policy (how the real system works), constraints and fixes are the designer's choices: when the domain is not clear, ask, with options and their trade-offs, and say which ones you assumed.
 
 It is not a framework, a simulator of the whole world, or a documentation generator. Detail goes only where the complexity is.
 
@@ -27,7 +27,7 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 
 ## Process
 
-1. **Frame it.** Find out how the real system works before modeling it: who decides what, where, on which information. Read the user's code or documents if there are any, look the domain up, and ask about what only they know. Agree on the boundary, the modules and the few constraints that matter. Ask which decision they are unsure about; that is the one to make executable first. Do not hold the sketch back for a long list of questions: a wrong sketch is quickly corrected, so assume, mark the assumption, and show it.
+1. **Find out how it really works**, from two sources. *Look it up*: the user's code and documents, and how real systems of this kind work. *Grill the designer* about the domain and the business logic that no document has: one question at a time, about concrete cases, each with your best guess, and without accepting vague answers ([references/grilling.md](references/grilling.md)). Start with the decision they are least sure about; that is the one to make executable first. Agree on the boundary, the modules and the few constraints that matter. Sketch as soon as one normal case can be told, and keep asking with the sketch in hand: each finding, assumption and hole is a next question. If they would rather have you decide, assume, mark it, and go on.
 2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it decides.
 3. **Write one clean scenario**, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong.
 4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
@@ -67,6 +67,7 @@ PaymentProvider -> HoldRefused(DanOrder, "not enough money") -> Payments
 
 | File | When |
 |---|---|
+| [references/grilling.md](references/grilling.md) | before asking the designer about the domain, and when an answer is vague |
 | [references/language.md](references/language.md) | before writing or reading `.pulse` files |
 | [references/design.md](references/design.md) | before cutting a system into modules, reviewing a design, or proposing a fix |
 | [references/shop.md](references/shop.md) | before a first model: a complete example and how it evolved |
