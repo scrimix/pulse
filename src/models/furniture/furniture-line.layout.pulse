@@ -1,13 +1,12 @@
-// The floor of furniture-line.pulse, traced from the plant layout drawing. Three views:
+// The floor of furniture-line.pulse, a mockup of a plant. Three views:
 // - the map, the logical view: the nodes where things can be, and the edges saying which device
 //   moves things from which node to which;
 // - the equipment: devices with their geometry and timing. Devices bring their own nodes (a belt's
 //   entry and end, the chariot deck); the map refers to them;
 // - the diagram, where the player draws modules and devices: percent across, percent down.
-// Plant codes are given in comments.
 //
-// Units: 1 floor unit = 1 cm (the drawing at 1 px per cm), durations in seconds.
-// Known: a robot transfer is a 20 s cycle. Assumed until measured: belts 0.2 m/s, CNC lines mill
+// Units: 1 floor unit = 1 cm, durations in seconds.
+// All timings are assumptions: a robot transfer is a 20 s cycle, belts 0.2 m/s, CNC lines mill
 // at 8 cm/s (about 65 s per part) with 30 s program setup, chariot 0.3 m/s, deck push or pull 8 s,
 // gantry 0.4 m/s with a 3 s lift, MLL robot reach 2 m, all other robots 1.8 m, deck reach 1.5 m.
 
@@ -19,8 +18,8 @@ layout FurnitureLine {
   // node: which slot a part is in is its location, and the Warehouse's own detail.
 
   map {
-    // Storage: the MLL delivers at B1_2; the rack feed K2 runs down past both warehouse robots, each
-    // in the middle of its rack ring (N1_2 above, N1_1 below).
+    // Storage: the MLL delivers in the north; the rack feed runs down past both warehouse robots, each
+    // in the middle of its rack ring.
     Source mll at (1797, 400);
     ShelfSlot R1S1 at (1673, 446);
     ShelfSlot R1S2 at (1775, 433);
@@ -55,11 +54,11 @@ layout FurnitureLine {
     lowerFeed.end -> lowerCnc.end by lowerCnc;
     central.entry -> central.end by central;
 
-    // Packing: pallet zones P2_2, P2_1 (upper) and P1_2, P1_1 (lower), each with its dock on the rail.
-    PalletizationZone zone1 at (912, 615); // P2_1
-    PalletizationZone zone2 at (935, 537); // P2_2
-    PalletizationZone zone3 at (912, 785); // P1_2
-    PalletizationZone zone4 at (935, 862); // P1_1
+    // Packing: two pallet zones on the upper side and two on the lower, each with its dock on the rail.
+    PalletizationZone zone1 at (912, 615);
+    PalletizationZone zone2 at (935, 537);
+    PalletizationZone zone3 at (912, 785);
+    PalletizationZone zone4 at (935, 862);
     upperCnc.end, central.end -> zone1, zone2 by PalletRobot1;
     lowerCnc.end, central.end -> zone3, zone4 by PalletRobot2;
     // Across the middle: one pallet robot puts a milled part down for the other. Slow, so avoided.
@@ -73,10 +72,10 @@ layout FurnitureLine {
     centralReturn.end -> rack3, rack4 by WarehouseRobot2;
 
     // Shipping: shield zones under the two gantries, rail stops for the chariot.
-    ShieldZone ShieldZone1 at (915, 1027); // S1_1
-    ShieldZone ShieldZone2 at (655, 1027); // S1_2
-    ShieldZone ShieldZone3 at (915, 940); // S2_1
-    ShieldZone ShieldZone4 at (655, 940); // S2_2
+    ShieldZone ShieldZone1 at (915, 1027);
+    ShieldZone ShieldZone2 at (655, 1027);
+    ShieldZone ShieldZone3 at (915, 940);
+    ShieldZone ShieldZone4 at (655, 940);
     RailStop zone1Dock at (792, 615);
     RailStop zone2Dock at (792, 537);
     RailStop zone3Dock at (792, 785);
@@ -95,12 +94,12 @@ layout FurnitureLine {
   Arm MllRobot { base: (1725, 290); reach: 200; cycle: 20s; }
   Conveyor rackFeed12 { path: [(1797, 470), (1797, 690)]; speed: 20; }
   Conveyor rackFeed34 { path: [(1797, 690), (1797, 910)]; speed: 20; }
-  Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; } // R1_1
-  Arm WarehouseRobot2 { base: (1745, 790); reach: 180; cycle: 20s; } // R1_2
+  Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; }
+  Arm WarehouseRobot2 { base: (1745, 790); reach: 180; cycle: 20s; }
 
   // ---------------------------------------------------------------- lane equipment
-  // Upper: infeed K5, CNC line F2. Middle: the central belts K4 (on top, towards the pallets) and K3
-  // (underneath, towards the warehouse; for skipped parts; its western piece is probably for parts coming in, not used yet). Lower: infeed K6, CNC line F1. A robot
+  // Upper: an infeed and a CNC line. Middle: two central belts, one above the other (on top, towards the pallets;
+  // underneath, towards the warehouse, for skipped parts; its western piece is probably for parts coming in, not used yet). Lower: an infeed and a CNC line. A robot
   // sets a part on the infeed; the CNC line takes it in when it is ready, and mills it on the way.
 
   Conveyor upperFeed { path: [(1690, 537), (1540, 537)]; speed: 20; }
@@ -123,12 +122,12 @@ layout FurnitureLine {
 
   // ---------------------------------------------------------------- packing equipment
 
-  Arm PalletRobot1 { base: (1013, 615); reach: 180; cycle: 20s; } // R2_1
-  Arm PalletRobot2 { base: (1018, 795); reach: 180; cycle: 20s; } // R2_2
+  Arm PalletRobot1 { base: (1013, 615); reach: 180; cycle: 20s; }
+  Arm PalletRobot2 { base: (1018, 795); reach: 180; cycle: 20s; }
 
   // ---------------------------------------------------------------- shipping equipment
-  // The chariot (V1) runs on the rail pair west of the pallet zones. Two shield gantries (H1_1,
-  // H1_2) ride rails across it, each over two shield zones (S1_x, S2_x).
+  // The chariot runs on the rail pair west of the pallet zones. Two shield gantries
+  // ride rails across it, each over two shield zones.
 
   Gantry gantry1 {
     rail: [(600, 1027), (990, 1027)];

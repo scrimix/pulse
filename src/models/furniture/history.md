@@ -2,22 +2,22 @@
 
 ## The plant
 
-- **Geometry** is traced from the plant layout drawing at 1 px = 1 cm; plant codes are in layout comments (K2 rack feed, R1_x warehouse robots in rack rings N1_x, K5/K6 infeeds, F2/F1 CNC lines, K4/K3 stacked central belts, R2_x pallet robots, P zones, V1 chariot, H1_x shield gantries over S stacks). Not modeled: Z1_1, B1_1, K1, G1, G2, V2, I1, Q1/Q2, K7, M1, N2 and the A/B/C marks.
-- **Timing** (layout file): a robot transfer is a 20 s cycle (known). Belts 0.2 m/s, CNC lines 8 cm/s with 30 s setup, chariot 0.3 m/s, deck 8 s, gantry 0.4 m/s with a 3 s lift are assumptions until measured. One part arrives every 30 s.
-- **CNC lines are through-feed**: a robot sets the part on the infeed (K5/K6); Machining loads a program, and the line takes the part in when it is ready and mills it while carrying it to the pickup end.
+- **The plant is a mockup.**
+- **Timing** (layout file) is assumed: a robot transfer is a 20 s cycle, belts 0.2 m/s, CNC lines 8 cm/s with 30 s setup, chariot 0.3 m/s, deck 8 s, gantry 0.4 m/s with a 3 s lift. One part arrives every 30 s.
+- **CNC lines are through-feed**: a robot sets the part on the infeed; Machining loads a program, and the line takes the part in when it is ready and mills it while carrying it to the pickup end.
 
 ## What the designer told us about the plant
 
 Writing the system down made these come up. Each one replaced something the LLM had assumed.
 
-| How it really is | What was assumed |
+| How the plant works | What was assumed |
 |---|---|
 | An operator works like a robot arm that no module controls, and lifting parts by hand is expected work. | A person, outside the system, whose moves nobody notices. |
 | There are four stages: parts go to the warehouse, are milled, are stacked, and a shield is prepared. | One module that coordinates them all. |
 | A cargo and its part sequence are made on the fly by a 3D palletization algorithm. | The catalog lists the parts in stacking order. |
 | A part is usually milled on its own side, and can then cross over the central conveyor to a zone on the other side. It is slow and avoided. | Each side is closed: wrong line, no way to the stack. |
 | The zone depends on the side where the parts are, and the side depends on the zone. Picking the zone needs to know how the parts are spread over the sides. | Each module can pick its own; then: one module picks both, without being told where the parts ended up. |
-| Today's implementation tries to keep a cargo on one side of the warehouse. | The warehouse stores a part anywhere. |
+| The warehouse tries to keep a cargo on one side. | The warehouse stores a part anywhere. |
 | The shield is not picked until palletization starts. | The shield is prepared as soon as the cargo is planned. |
 | Milling does not wait for the shield; placing a part on the zone does. | Nothing is milled until the shield is in place. |
 | The CNC conveyor has its own section at the start where the next part can wait, and the CNC decides when to take it in. | Machining releases each part into the machine, one at a time. |
@@ -147,4 +147,4 @@ What the runs show:
 
 ## Holes
 
-Who orders a cargo and is told that it left, a cargo with several sets, how the empty stack base gets into its zone (it is there from the start), several cargos at once, shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, parts coming in over the western piece of the lower central belt K3 (no scenario), whether skipped parts really ride through the CNC line, and back on K3 when they are kept (assumed), skipping one of two parts of the same article (the cargo would skip both), whether the upper one (K4) stands still when a part crosses over (assumed), the second chariot V2, the split of work between the two warehouse robots, and measured belt, CNC and chariot timings.
+Who orders a cargo and is told that it left, a cargo with several sets, how the empty stack base gets into its zone (it is there from the start), several cargos at once, shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, parts coming in over the western piece of the lower central belt (no scenario), whether skipped parts really ride through the CNC line, and back on the lower central belt when they are kept (assumed), skipping one of two parts of the same article (the cargo would skip both), whether the upper one stands still when a part crosses over (assumed), the split of work between the two warehouse robots, and belt, CNC and chariot timings.
