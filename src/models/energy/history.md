@@ -22,7 +22,7 @@ It ran as intended: the home that was not told cooked with the sold energy, and 
 
 ## Sketch 3: the right business, without its working parts
 
-A battery alone, then (the designer's call) a battery and a solar park behind one connection, on the rules below. It had the two failures the model still has. But it ran on blocks of several hours:
+A battery alone, then (the designer's call) a battery and a solar park behind one connection, on the rules below. It already had the two failures of sketch 4: room in the cable sold twice, and a part that breaks. But it ran on blocks of several hours:
 
 ```
 Optimiser -> run(30 + FirstCall.power, 1d + 21h) -> BigBattery
@@ -90,7 +90,7 @@ A command to the battery now holds until the next one, so nobody works out when 
 
 **Designer:** "dont you think optimizer does too much?"
 
-**Wrong:** `Optimiser` knew all of the domain and was at one end of almost every message. It sold hours and a day ahead by prices, and ran the park by the minute. The LLM had named it after a kind of software and not after a job, so everything fitted in it. It also typed in how much was sold each time, so the run could not say why the extra sun looked free.
+**Wrong:** `Optimiser` knew all of the domain and was at one end of almost every message. It sold hours and a day ahead by prices, and ran the park by the minute. The LLM had named it after a kind of software and not after a job, so everything fitted in it. Nothing in the model said how much could still be sold, so the run could not say why the extra sun looked free.
 
 **Fix:** two modules, and one thing between them.
 - `Trader` decides what to sell and where. It knows nothing of the battery, the cable or the sun.
@@ -125,6 +125,8 @@ The price of the split: what is available can be old. In a test a part breaks wh
 - `OfferedSaleIsAvailable`, `OfferedReserveIsAvailable`: no offer above that, in power or in energy. A bad offer is found when it is made, not when it is sold or metered.
 - `CalledIsOffered`: the balancer calls at most what it ordered. It may call all of that, also when the park cannot deliver; then the park breaks `PromisedIsDelivered`.
 
+With the cable counted, the extra sun of the old scenario had no room at all. So that there is something to sell, the LLM raised the sun after 18:00 from 1 to 2 MW, in the better forecast and in the panels. Selling past the cable, until then the main finding, is now only in the tests.
+
 How to split the power between reserve, auction and the day itself is the trader's choice, and the scenario makes it. No rule says whether it was a good one.
 
 What the evening shows:
@@ -143,7 +145,7 @@ Decided by Claude, for review:
 
 Assumptions not found in the sources, to check:
 - All prices and the sun. The sizes are made up as well.
-- Reserve that could not have been given, but that nobody asked for or took back (17:00 to 17:30), costs nothing: the balancer does not know.
+- Reserve that could not have been given, but that nobody asked for or took back (in the test that sells past the cable, 17:00 to 17:30), costs nothing: the balancer does not know.
 - That the grid balancer hears from the exchange what was sold; the model lets it look that up.
 - That the times (offers by 9:00, orders by 10:00) are still as in the 2024 proposal for the market rules.
 
