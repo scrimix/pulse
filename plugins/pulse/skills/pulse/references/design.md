@@ -1,0 +1,112 @@
+# Designing a system well
+
+Guidelines for the design itself, not the notation. Each was learned by getting it wrong in a model and being corrected. They are questions to ask of a sketch, not rules to apply blindly: the designer may have a reason, and then the reason is worth writing down. What goes wrong when an LLM writes the model is in [mistakes.md](mistakes.md); a worked example is in [shop.md](shop.md).
+
+Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge and data · 5 messages · 6 constraints · 7 failures · 8 scenarios · 9 fixing what a run shows · 10 comparing designs
+
+## 1. Start from how it really works
+
+- Pick one real system and find out who does what, through what, in which order, and who pays. Its instructions for users and its contracts also list the failures that really happen.
+- Include the parts that make the business work: the plan, the command that carries it out, and the measurement that says whether it happened. A result that nobody measures is known to nobody.
+- Simplify by leaving things out, and say what you left out.
+- Model what happens every day before the special case.
+- Other organisations are systems of their own. You decide what you tell them, not what they do or keep. They may do everything the agreement allows, also when it does not suit you.
+
+## 2. Things and their names
+
+- Use the trade's own nouns. When several modules write fields of one thing, it is usually several things under one name. Give each its own name and one owner.
+- Time is a field of a thing (a booking, a delivery), not a thing that modules share.
+- One word, one meaning; one fact, one name. What was wanted and what came out are two facts, even when they are usually equal.
+- Deciding what should happen and carrying it out are often two things with two owners: a plan and its execution, an order and its shipment.
+- A name that could hold anything (`Manager`, `Optimiser`, `Data`) will hold everything. Name a module after a job, not a kind of software. A name must also say which of two similar roles is meant.
+- When somebody questions a name, question the structure behind it too.
+- Where a thing is in its life is one `status` with a lifecycle. Spread over several flags, nobody can say what state it is in.
+- A number people talk about is a calculated field with one definition, not a sum hidden in a constraint.
+- What is fixed at a moment is copied at that moment, so that later changes do not rewrite the past.
+- Classify by function. Whatever moves or changes things in the world is a device, whether it is a machine or a person.
+
+## 3. Cutting the system into modules
+
+A module is worth having when it **decides** something and can keep the reasons to itself.
+
+- Say its decision in one sentence. An "and" in it often means two modules, above all when the two parts run on different clocks (a day ahead and by the minute) or change for different reasons.
+- A module that only passes on or shows others' data decides nothing, and can go.
+- Follow stages of the work or kinds of decision, not the organisation chart, screens or technical layers.
+- Look at what each module has to know. One that has to know every topic does several jobs. A topic that every module has to know is cut in the wrong place, or its messages carry too much.
+- Check that a split really moves knowledge. A central planner divided into a planner and a helper still knows everything: the same problem under another name. Giving each stage its own decisions usually works better.
+- Choices that depend on each other belong in one module, and that module must be told what the choice rests on.
+- Splitting is not free. Between two modules there is now something one tells the other (what is available, what is done), and it can be old when it is used. Make it a named thing, and play the case where it is out of date.
+- Algorithms (routing, matching, scheduling) stay out. Decide which module owns the result, and write an example result in the scenario.
+
+## 4. Knowledge and data
+
+`knows` is understanding: which concepts, states and rules are built into a module. `writes` and `reads` are access to data. They cost differently: shared understanding means modules change together, shared data means they can disagree at run time.
+
+- Every fact has one writer. If two modules want to write it, either it is two facts, or one should tell the other.
+- An id is often enough. Whoever only passes a thing on, or acts on one number of it, need not understand it.
+- Every copy needs an answer to: who updates it, how late, and what happens when it is wrong? No copy is needed where the owner can be asked at the moment of deciding.
+- A record of the physical world is always a copy. Nobody sees the floor; they know what sensors, machines and people told them.
+- A place filled again says that something is there, not which thing. Know where identity really comes from.
+- What is true, what somebody said, and what somebody concluded are three facts with three sources. An uncertain conclusion has a status: suspected, confirmed, ruled out.
+- Two lists of the same thing, each right about what it was told, can disagree for ever if nobody compares them. Say who does, or that nobody does.
+- Remember what went wrong with a thing. A record that forgets a failure offers the same thing again, and it fails again.
+
+## 5. Messages
+
+- For every message: would this sender really tell this receiver, and through what? Often the sender writes it down in one place and the others look there.
+- A message says what happened or what is wanted. It does not carry the receiver's internals.
+- If a message drags foreign knowledge into a module, change the message, not the module.
+- Who can send something shows who must know it. If the sender cannot know what the message says, somebody else has to send it.
+- A request can be refused or time out. Give each answer a receiver who acts on it, or what was set aside for the request stays set aside.
+- Noticing is not telling. One module sees that something is gone, while another starts work that depends on it. For every change, ask who is acting on the old state.
+- Information that arrives after the decision does not count. Compare when it is known with when it is needed.
+
+## 6. Constraints
+
+- Start with the few whose breach really costs somebody. Name who loses what. No answer: leave it out.
+- State the outcome that must hold, not the procedure that should ensure it.
+- Do not invent numbers or deadlines. If one is needed, mark it as an assumption.
+- It must be possible to break it. A value worked out from its limit can never exceed it, so nothing is checked. Write the decision as a value and the limit as a constraint.
+- Check a promise twice: when it is made (is it backed by anything, counting what is already promised?) and when it is due (was it kept?). The first finds the bad decision, the second only its result.
+- Slow or expensive is not broken. Keep optimization apart from what must hold.
+- Make things wait for each other only where one really needs the other. "Prepare it beforehand" does not mean "as early as possible", and work that can go on side by side should.
+
+## 7. Failures
+
+- Keep a failed job apart from a failed system. One bad item goes aside and the rest goes on; a broken machine may stop everything. They need different answers.
+- Work done by hand next to the system is expected, not a fault. Decide how the system hears of it.
+- Ask what is left half done: after a restart, who finishes the move that was interrupted, and who knows where the thing is now?
+- Partial success is a state too. If half can go ahead, say what the other half is now, and who still knows that they belong together.
+- Say early that a promise cannot be kept. Others can often still help, and that is cheaper than failing at the moment it is due.
+- Ask who notices. A step that waits for something that never comes waits in silence.
+
+## 8. Scenarios
+
+- One rich, normal case first, through every module, from how things come into being to how they end.
+- Then failures, each changing one thing: a decision, its timing, somebody who is not told, something done by hand, a partner who says no.
+- Look where two decisions meet: the last one wanted twice, cancelling while the work is under way, the same capacity promised to two parties, a reservation that runs out.
+- A scenario shows something about the design. One that only shows that a constraint works is a test.
+- Keep the cast small and give each person a habit (the ordinary one, the one who is always late).
+
+## 9. When a run shows a problem
+
+First ask whether the problem exists in the real system, or only in the model. A missing message or connection may be a gap in what you wrote. Then offer the designer choices with their price, for example:
+
+| Way out | What it costs |
+|---|---|
+| Tell whoever decides | The news can be late or lost; the receiver has to understand it |
+| Let them look it up when deciding | They depend on the owner, and on its data |
+| Move the decision to where the knowledge is | That module gets more to do and to know |
+| Reserve first, confirm later | Reservations run out, and somebody has to free them |
+| Let it happen and make it good afterwards | Somebody has to notice, and somebody pays |
+| Accept the risk | Write down who agreed, and why it is rare or cheap |
+
+## 10. Comparing designs
+
+Run the same scenarios on both, and compare:
+- which constraints break, and after which mistake;
+- how many topics each module has to know, and how many modules know each topic;
+- which copies exist, and how old they can get;
+- what would have to change if a likely thing changed (another partner, a second site).
+
+Fewer topics per module is a hint, not a score. A design with one more topic can be better because its modules have clearer jobs.

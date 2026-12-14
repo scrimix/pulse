@@ -20,34 +20,53 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 
 1. **Modules are defined from the outside, never implemented.** For each module, write down what it decides (in words), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories of who tells whom what. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
-3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and a battery told to discharge until empty stops at zero.
-4. **One owner per fact, as a heuristic.** The world owns physical facts, and modules own what they decide and remember. A module's own record of someone else's fact is a declared copy (`mirrors`), and the run measures its drift. A read outside declared knowledge is a question for the designer, not a verdict: a deliberate cross-check (a bedside safety check) may be right, and then the need should be declared.
+3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.
+4. **One owner per fact, as a heuristic.** The world owns physical facts, and modules own what they decide and remember. A module's own record of someone else's fact is a declared copy (`mirrors`), and the run measures its drift. A read outside declared knowledge is a question for the designer, not a verdict: a deliberate cross-check may be right, and then the need should be declared.
 5. **State assumptions and mark holes.** Do not invent domain policy silently. Write it in a comment as an assumption or a hole, and say it in your answer.
 6. **Problems come from interactions.** Look for locally reasonable decisions, made on partial or stale knowledge and contending for shared resources, that add up to a broken constraint. That is what scenarios should provoke.
 
 ## Process
 
-1. **Frame it.** Ask for, or propose, the system boundary, its modules and the constraints that matter: safety, resources, obligations with deadlines, quality. A real system has many modules; keep each at the level of what it decides and knows, never how it is built. Find out how the real system works before modeling it (who checks what, where, against which copy). Ask which decision the user is unsure about. That is the one to make executable first.
-2. **Sketch the system file.** Entities, devices (only if something acts over time), what there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints. Keep it small. A comment above each module says what it decides, in words.
-3. **Write one clean scenario** where the design works, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong, to provoke exactly one finding.
-4. **Run, read and revise.** Run every scenario. For each finding, decide whether it is a design flaw (revise the design, and tell in `history.md` what the run showed and what changed) or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
-5. **Report** what ran and what it showed, the design question each finding raises, and the assumptions and holes.
+1. **Frame it.** Find out how the real system works before modeling it: who decides what, where, on which information. Read the user's code or documents if there are any, look the domain up, and ask about what only they know. Agree on the boundary, the modules and the few constraints that matter. Ask which decision they are unsure about; that is the one to make executable first. Do not hold the sketch back for a long list of questions: a wrong sketch is quickly corrected, so assume, mark the assumption, and show it.
+2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it decides.
+3. **Write one clean scenario**, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong.
+4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
+5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
+6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
+7. **Keep the history.** In the model's `history.md`: what each sketch got wrong, how it was found (a run, or the designer's words), what changed and what was rejected. Corrections by the designer are the most valuable part, since no run would have found them. The `.pulse` files describe the current design, so do not repeat it there.
 
-Start with the language reference: [references/language.md](references/language.md). For a sense of the grain, see the worked examples in [references/examples.md](references/examples.md). Before showing a model to anyone, check it against [references/mistakes.md](references/mistakes.md): a clean run does not mean the model is right.
+Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`.
+
+## What to read
+
+| File | When |
+|---|---|
+| [references/language.md](references/language.md) | before writing or reading `.pulse` files |
+| [references/design.md](references/design.md) | before cutting a system into modules, reviewing a design, or proposing a fix |
+| [references/shop.md](references/shop.md) | before a first model: a complete example and how it evolved |
+| [references/mistakes.md](references/mistakes.md) | before showing a model to anyone |
 
 ## Running models
 
-Models are run by the Pulse runtime, which lives in the Pulse repository. Find it in this order:
-1. Inside the Pulse repo itself: `pnpm scenario <scenario file> [Name | --all] [--brief]`, `pnpm parse <scenario file>`, `pnpm format`.
-2. Elsewhere, with a local checkout of the Pulse repo whose path is in `$PULSE_HOME` (or that the user names). Node ≥ 22.18 is needed, with no install step:
-   ```sh
-   node "$PULSE_HOME/scripts/parse-pulse.mjs"    path/to/scenarios/x.pulse         # static findings
-   node "$PULSE_HOME/scripts/run-scenario.mjs"   path/to/scenarios/x.pulse --all --brief
-   node "$PULSE_HOME/scripts/format-pulse.mjs"   path/to/*.pulse                   # format in place
-   ```
-3. If no runtime is available, still write the model, check it by hand against the rules above, and **say plainly that it was not run**. Do not present expected findings as results.
+The runtime is in the Pulse repository, and runs with Node 22.18 or later, without an install step. Adding the plugin's marketplace also put a copy of the repository on this machine. Find it once:
 
-Always parse before running, and format after editing.
+```sh
+for d in "$PULSE_HOME" . "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/pulse"; do
+  [ -f "$d/scripts/run-scenario.mjs" ] && (cd "$d" && pwd) && break
+done
+```
+
+Then, with that path for `PULSE`:
+
+```sh
+node PULSE/scripts/parse-pulse.mjs  design/x/scenarios/y.pulse                 # static findings
+node PULSE/scripts/run-scenario.mjs design/x/scenarios/y.pulse --all --brief   # or the name of one scenario
+node PULSE/scripts/format-pulse.mjs design/x/*.pulse design/x/scenarios/*.pulse   # always name the files
+```
+
+Parse before running, and format after editing. Treat that copy as read-only: updating the plugin replaces it.
+
+If nothing is found, the marketplace may have been added from a local folder: its `installLocation` is in `plugins/known_marketplaces.json` in the same configuration folder. Otherwise offer to clone `https://github.com/scrimix/pulse` and ask first. Without a runtime, still write the model, check it by hand, and **say plainly that it was not run**. Do not present expected findings as results.
 
 ## Reading a run
 
@@ -59,11 +78,12 @@ Per scenario (`--brief` shortens the trace):
 - **Status changes that do not fit**: a message reached a thing in a state it does not move.
 - **Drift**: a module's copy disagreed with the modelled world. **Wrong copies used** are where it actually mattered.
 - **What each module has to know**, with the messages and data that make it so. A module that has to know everything, or a topic everybody has to know, is worth a look.
-- **Data used by each module**: declared against used. "unused" means over-knowledge, or a scenario that does not exercise it.
+- **Data used by each module**: declared against used. "unused" means over-knowledge, a scenario that does not exercise it, or a decision made without looking at what it depends on. Ask which before deleting the declaration.
 - **Knowledge distribution**: for each thing, how many of its facts each module read or wrote.
 
 ## Pitfalls that cost time
 
+- People are checked like modules: "names Dune1, which nobody told Ann about" asks how Ann found it. Play that step (somebody shows it, or they look it up) if it matters to the design.
 - A device that emits messages is waited for: its line must have the values it really says. If a story is stuck, look in the trace for what the device said instead.
 - Two stories waiting for the same words get them in the order the stories began.
 - What a robot says when it puts something down is not that it is free. Wait for the message that says it is free before telling it the next thing.
@@ -77,4 +97,4 @@ Per scenario (`--brief` shortens the trace):
 
 Model how the system really works first: how the people and systems in that industry actually behave, where checks happen, what crosses each interface. Never time or shape a scenario around a language limitation; a model bent that way produces findings about the language, not the system.
 
-If the domain needs something Pulse cannot say (module roles with many instances, entity supertypes, waiting for whichever comes first, tolerances on copies), do not bend the model into something misleading. Model the smallest honest version, list the gap as a finding, and, if you are in the Pulse repo, add it to the generalization backlog in `docs/design.md`. Prefer general primitives over domain keywords, and add one only when an example needs it.
+If the domain needs something Pulse cannot say (module roles with many instances, entity supertypes, waiting for whichever comes first, tolerances on copies), do not bend the model into something misleading. Model the smallest honest version, list the gap as a finding, and, if you are in the Pulse repository itself, add it to the generalization backlog in `docs/design.md`. Prefer general primitives over domain keywords, and add one only when an example needs it.

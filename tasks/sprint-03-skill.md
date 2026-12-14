@@ -2,15 +2,15 @@
 
 **Goal.** A skill that lets Claude design systems with Pulse in any project, written last, once the language and the examples from sprints 1 and 2 have settled. Installable without cloning this repo.
 
-**Status.** todo. A first draft exists in `plugins/pulse` (written early, before the large examples); this sprint rewrites it from what sprints 1 and 2 taught.
+**Status.** doing. Rewritten on 2026-12-14; a trial by somebody else in a project of their own is still missing.
 
 ## Tasks
 
 | Id | Task | Status |
 |---|---|---|
-| S3.1 | Rewrite `SKILL.md` from the settled process: find out how the real system works, draft the boundary, ask the designer for policy and fixes, run, report findings and their limits | todo |
-| S3.2 | Language reference regenerated against the final syntax (every construct the large examples use) | todo |
-| S3.3 | Worked examples: the large systems from sprint 1, one paragraph each on what they show | todo |
-| S3.4 | Running models outside this repo: decide how a project gets the runtime (`PULSE_HOME` checkout today, or a published package). **Decision:** publish a package or not | todo |
-| S3.5 | Try the skill in a fresh project on a system nobody has modeled before, and fix what it gets wrong | todo |
-| S3.6 | Plugin metadata (`author`), `claude plugin validate`, install instructions | todo |
+| S3.1 | `SKILL.md` rewritten around the settled process; design guidelines in `references/design.md` and `references/mistakes.md`, drawn from the histories of all four models without their domains (the designer's call) | done, for review |
+| S3.2 | Language reference checked against every construct the large examples use. It was kept up to date with the language and was enough to write the trial model; not checked construct by construct | todo |
+| S3.3 | Worked example: only the online shop (`references/shop.md`), the designer's call; the other three come later | done |
+| S3.4 | Running models outside this repo. **Decided by Claude, for review:** no package. Adding the marketplace clones this repository, so the runtime and the shop are already there, and the skill finds them. Not done: a bundled runtime inside the skill, which would be a generated copy to keep in step | done |
+| S3.5 | Try the skill in a fresh project on a system nobody has modeled before. Done once by its author (a library's reservations: no static findings, and the run found a kept copy lent to somebody else); a trial by a fresh session, then by another person, is still needed | doing |
+| S3.6 | Plugin metadata, `claude plugin validate`, install instructions | done |

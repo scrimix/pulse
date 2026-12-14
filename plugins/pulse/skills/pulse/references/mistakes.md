@@ -1,63 +1,89 @@
 # Mistakes an LLM makes in a model
 
-A clean run does not mean the model is right. Pulse finds where a model contradicts itself; a made-up system can be perfectly consistent. All of these ran without a finding, with every constraint doing its job, and were wrong. A person who knows the domain saw each in seconds.
+A clean run does not mean the model is right. Pulse finds where a model contradicts itself; a made-up system can be perfectly consistent. Nearly all of these were made in real models, and most ran without a finding. People who knew the domain saw them in seconds.
 
-## A field that exists only so a constraint can be written
-`Patient.reactsTo`: what the patient really reacts to. Nobody has that data.
-**Ask:** who wrote this down, where, and when? No answer: the field goes.
+## Making things up
 
-## Adding a receiver to silence a finding
+**An invented process**, because it sounds right. **Do:** follow one real system, read its own instructions, and name the sources in `history.md`. Writing from memory gives the right shape and wrong details.
+
+**A field that exists only so a constraint can be written**, such as "what is really true" when nobody has that data. **Ask:** who wrote this down, where, and when? No answer: the field goes.
+
+**An actor or a delay added to produce a failure.** **Ask:** would this role exist if the failure were not wanted? Real failures are in the contracts and instructions.
+
+**A model built around one finding.** It shows the point and nothing of how the business works. **Ask:** would somebody who does this for a living recognise their day?
+
+**A guess that is not marked as one.** Merging two systems, the order of two steps, a number. **Do:** list it as an assumption, also when it seems obvious.
+
+**A gap in the model taken for a fact about the world.** "It cannot get there", because no connection was written down. **Ask:** is it impossible, or only slow, or only missing here?
+
+## Silencing findings instead of answering them
+
+**Adding a receiver** because the run says nobody told X:
+
 ```
-Doctor -> SickNoteWritten(AnnNote, 5) -> Ann, Employer, Insurance     // wrong
-Doctor -> OpenSickLeave(AnnLeave, 1, 5) -> HealthInsuranceFund        // the others look it up there
+Clerk -> RequestApproved(AnnRequest) -> Ann, Finance, Manager, Archive     // wrong: nobody writes to them all
+Clerk -> RecordApproval(AnnRequest) -> Register                            // the others look it up there
 ```
-"Nobody told X about it" is a question about the real world: how does X find out? Often X looks it up in a shared register, or somebody else tells X.
-**Ask:** would this person really contact that person, and through what?
 
-## Talking to a module because it is the only one of its kind
+**Ask:** how does X really find out?
+
+**Deleting what the run calls unused.** A seller who never looks at what is available is a hole in the decision, not a declaration too many. **Ask:** should it have been used here?
+
+**A second message for the same fact**, with the same fields, to get around a finding. **Ask:** does anybody act differently on the two? A comment that defends a design is a sign the design is wrong.
+
+**Explaining a finding away.** If the tool seems wrong, find out why; it may be pointing at a value that came from nowhere.
+
+**Working out a decision from its limits**, so that it can never break them. The run turns clean because nothing is checked any more.
+
+**Changing the inputs so that a scenario still shows something.** It can be right, but say so.
+
+## Skipping the hard part
+
+**Talking to a module because it is the only one of its kind.** The model has one `Supplier`; the world has hundreds. **Ask:** which one, who chooses it, and how do they find it? That search is often the hard part.
+
+**A module that knows without being told**, as if it had eyes. **Ask:** which message or reading brought it this? The same goes for a price, a total or a status that a line simply quotes.
+
+**The result typed into the scenario.** "20 are missing", when nobody counted. **Ask:** who measures this, and who compares it with what was agreed?
+
+**Commands at times and sizes worked out by hand.** They hide the module that should have decided them. **Ask:** who decides this, and on what?
+
+**Starting in the middle.** Records, accounts and carts that simply exist. **Ask:** how did this come to exist, how is it corrected, and how does it end?
+
+## Mixing things up
+
+**What somebody says, written as a fact.**
+
 ```
-FamilyDoctor -> Refer(Ben, "an uneven heartbeat") -> Ben, Specialist              // wrong
-FamilyDoctor -> WriteReferral(BenReferral) -> HealthInformationSystem             // Ben then finds a specialist
+Ann -> PumpIsBroken(Pump1) -> Workshop                                     // wrong
+Ann -> ReportProblem(AnnReport, "it hums and gives no water") -> Workshop
+Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // what the workshop thinks
 ```
-The model has one `Specialist`; the world has hundreds, and the doctor does not choose one.
-**Ask:** which one, who chooses it, and how do they find it? That search is often the hard part.
 
-## What somebody says, written as a fact
-```
-Ben -> HasIllness(Ben, Asthma) -> FamilyDoctor                                    // wrong
-Ben -> AskForVisit(BenFirstVisit, "short of breath, had asthma as a child") -> FamilyDoctor
-FamilyDoctor -> TellSuspicion(BenAsthma, Asthma) -> Ben                           // what the doctor thinks
-```
-There are three things here: what is true, what somebody says, and what somebody concludes. A model usually holds only the last two.
-**Ask:** whose words are these, and could they be wrong? Give each its own place. A conclusion nobody is sure of yet needs a status: suspected, confirmed, ruled out.
+**Ask:** whose words are these, and could they be wrong? Give what is said and what is concluded a place each.
 
-## Two messages for one fact
-`HasIllness` for saying it and `SendReport` for writing it, with the same fields.
-**Ask:** does anybody act differently on the two? A comment that defends a design is a sign the design is wrong.
+**Two kinds of trouble treated as one**, because they came up in the same answer: a failed job and a broken plant. **Ask:** what stops, and what goes on?
 
-## Starting in the middle
-Records, accounts and carts that simply exist.
-**Ask:** how did this come to exist, how is it corrected, and how does it end?
+**One after the other, where only one step needs the other.** **Ask:** what exactly is this waiting for?
 
-## An invented process
-An insurance that pays every day, because "insurance pays sick leave" sounds right.
-**Do:** pick one real system, read its own instructions for the people who use it, and name the sources in `history.md`. Those instructions also list the real failures. Simplify by leaving things out and saying so, never by making something up.
+**Two systems merged into one module**, because they belong to the same owner. **Ask:** are these separate in reality?
 
-## Many small examples instead of one real case
-Four patients, eleven scenarios, one point each. Every one looks fine, and none shows how the parts meet.
-**Do:** follow one case from its first contact to its last payment, through every module, with more than one thing going wrong on the way.
+**A catch-all thing** (a time slot, a row, a file) that holds the numbers of several modules. Splitting who writes which field does not cure it; the things need their own names.
 
-## Two systems merged into one module
-A health insurance fund that also keeps the prescriptions, because both are "national".
-**Ask:** are these separate systems in reality? If you merge them anyway, list it as an assumption.
+**Arguing from what something is instead of what it does.** A person who moves things is a device in a model, like a robot arm.
 
-## A module or a field that nothing depends on
-A specialist who writes a diagnosis nobody reads.
-**Ask:** what goes differently without it? Nothing: remove it. Or, more often, its real job was given to somebody else by mistake.
+## Wrong size
 
-## The special case instead of the common one
-A hospital ward with antibiotics, when the domain is mostly prescriptions and sick leave.
-**Ask:** what happens here a thousand times a day? Start there.
+**Many small examples instead of one real case.** Each looks fine, and none shows how the parts meet. **Do:** follow one case through every module, with more than one thing going wrong on the way.
 
-## Keep the mistakes
-When a person corrects a model, add it to the model's `history.md`: the wrong lines, what was wrong, the person's words, the fix. Do not quietly overwrite it.
+**A module or a field that nothing depends on.** **Ask:** what goes differently without it? Nothing: remove it. Or, more often, its real job was given to somebody else by mistake.
+
+**The special case instead of the common one.** **Ask:** what happens here a thousand times a day? Start there.
+
+**A module that does everything**, because its name allowed it.
+
+## When the designer corrects you
+
+- Fix the structure, not only the line they pointed at. A question about a name or one odd message is usually about the design behind it.
+- Do not defend the model first. Ask what is true in their world.
+- When one answer covers several things, take them apart before building on it.
+- Add it to the model's `history.md`: the wrong lines, what was wrong, the designer's words, the fix. Do not quietly overwrite it.

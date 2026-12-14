@@ -1,5 +1,10 @@
 {
   "name": "pulse",
-  "version": "0.1.0",
-  "description": "Design a system by running a sketch of it: write a Pulse model (modules, knowledge, constraints, example decisions), run it, and let broken constraints, knowledge violations and drifting copies show where the architecture is wrong."
+  "version": "0.2.0",
+  "description": "Design a system by running a sketch of it: write a Pulse model (modules, knowledge, constraints, example decisions), run it, and let broken constraints, reads outside declared knowledge and drifting copies show where the design contradicts itself.",
+  "author": {
+    "name": "scrimix"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/scrimix/pulse"
 }

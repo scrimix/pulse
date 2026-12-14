@@ -1,22 +1,32 @@
 # Pulse skill for Claude Code
 
-Teaches Claude the Pulse process. Sketch a system as modules with owned knowledge, messages and constraints, play example decisions in scenarios, run them, and revise the design from what breaks. The skill holds the process, the language reference and worked examples, so it works in any project.
+Teaches Claude to design a system with you: sketch it as modules with their knowledge, messages and constraints, play example decisions in scenarios, run them, and revise the design from what breaks.
 
-## Install in another project (no clone)
+## Install
+
+In Claude Code, in any project:
 
 ```
-/plugin marketplace add <owner>/pulse        # this repository on GitHub, or a local path to it
+/plugin marketplace add scrimix/pulse
 /plugin install pulse@pulse
 ```
 
-`/plugin marketplace update pulse` picks up new versions. To use it without the plugin system, copy `skills/pulse/` into `~/.claude/skills/pulse/` (all your projects) or into a project's `.claude/skills/pulse/`.
+Then ask for it in your own words ("help me design how orders and stock work together", "who should own this data?"), or type `/pulse:pulse`.
 
-## Running models
+The first command copies this repository to your machine, and the second installs the skill from it. The skill runs models with the runtime in that copy. You need Node 22.18 or later, and nothing else to install.
 
-Writing models needs nothing. Running them needs the Pulse runtime, which is in this repository, with Node 22.18 or later and no install step. Point `PULSE_HOME` at a checkout:
+`/plugin marketplace update pulse` fetches a new version, and `/plugin update pulse@pulse` installs it.
 
-```sh
-node "$PULSE_HOME/scripts/run-scenario.mjs" path/to/scenarios/x.pulse --all --brief
-```
+## What is in it
 
-Without a runtime, Claude writes and reviews the model and says that it was not run.
+| File | Holds |
+|---|---|
+| `skills/pulse/SKILL.md` | the process, how to run a model and how to read a run |
+| `skills/pulse/references/design.md` | guidelines for designing a system well |
+| `skills/pulse/references/language.md` | the language |
+| `skills/pulse/references/shop.md` | a worked example, the online shop |
+| `skills/pulse/references/mistakes.md` | what an LLM gets wrong in a model |
+
+## Releasing a change
+
+`.claude-plugin/marketplace.json` at the top of this repository makes it a marketplace, a list of plugins to install from. To release: change the skill, raise `version` in `.claude-plugin/plugin.json` (without a new version nobody gets the update), and push to `main`. Inside this repository the skill is used directly, through `.claude/skills/pulse`.
