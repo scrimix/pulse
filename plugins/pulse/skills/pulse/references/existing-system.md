@@ -11,6 +11,8 @@ Unless they already said, ask one question first:
 - **Where today's design fails**: model the part as it is, and play the cases that break it.
 - **Both**: today's design first, then a better one, on the same scenarios.
 
+Before choosing what to model, list what the product is about in its users' words: the things they handle, and who may do what with them. The part with the most intricate code is not always the part with the most important decisions.
+
 Then pick one flow that crosses several parts (an order from placing to refund) instead of the whole repository. If they want everything, start with the most important flow and widen it.
 
 ## 2. Read for design, not for structure
@@ -19,6 +21,7 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 |---|---|---|
 | Things and their states | tables, types, status enums, the code that changes a status | `entity`, `lifecycle` |
 | Who writes a fact | every place that saves it, jobs, scripts and admin screens too | `writes`; several writers are a finding |
+| Who removes it | delete handlers, cascading deletes in the database, clean-up jobs | `writes` in another's data, easy to miss because no code calls it |
 | Who looks at it | queries, calls to other parts, joins into others' tables | `reads` |
 | Copies | caches, duplicated columns, synced tables, search indexes | a field `from` a message, or `mirrors` |
 | Who tells whom | calls, events, queues, webhooks, emails | story lines |
@@ -26,7 +29,9 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Rules | validations, database constraints, tests, error messages | constraints |
 | Trouble they have had | retries, reconciliation jobs, "fix" scripts, comments, the git history | scenarios |
 
+- For a first list of modules, go through the files and folders and ask what each one decides, instead of starting from what is deployed (browser, server, database). A large codebase has many decisions, and its file names often hint at them. These are candidates: merge, split and rename them by what they decide.
 - Modules are the parts that decide, which need not be the folders or services. Two services that only decide together are one module; one service with two jobs may be two. Say where the model's cut differs from the code's.
+- One file can hold the decisions of several modules, and one decision can be spread over many (an access check repeated everywhere, a rule inside a query about who sees what).
 - Leave out frameworks, storage, formats, and layers that only pass data on.
 - Names in code can be old or wrong. Use the word the business uses, and note the code's name.
 - Follow one case through the code from end to end. A description of the architecture says what was intended; the code says what happens.
@@ -37,7 +42,7 @@ Turn what you found into what the business needs, in its own words: "a customer 
 
 Code shows what happens, not why, nor whether it should. A few questions are usually enough:
 - Is this rule wanted, or did it just end up this way?
-- These two places disagree. Which one is right?
+- These two places disagree (two parts of the code, or the code and its documents). Which one is right?
 - What do people do by hand around the system?
 - What must never happen, whether or not the code prevents it?
 

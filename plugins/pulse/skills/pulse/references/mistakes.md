@@ -73,6 +73,8 @@ Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // wh
 
 ## Wrong size
 
+**The clever mechanism instead of the system.** Synchronising, queues or retries are the interesting part of the code, so the model becomes one thing, a sender and a receiver, with a rich protocol between them. It runs, it even finds races, and what the system is for is missing. **Ask:** which things would its users name, and are they here? Of the mechanism, keep what changes a decision: who records what, who is told, and how old it can be.
+
 **Many small examples instead of one real case.** Each looks fine, and none shows how the parts meet. **Do:** follow one case through every module, with more than one thing going wrong on the way.
 
 **A module or a field that nothing depends on.** **Ask:** what goes differently without it? Nothing: remove it. Or, more often, its real job was given to somebody else by mistake.

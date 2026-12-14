@@ -29,9 +29,13 @@ Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge an
 
 A module is worth having when it **decides** something and can keep the reasons to itself.
 
+- To find them, imagine the system as a company without computers: which jobs would there be, and what would each one decide and keep records of? Write down more candidates than you need, then merge those that only decide together.
+- Compare the number with the size of the system. Two modules for a large product means that most of its decisions are hidden inside them; five to ten is common for a whole product. It is a hint, not a target: each one still needs a decision of its own.
 - Say its decision in one sentence. An "and" in it often means two modules, above all when the two parts run on different clocks (a day ahead and by the minute) or change for different reasons.
 - A module that only passes on or shows others' data decides nothing, and can go.
 - Follow stages of the work or kinds of decision, not the organisation chart, screens or technical layers.
+- Where a part runs (browser, server, device) is not a decision. If the modules are named after places to run and all the complexity is in the messages between them, you have drawn the transport. Ask what is decided on each side.
+- Who gets to see or hear what is a decision too, often with rules about privacy and roles. Give it an owner instead of hiding it in the delivery.
 - Look at what each module has to know. One that has to know every topic does several jobs. A topic that every module has to know is cut in the wrong place, or its messages carry too much.
 - Check that a split really moves knowledge. A central planner divided into a planner and a helper still knows everything: the same problem under another name. Giving each stage its own decisions usually works better.
 - Choices that depend on each other belong in one module, and that module must be told what the choice rests on.
@@ -49,6 +53,7 @@ A module is worth having when it **decides** something and can keep the reasons 
 - A place filled again says that something is there, not which thing. Know where identity really comes from.
 - What is true, what somebody said, and what somebody concluded are three facts with three sources. An uncertain conclusion has a status: suspected, confirmed, ruled out.
 - Two lists of the same thing, each right about what it was told, can disagree for ever if nobody compares them. Say who does, or that nobody does.
+- For everything that can be deleted, ask what hangs on it, who owns that, and how they hear of it. Some of it goes too; a record of what happened (time spent, money paid) often has to stay.
 - Remember what went wrong with a thing. A record that forgets a failure offers the same thing again, and it fails again.
 
 ## 5. Messages
@@ -85,6 +90,7 @@ A module is worth having when it **decides** something and can keep the reasons 
 - One rich, normal case first, through every module, from how things come into being to how they end.
 - Then failures, each changing one thing: a decision, its timing, somebody who is not told, something done by hand, a partner who says no.
 - Look where two decisions meet: the last one wanted twice, cancelling while the work is under way, the same capacity promised to two parties, a reservation that runs out.
+- When two things race, play both orders. If the result is bad either way, the order is not the problem. If it depends on the order, ask what decides it in reality, and do not let the scenario choose silently.
 - A scenario shows something about the design. One that only shows that a constraint works is a test.
 - Keep the cast small and give each person a habit (the ordinary one, the one who is always late).
 
