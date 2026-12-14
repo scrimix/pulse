@@ -1,9 +1,9 @@
 // Data flow: people, devices and modules, a line between those who talk, and
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
-import { partyOf, type Model } from '../core/model';
-import { isTold, type Run, type State, type TraceEvent } from '../core/runtime';
-import { deepEqual, isRef, show, type Ref, type Value } from '../core/values';
+import { partyOf, type Model } from '../core/model.ts';
+import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
+import { deepEqual, isRef, show, type Ref, type Value } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

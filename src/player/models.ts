@@ -1,9 +1,7 @@
-// Every model under src/models: each file in a `scenarios` folder, with the system and
-// layout files in the folder above.
+// The models to choose from: each file in a `scenarios` folder, with the system and layout files in the folder above.
+// The player does not know where they are; whoever serves it hands them over (`scripts/play.mjs`).
 
-import type { Sources } from '../core/compile';
-
-const files = import.meta.glob<string>('../models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
+import type { Sources } from '../core/compile.ts';
 
 /** The files a scenario file can name: those in its folder, and those above a `scenarios` folder as `../name`. */
 export function besides(all: Record<string, string>, folder: string): Record<string, string> {
@@ -14,13 +12,11 @@ export function besides(all: Record<string, string>, folder: string): Record<str
 
 export interface ModelEntry { id: string; label: string; sources: Sources }
 
-export const models: ModelEntry[] = Object.keys(files)
+/** Files by path (`shop/scenarios/ann-buys.pulse`) → one entry per scenario file. */
+export const modelEntries = (files: Record<string, string>): ModelEntry[] => Object.keys(files)
   .filter((path) => path.includes('/scenarios/'))
-  .sort((a, b) => Number(b.includes('/furniture/')) - Number(a.includes('/furniture/')) || a.localeCompare(b))
-  .map((path) => {
-    const folder = path.slice(0, path.lastIndexOf('/') + 1);
-    const local = besides(files, folder);
-    const scenarioFile = path.slice(folder.length);
-    const id = path.replace('../models/', '');
-    return { id, label: id.replace('/scenarios/', '/').replace(/\.pulse$/, ''), sources: { files: local, scenarioFile } };
+  .sort((a, b) => a.localeCompare(b))
+  .map((id) => {
+    const folder = id.slice(0, id.lastIndexOf('/') + 1);
+    return { id, label: id.replace('/scenarios/', '/').replace(/\.pulse$/, ''), sources: { files: besides(files, folder), scenarioFile: id.slice(folder.length) } };
   });

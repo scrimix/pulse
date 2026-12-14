@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { compile, scenarioNames } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
 import { knowledgeTable } from '../src/player/knowledge';
-import { models } from '../src/player/models';
+import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { furniture, unnoticed, runModel } from './helpers';
+import { furniture, modelFiles, unnoticed, runModel } from './helpers';
+
+const models = modelEntries(Object.fromEntries(Object.entries(modelFiles).map(([path, text]) => [path.replace('../src/models/', ''), text])));
 
 /** Minimal stand-in for an SVG element: the views only set attributes and innerHTML. */
 function fakeSvg() {
@@ -42,7 +44,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual([...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'energy/summer-day-goes-wrong', 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
+    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {

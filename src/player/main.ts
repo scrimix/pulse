@@ -1,16 +1,19 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
-import { fmt } from './time';
-import { compile, scenarioNames, type Sources } from '../core/compile';
-import { knowledgeTable } from './knowledge';
-import { isTold, simulate, type Run } from '../core/runtime';
-import { show } from '../core/values';
-import { models } from './models';
-import { renderState } from './state';
-import { messageText, renderStories } from './stories';
-import { hasFloor, renderLive, renderStatic } from './world';
+import { fmt } from './time.ts';
+import { compile, scenarioNames, type Sources } from '../core/compile.ts';
+import { knowledgeTable } from './knowledge.ts';
+import { isTold, simulate, type Run } from '../core/runtime.ts';
+import { show } from '../core/values.ts';
+import { modelEntries } from './models.ts';
+import { renderState } from './state.ts';
+import { messageText, renderStories } from './stories.ts';
+import { hasFloor, renderLive, renderStatic } from './world.ts';
 
-let sources: Sources = models[0].sources;
+/** The folder the player was opened on, as it is now. */
+const served: { folder: string; files: Record<string, string> } = await (await fetch('/models.json')).json();
+const models = modelEntries(served.files);
+let sources: Sources;
 type View = 'dataflow' | 'floor' | 'state';
 /** The open views, left to right: one, or two side by side. */
 let open: View[] = ['dataflow'];
@@ -310,14 +313,25 @@ panes.forEach((pane, k) => pane.querySelector('.views')!.addEventListener('click
 const modelSelect = $('model') as HTMLSelectElement;
 modelSelect.innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
 const select = $('scenario') as HTMLSelectElement;
+/** Says what is wrong instead of showing a run: a file that does not parse, or no models at all. */
+function broken(why: unknown) {
+  document.body.classList.toggle('broken', why !== undefined);
+  if (why !== undefined) $('scenario-doc').textContent = why instanceof Error ? why.message : String(why);
+}
+function tryLoad(name: string) {
+  try { load(name); broken(undefined); } catch (error) { broken(error); }
+}
 function pickModel(id: string, scenario?: string) {
   sources = models.find((m) => m.id === id)!.sources;
-  select.innerHTML = scenarioNames(sources).map((name) => `<option>${esc(name)}</option>`).join('');
-  if (scenario && scenarioNames(sources).includes(scenario)) select.value = scenario;
-  load(select.value);
+  select.innerHTML = '';
+  let names: string[];
+  try { names = scenarioNames(sources); } catch (error) { broken(error); return; }
+  select.innerHTML = names.map((name) => `<option>${esc(name)}</option>`).join('');
+  if (scenario && names.includes(scenario)) select.value = scenario;
+  tryLoad(select.value);
 }
 modelSelect.addEventListener('change', () => pickModel(modelSelect.value));
-select.addEventListener('change', () => load(select.value));
+select.addEventListener('change', () => tryLoad(select.value));
 $('play').addEventListener('click', () => {
   playing = !playing;
   $('play').textContent = playing ? 'Pause' : 'Play';
@@ -409,8 +423,20 @@ function box0() { return mainEl.getBoundingClientRect().top; }
   try { was = JSON.parse(localStorage.getItem('pulse.place') ?? '{}') ?? {}; } catch { /* start afresh */ }
   if (READING.includes(was.reading!)) reading = was.reading!;
   const model = models.find((m) => m.id === was.model) ?? models[0];
-  modelSelect.value = model.id;
-  pickModel(model.id, was.scenario);
-  if (model.id === was.model && select.value === was.scenario && Number.isFinite(was.t)) { t = Math.min(run.until, Math.max(BEFORE, was.t!)); frame(); }
+  if (model) {
+    modelSelect.value = model.id;
+    pickModel(model.id, was.scenario);
+  } else broken(`No models in "${served.folder}": a model has its scenario files in a folder called scenarios.`);
+  if (run && model?.id === was.model && select.value === was.scenario && Number.isFinite(was.t)) { t = Math.min(run.until, Math.max(BEFORE, was.t!)); frame(); }
 }
-window.addEventListener('pagehide', () => localStorage.setItem('pulse.place', JSON.stringify({ model: modelSelect.value, scenario: select.value, t, reading })));
+window.addEventListener('pagehide', () => run && localStorage.setItem('pulse.place', JSON.stringify({ model: modelSelect.value, scenario: select.value, t, reading })));
+
+// When a model or the player changes on disk, load the page again; it comes back to the same place.
+{
+  let seen: string | undefined;
+  setInterval(async () => {
+    const now = await fetch('/version').then((r) => (r.ok ? r.text() : undefined), () => undefined);
+    if (now !== undefined && seen !== undefined && now !== seen) location.reload();
+    seen = now ?? seen;
+  }, 1000);
+}

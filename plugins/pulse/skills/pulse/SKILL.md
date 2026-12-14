@@ -96,6 +96,20 @@ Parse before running, and format after editing. Treat that copy as read-only: up
 
 If nothing is found, the marketplace may have been added from a local folder: its `installLocation` is in `plugins/known_marketplaces.json` in the same configuration folder. Otherwise offer to clone `https://github.com/scrimix/pulse` and ask first. Without a runtime, still write the model, check it by hand, and **say plainly that it was not run**. Do not present expected findings as results.
 
+## Looking at a run in the player
+
+The player draws who talks to whom, plays a run message by message, and shows what each module knows. It opens any folder of models and follows changes to the files, so never copy or link models into the Pulse repository for it.
+
+The user runs it in their own terminal, so that they can start and stop it. Give them the command with the real path filled in, and do not start it yourself unless they ask:
+
+```sh
+node PULSE/scripts/play.mjs design          # the folder with the models, or one model
+```
+
+It prints the address (port 4317, or the next free one; `--port` picks one) and stops with Ctrl+C. In a dev container, VS Code usually forwards the port when the address is printed in its terminal. If the page does not open: add `--open`, which opens it through VS Code, or forward the port by hand in the Ports panel. If `scripts/play.mjs` is missing, the copy of Pulse is old and the marketplace has to be updated.
+
+Without a layout the player places the modules by itself. When the picture matters, write one (`x.layout.pulse` with a `diagram`).
+
 ## Colours in the editor
 
 The skill comes with a VS Code extension: colours and Format Document for `.pulse` files (no checking while typing). When the user asks for it, run `sh <this skill's folder>/scripts/install-editor.sh`, also inside a dev container, and tell them to run **Developer: Reload Window**. The first time they get `.pulse` files to read, mention it once; do not install it unasked. Rebuilding a dev container removes it, and then it has to be installed again.

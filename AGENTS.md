@@ -31,12 +31,12 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - `src/models/furniture`: the furniture line (system, layout, scenarios; devices on a floor).
 - `src/models/shop`: the online shop, told in stories (current sketch only; `history.md` tells the earlier ones). `src/models/energy`: a battery and a solar park that trade through one shared grid connection (a trader and a dispatcher; positions, schedules, calls and deliveries for periods of 15 minutes, continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.
 - `plugins/pulse`: the Pulse modeling skill, installable in other projects (see its README).
-- `src/player`: browser player (Vite, plain TS and SVG): any model; views: data flow diagram, floor (models with geometry), state, and the trace.
+- `src/player`: browser player (plain TS and SVG, served by `scripts/play.mjs` without a build): any folder of models; views: data flow diagram, floor (models with geometry), state, and the trace.
 - `test`: vitest.
 - `tasks`: sprints and tasks (the plan of work); see `tasks/README.md`.
 - `editors/vscode-pulse`: VS Code highlighting and formatting.
 
-`pnpm dev` runs the player, `pnpm test` runs the tests, `pnpm check` runs the type check, `pnpm scenario <scenario file> [Name | --all]` prints a run. `pnpm format` formats `.pulse` files. `pnpm shot [--model …] [--scenario …] [--view dataflow|floor|state] [--time t] [--out f.png]` screenshots the player (Chromium is installed by the dev container build); look at a view after changing it. Run it after editing them, since the tests fail on unformatted models.
+`pnpm dev` runs the player (`node scripts/play.mjs <folder>` for models elsewhere), `pnpm test` runs the tests, `pnpm check` runs the type check, `pnpm scenario <scenario file> [Name | --all]` prints a run. `pnpm format` formats `.pulse` files. `pnpm shot [--model …] [--scenario …] [--view dataflow|floor|state] [--time t] [--out f.png]` screenshots the player (Chromium is installed by the dev container build); look at a view after changing it. Run it after editing them, since the tests fail on unformatted models.
 
 ## Agent workflow
 - Work in small vertical slices. Read existing code before adding abstractions.

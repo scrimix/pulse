@@ -2,9 +2,9 @@
 // recorded is shown; positions between transitions are interpolated as the runtime defines them.
 // Robots are drawn as two fixed-length links (they bend, never stretch); gantries ride their rails.
 
-import type { Entity, Run } from '../core/runtime';
-import { fieldAt, positionOf, viewAt } from '../core/runtime';
-import { distance, isPoint, isRef, type Point } from '../core/values';
+import type { Entity, Run } from '../core/runtime.ts';
+import { fieldAt, positionOf, viewAt } from '../core/runtime.ts';
+import { distance, isPoint, isRef, type Point } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const pts = (path: Point[]) => path.map((p) => `${p[0]},${p[1]}`).join(' ');

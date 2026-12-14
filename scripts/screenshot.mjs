@@ -11,10 +11,10 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, a, k, all) 
 const out = resolve(args.out ?? 'shot.png');
 let server;
 let url = args.url;
-// Vite runs once per project: use `pnpm dev` when it is up.
+// Use `pnpm dev` when it is up.
 if (!url && await fetch('http://localhost:4317/').then((r) => r.ok, () => false)) url = 'http://localhost:4317/';
 if (!url) {
-  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', '4318', '--strictPort'], { cwd: resolve(import.meta.dirname, '..'), stdio: 'ignore' });
+  server = spawn(process.execPath, ['scripts/play.mjs', 'src/models', '--port', '4318'], { cwd: resolve(import.meta.dirname, '..'), stdio: 'ignore' });
   url = 'http://localhost:4318/';
 }
 try {

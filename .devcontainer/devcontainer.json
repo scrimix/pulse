@@ -18,7 +18,7 @@
   "postAttachCommand": "pnpm editor",
   "forwardPorts": [4317],
   "portsAttributes": {
-    "4317": { "label": "player (vite)", "onAutoForward": "notify" }
+    "4317": { "label": "player", "onAutoForward": "notify" }
   },
   "customizations": {
     "vscode": {

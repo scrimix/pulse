@@ -29,6 +29,16 @@ The first command copies this repository to your machine, and the second install
 | `skills/pulse/references/shop.md` | a worked example, the online shop |
 | `skills/pulse/references/mistakes.md` | what an LLM gets wrong in a model |
 
+## The player
+
+To look at a model in the browser, run this in a terminal of your project, with the folder your models are in:
+
+```sh
+node ~/.claude/plugins/marketplaces/pulse/scripts/play.mjs design
+```
+
+Open the address it prints. The page follows changes to the files; Ctrl+C stops it. In a dev container the port has to be forwarded: VS Code usually does it by itself, otherwise add `--open` or use the Ports panel. If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.
+
 ## Colours in VS Code
 
 The skill brings an extension with colours and Format Document for `.pulse` files. Tell Claude "install the Pulse editor extension"; this works in a dev container too. By hand: Extensions panel → ⋯ → Install from VSIX, with `skills/pulse/assets/pulse-language.vsix`.

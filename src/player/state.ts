@@ -2,10 +2,10 @@
 // field. What just changed is marked; a module's copy that disagrees with the modelled world shows what
 // the model says the world is.
 
-import { itemFor } from '../core/model';
-import { fieldAt, isTold, type Run, type State } from '../core/runtime';
-import { isRef, show, type Value } from '../core/values';
-import { showList } from './stories';
+import { itemFor } from '../core/model.ts';
+import { fieldAt, isTold, type Run, type State } from '../core/runtime.ts';
+import { isRef, show, type Value } from '../core/values.ts';
+import { showList } from './stories.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

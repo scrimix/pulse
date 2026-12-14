@@ -3,9 +3,9 @@
 // topic's own row has the messages about it that the module sends and hears, which is mostly why it
 // has to understand it; a thing's row has the fields the module writes, or reads from their writer.
 
-import { isCalculated, itemFor, mustKnow, refersTo, type Model } from '../core/model';
-import type { Run } from '../core/runtime';
-import type { Expr } from '../language/ast';
+import { isCalculated, itemFor, mustKnow, refersTo, type Model } from '../core/model.ts';
+import type { Run } from '../core/runtime.ts';
+import type { Expr } from '../language/ast.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

@@ -123,3 +123,7 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #tab-knowledge .reads { color: var(--teal); }
 #tab-knowledge .outside { color: var(--red); }
 #tab-knowledge .unused { opacity: .5; }
+
+/* Nothing to play: the header says why. */
+.broken .controls, .broken main, .broken .tabs, .broken .split { display: none; }
+.broken #scenario-doc { color: #ff8a80; white-space: pre-wrap; }
