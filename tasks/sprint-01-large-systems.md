@@ -17,7 +17,7 @@
 | Id | Task | Status |
 |---|---|---|
 | S1.1 | **Decision:** confirm the set of systems below, or replace some. *Decided by Claude, for review (2026-12-11): all five stay; the online shop goes first (most modules and flows, goods and money both)* | done |
-| S1.2 | **Online shop: orders, payment, delivery, returns**: catalog, pricing, checkout, payments, fraud, stock, warehouse, carrier, returns, customer service, accounting. Typical findings: overselling, a price that changed between cart and payment, a refund without a return, money and goods that do not add up. *`src/models/shop`: three sketches; sketch 3 separates knowledge of the domain (`knows`) from data access (`writes`, `reads`), with stories in `scenarios/`; sketch 2 has the delivery company and the payment provider as external modules behind a contract, fraud screening folded into the provider, and one scenario (`FiveCustomers`) in which each customer meets a typical problem, pinned in `test/domains.test.ts`; see `history.md`. **Decision pending review:** the boundary (eleven modules, order progress as three lifecycles, no order management module) and the stated policies (`ChargedAtListedPrice`, refunds on receipt, goodwill as store credit, invoices priced by accounting)* | done |
+| S1.2 | **Online shop: orders, payment, delivery, returns**: catalog, pricing, checkout, payments, fraud, stock, warehouse, carrier, returns, customer service, accounting. Typical findings: overselling, a price that changed between cart and payment, a refund without a return, money and goods that do not add up. *`src/models/shop`: sketch 3 separates knowledge of the domain (`knows`) from data access (`writes`, `reads`), with stories in `scenarios/`; earlier sketches are in git and in `history.md`* | done |
 | S1.3 | **Card payments**: merchant, payment processor, card network, issuing bank, fraud, authorization holds, clearing and settlement, chargebacks, ledger. Typical findings: a charge captured twice, an authorization hold that outlives the order, a chargeback against a settled payment | todo |
 | S1.4 | **Hospital medication, scaled up**: admissions, prescribing with its allergy check, lab results that change doses, pharmacy verification, dispensing, ward administration, allergy reconciliation, discharge. Keeps the current findings (free-text allergies, the interface down) | todo |
 | S1.5 | **Grid balancing, scaled up**: grid operator, local network operator (congestion), balancing market, aggregator, forecasting, a home energy manager per site, metering data hub, settlement | todo |
@@ -27,5 +27,5 @@
 
 ## Notes
 
-- The current small models stay until their large versions replace them, so the tests keep pinning their findings.
+- The small offboarding and medication models were removed (2026-12-14), and so were shop sketches 1 and 2: `history.md` and git keep them. S1.4 may become a wider healthcare model; S1.6 is in doubt.
 - At this size the views from sprint 2 will likely not be readable as they are; sprint 2 runs alongside.

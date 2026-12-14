@@ -39,7 +39,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', 'medication/medication', 'offboarding/offboarding', 'shop/sketch1/shop', 'shop/sketch2/shop', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
+    expect(models.map((m) => m.label)).toEqual(['furniture/furniture-line', 'energy/battery-fleet', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -57,9 +57,9 @@ describe('views for any model', () => {
     }
   }
 
-  test('a read outside declared knowledge is drawn orange, not red: Wiki reads the HR record', () => {
-    const m = models.find((x) => x.label === 'offboarding/offboarding')!;
-    const run = simulate(compile(m.sources, 'WikiAsksHR'));
+  test('a read outside declared knowledge is drawn orange, not red: Palletization watches the storage', () => {
+    const m = models.find((x) => x.label === 'furniture/furniture-line')!;
+    const run = simulate(compile(m.sources, 'PalletizationWatchesStorage'));
     const svg = element();
     renderDataflow(run, svg as unknown as SVGSVGElement, run.until);
     expect(svg.innerHTML).toMatch(/stroke="#ff9f43"[^>]*marker-end="url\(#df-bad\)"/);
@@ -183,17 +183,17 @@ describe('views for any model', () => {
   });
 
   test('the data flow lights up the modules that talk, and dims the rest on focus', () => {
-    const m = models.find((x) => x.label === 'shop/sketch2/shop')!;
-    const run = simulate(compile(m.sources, 'FiveCustomers'));
-    const placed = run.messages.find((x) => x.type === 'OrderPlaced')!;
-    expect([placed.from, placed.to]).toEqual(['Checkout', 'Stock']);
+    const m = models.find((x) => x.label === 'furniture/furniture-line')!;
+    const run = simulate(compile(m.sources, 'CabinetShift'));
+    const asked = run.messages.find((x) => x.type === 'GetSet')!;
+    expect([asked.from, asked.to]).toEqual(['Palletization', 'SetCatalog']);
     const svg = element();
-    renderDataflow(run, svg as unknown as SVGSVGElement, placed.time, { since: placed.time });
-    expect(svg.innerHTML).toMatch(/data-module="Checkout"><rect[^>]*fill="#3fd0c9"/);
-    expect(svg.innerHTML).toMatch(/data-module="Stock"><rect[^>]*fill="#3fd0c9"/);
-    expect(svg.innerHTML).not.toMatch(/data-module="Catalog"><rect[^>]*fill="#3fd0c9"/);
-    renderDataflow(run, svg as unknown as SVGSVGElement, run.until, { focus: ['Catalog'] });
+    renderDataflow(run, svg as unknown as SVGSVGElement, asked.time, { since: asked.time });
+    expect(svg.innerHTML).toMatch(/data-module="Palletization"><rect[^>]*fill="#3fd0c9"/);
+    expect(svg.innerHTML).toMatch(/data-module="SetCatalog"><rect[^>]*fill="#3fd0c9"/);
+    expect(svg.innerHTML).not.toMatch(/data-module="Shipping"><rect[^>]*fill="#3fd0c9"/);
+    renderDataflow(run, svg as unknown as SVGSVGElement, run.until, { focus: ['SetCatalog'] });
     expect(svg.innerHTML).toContain('class="dim"');
-    expect(svg.innerHTML).toMatch(/data-module="Stock" opacity=".45"/);
+    expect(svg.innerHTML).toMatch(/data-module="Shipping" opacity=".45"/);
   });
 });

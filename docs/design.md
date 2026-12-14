@@ -25,12 +25,10 @@ A model is two or three files. The furniture line:
 A system with no floor (records, messages, quantities) has no layout: its scenario file says `scenarios for "x.pulse" { … }`, and its devices and entities are declared in the scenarios. A layout can also be only an installed base and its partitions, with no geometry and no map (the battery fleet: batteries, and sites as areas).
 
 Other examples, each chosen because it breaks a furniture assumption:
-- [`offboarding/`](../src/models/offboarding/) (IT security): no layout, nothing moves. Every app keeps its own copy of whether an account may be served.
 - [`energy/`](../src/models/energy/) (energy): batteries whose charge changes continuously, an aggregator that sells their flexibility on readings 30 minutes apart, and a home that uses the same battery.
-- [`shop/`](../src/models/shop/) (online retail): one folder per sketch, and a [history](../src/models/shop/history.md) of how the design evolved.
+- [`shop/`](../src/models/shop/) (online retail): told in stories, with a [history](../src/models/shop/history.md) of how the design evolved.
 
 Each model folder has a `history.md`: how its design evolved and what its runs found.
-- [`medication/`](../src/models/medication/) (healthcare): no layout. A hospital whose pharmacy runs its own system: the allergy list lives in the EHR and, through an interface, in the pharmacy's profile, and it is checked three times (ordering, pharmacist verification, bedside barcode check).
 
 Commands: `pnpm scenario src/models/furniture/furniture-line.scenario.pulse [Name | --all] [--brief]` prints the trace, violations and knowledge usage; `pnpm parse <scenario file>` prints static findings; `pnpm format` formats every `.pulse` file (a test fails on unformatted files); `pnpm dev` opens the player.
 
@@ -194,7 +192,8 @@ Added for these examples (2026-12-11), as general primitives: `now()`, `sum`, `m
 12. **Constraints have no same-instant exemption.** A constraint broken between two events at one instant (a refund recorded, its credit note one message later) is reported, while a copy updated at the same instant is not a drift.
 
 - **External systems are modules behind a contract** (2026-12-11): a partner system (a delivery company, a payment provider) is a module with its own knowledge; only references cross (an order number, a tracking number), so the static leak check catches a record sent across. Its equipment (couriers) is devices. Rejected: the partner as one of the system's modules (records cross as if one database) and as a world device (it has knowledge).
-- **A model keeps its sketches** (2026-12-11): each sketch is its own folder (`shop/sketch1`, `shop/sketch2`) with a `history.md` beside them saying how the design evolved and which problems and decisions each step found; tests pin the findings of every sketch, so an earlier one cannot rot. Rejected: one model rewritten in place (the design process disappears).
+- **Only the current sketch is kept** (2026-12-14): a model's `history.md` tells how the design evolved and what earlier sketches found; git keeps the files. Before, every sketch stayed runnable in its own folder, so every language change had to be carried through designs already given up. Shop sketches 1 and 2 are gone, and so are the offboarding and medication examples, which were single features and not systems.
+- **One language, no versions** (2026-12-14): a change to the language converts every model and drops the old form. Not there yet: furniture and energy are written with `when … =>` steps and `decides`/`receives`/`sends`, the shop with stories and `knows`, and `knowledge X { … }` means something else in each. They need machines, timing and movement, which stories cannot say yet.
 - **The player plays events, not seconds** (2026-12-11): playback moves through the run's distinct event times at a steady number of events per second (default: the whole run in about a minute), and a quiet stretch takes as long as one event however long it lasts; the slider moves by event too, with day ticks to show where quiet stretches were squeezed; clocks read 2d 03:04, not 183840.0s. Rejected: simulated seconds per second (at the old 30× the 12-day shop run took 9.6 hours to watch), and a fixed ladder of simulated-time speeds (still spends most of the watch on idle nights). Runs with stories play by seconds per message instead (2026-12-14, default 6): fitting the run into a minute left about two seconds or less to read a message and the values it changed. Arrow keys step one event and stay there. Stories open with a step before the first message, showing only what is there from the start.
 
 ## Open questions

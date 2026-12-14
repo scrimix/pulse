@@ -1,5 +1,7 @@
 # Online shop: how the design evolved
 
+Only the current sketch is kept as files; sketches 1 and 2 are in git, at commit `75cd392`.
+
 ## Sketch 1: one shop, everything inside
 
 Eleven modules: catalog, pricing, checkout, payments, fraud, stock, warehouse, carrier, returns, customer service, accounting. Order progress is three lifecycles owned by the modules that decide them (`risk` by Fraud, `allocation` by Stock, `fulfilment` by Warehouse); there is no order management module.
