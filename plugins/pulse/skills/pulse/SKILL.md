@@ -33,19 +33,23 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
 6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
-7. **Save the edits, not only the final version** (see below).
+7. **Save the edits that shaped the design, not only the final version** (see below).
 
 Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`.
 
 ## Save how the design changed
 
-The final model shows what was decided. It does not show the work, or which assumptions broke on the way, and that is often worth more: the next person would make the same assumptions again. So every change to the design goes into the model's `history.md` when it happens, without being asked, and before the old lines are overwritten:
+The final model shows what was decided. It does not show the work, or which assumptions broke on the way, and that is often worth more: the next person would make the same assumptions again. So the edits that shaped the design go into the model's `history.md`, without being asked, while the old lines are still at hand.
+
+Write down an edit when it is fundamental (it moved a decision, an owner or a boundary), when it was not obvious at first, or when somebody reading the final model would ask "why not the simple way?". Leave out the rest: small fixes, renames that changed nothing else, questions that led nowhere. Several edits in a row on the same point are one entry, told from the first assumption to where it ended, and that entry may be rewritten while the point is still moving. A few entries that explain the design are better than a log nobody reads.
+
+An entry says:
 - what was there, with the wrong lines as they were;
 - what was assumed, and why it seemed right;
 - what broke it: a finding of a run, or the designer's own words;
 - what it became, and what was rejected.
 
-Corrections by the designer matter most, since no run would have found them. Keep wrong versions that ran clean, and your own mistakes. If a fix turns out wrong later, add that; do not rewrite the earlier entry. Guesses nobody has confirmed yet are listed too, so that it shows when one of them breaks. Spelling and formatting do not belong here, and neither does a description of the current design, which is in the `.pulse` files.
+Corrections by the designer are often the ones to keep, since no run would have found them. So are wrong versions that ran clean, and your own mistakes. When a settled decision is overturned later, say so instead of quietly replacing it: that an assumption broke is the point. List the important guesses nobody has confirmed yet. The current design is in the `.pulse` files and is not described here.
 
 The form is free. One that works:
 

@@ -86,4 +86,4 @@ Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // wh
 - Fix the structure, not only the line they pointed at. A question about a name or one odd message is usually about the design behind it.
 - Do not defend the model first. Ask what is true in their world.
 - When one answer covers several things, take them apart before building on it.
-- Save the wrong version and what broke it in `history.md` before you change the model (SKILL.md, "Save how the design changed").
+- If the correction shaped the design or was not obvious, save the wrong version and what broke it in `history.md` (SKILL.md, "Save how the design changed").
