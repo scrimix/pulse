@@ -132,7 +132,7 @@ class Structure {
     return parts;
   }
 
-  /** `A -> Message(…) -> B, C`: not a lifecycle transition (`A -> B by …`) or a map edge. */
+  /** `A -> Message(…) -> B, C`: not a status transition (`A -> B by …`) or a map edge. */
   private atFlow(): boolean {
     const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
     return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
@@ -263,7 +263,7 @@ function nodeDoc(tokens: Tok[]): Doc {
   return group([inline(tokens.slice(0, outline)), indent([line, inline(tokens.slice(outline))])]);
 }
 
-/** A lifecycle transition breaks before its `when` condition and before its `guard`. */
+/** A status transition breaks before its `when` condition and before its `guard`. */
 function transition(tokens: Tok[]): Doc {
   if (!isPunct(tokens[1], '->')) return expression(tokens);
   const splits = tokens.map((t, k) => (k > 0 && (isName(t, 'when') || isName(t, 'guard')) ? k : -1)).filter((k) => k > 0);

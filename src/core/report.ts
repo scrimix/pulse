@@ -66,11 +66,14 @@ export function knowledgeDistribution(run: Run): Distribution {
       const kind = w.module && run.views[e.index]?.state.get(w.entity)?.kind;
       if (kind) add(kind, w.module!, `${kind}.${w.field}`);
     }
-    if ((e.kind !== 'decision' && e.kind !== 'message') || !e.module || !run.model.modules.has(e.module)) continue;
+    if (e.kind !== 'decision' && e.kind !== 'message') continue;
+    // A formula is read by the module that writes the field, whoever sent the message.
     for (const r of e.reads ?? []) {
+      const reader = r.module ?? e.module;
       const fact = r.fact.split(' = ')[0];
-      add(fact.split('.')[0], e.module, fact);
+      if (reader && run.model.modules.has(reader)) add(fact.split('.')[0], reader, fact);
     }
+    if (!e.module || !run.model.modules.has(e.module)) continue;
     if (e.kind === 'decision') for (const w of e.writes) {
       if (w.module !== e.module) continue;
       const kind = run.views[e.index]?.state.get(w.entity)?.kind;
@@ -137,7 +140,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(v.time)} ${v.rule}`);
     for (const problem of v.problems) out.push(`      ${problem}`);
   }
-  out.push('', 'Lifecycle violations');
+  out.push('', 'Status changes that do not fit');
   const bad = run.transitions.filter((t) => t.problems.length);
   if (!bad.length) out.push('  none');
   for (const t of bad) {

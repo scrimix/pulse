@@ -56,7 +56,7 @@ Always parse before running, and format after editing.
 - **Constraint violations**: `Constraint (kind) [key] start–end: detail`. An open end (`–end`) means it never recovered.
 - **Outside declared knowledge**: a step read, named, sent, commanded or wrote something its module did not declare. The decision still executed. Judge it: a missing `reads`, or knowledge in the wrong module.
 - **Knowledge distribution**: for each concept, the facts each module read or wrote. A concept every module touches, or a module that touches everything, is worth a look.
-- **Lifecycle violations**: a write to a lifecycle field that is not a declared transition, or that was made by the wrong decision.
+- **Status changes that do not fit**: a write to a `status` that is not a declared transition, or that was made by the wrong decision.
 - **Drift**: a module's copy disagreed with the world (or with the owner's record). **Decisions made on drift** are where a stale copy actually mattered.
 - **Decisions**: how often each declared decision was played. "never" is a hint that the scenario or the boundary is wrong.
 - **Knowledge used**: declared versus actually read. "unused" means over-knowledge, or a scenario that does not exercise it (only reads count, not writes). **Shared knowledge** lists items needed by several modules.

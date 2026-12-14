@@ -1,0 +1,84 @@
+// Knowledge tab of a system with stories: one table. Down the side the topics of the domain and the
+// things in each; across, the modules. A column is shaded where the module understands the topic. A
+// topic's own row has the messages about it that the module sends and hears, which is mostly why it
+// has to understand it; a thing's row has the fields the module writes, or reads from their writer.
+
+import { itemFor, mustKnow } from '../core/model';
+import type { Run } from '../core/runtime';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function knowledgeTable(run: Run): string {
+  const { model } = run;
+  const modules = [...model.modules.values()];
+  // `Order.total` → what each module read of it in this run; outside: without being allowed to.
+  const read = new Map<string, Map<string, boolean>>();
+  for (const event of run.events) for (const r of event.reads ?? []) {
+    const reader = r.module ?? event.module;
+    if (!reader) continue;
+    const key = `${reader}|${r.fact.split(' = ')[0]}`;
+    const [kind, field] = r.fact.split(' = ')[0].split('.');
+    if (itemFor(model, kind, field)?.owner === reader) continue;
+    const of = `${reader}|${kind}`;
+    read.set(of, (read.get(of) ?? new Map()).set(key.split('.')[1], r.outside));
+  }
+  const why = new Map(modules.map((m) => [m.name, mustKnow(model, m.name)]));
+  const fieldsOf = (kind: string) => [...new Set([
+    ...model.kinds.get(kind)!.fields.map((f) => f.name),
+  ])];
+  // Stock.product only says which product the stock is for: whoever keeps the stock did not make the product.
+  const refers = (kind: string, field: string) => {
+    const type = model.kinds.get(kind)!.fields.find((f) => f.name === field)?.type;
+    return type?.t === 'id' || (type?.t === 'named' && model.kinds.has(type.name));
+  };
+
+  // StockShare → `New → Reserved → Sold`: what its status went through in this run, each way once.
+  const went = new Map<string, string[]>();
+  for (const t of run.transitions) {
+    const thing = `${t.lifecycle.split('.')[0]}|${t.entity}`;
+    went.set(thing, [...(went.get(thing) ?? [String(t.from)]), String(t.to)]);
+  }
+  const paths = new Map<string, string[]>();
+  for (const [thing, states] of went) {
+    const kind = thing.split('|')[0];
+    const path = states.join(' → ');
+    if (!paths.get(kind)?.includes(path)) paths.set(kind, [...(paths.get(kind) ?? []), path]);
+  }
+
+  const rows = [...model.domains.values()].map((topic) => {
+    const knows = (module: (typeof modules)[number]) => module.knows.includes(topic.name);
+    const head = modules.map((m) => {
+      const reasons = [...(why.get(m.name)!.get(topic.name) ?? [])];
+      if (!knows(m) && !reasons.length) return '<td></td>';
+      const said = (names: string[], arrow: string) => names.filter((name) => topic.messages.has(name)).map((name) => `${arrow} ${esc(name)}`);
+      const messages = [...said(m.sends, '→'), ...said(m.receives, '←')];
+      const lines = [...(knows(m) ? [] : ['<span class="outside">must know</span>']), ...messages];
+      if (!reasons.length) lines.push('<span class="unused">not needed here</span>');
+      return `<td class="${knows(m) ? 'knows' : 'outside'}" title="${esc(reasons.length ? `must understand ${topic.name} for: ${reasons.join(', ')}` : 'nothing in this scenario needs it')}">${lines.join('<br>')}</td>`;
+    }).join('');
+    const things = [...topic.names].filter((name) => model.kinds.has(name) && fieldsOf(name).length).map((kind) => {
+      const cells = modules.map((m) => {
+        const moving = model.lifecycles.has(`${kind}.status`) ? 'status' : undefined;
+        const owned = fieldsOf(kind).filter((f) => itemFor(model, kind, f)?.owner === m.name);
+        const written = owned.filter((f) => !refers(kind, f) && f !== moving);
+        const ids = owned.filter((f) => refers(kind, f)).map((f) => `${f} id`);
+        const looked = [...(read.get(`${m.name}|${kind}`) ?? [])];
+        const may = m.reads.some((item) => model.knowledge.get(item)?.facts.some((f) => f.kind === kind));
+        const fields = (names: string[]) => esc(names.join(', '));
+        const allowed = [...ids, ...looked.filter(([, outside]) => !outside).map(([f]) => f)];
+        const outside = looked.filter(([, out]) => out).map(([f]) => f);
+        const parts = [
+          written.length ? `<span class="writes">writes: ${fields(written)}</span>` : '',
+          moving && owned.includes(moving) ? `<span class="writes">status: ${esc(paths.get(kind)?.join(' / ') ?? 'not moved here')}</span>` : '',
+          allowed.length ? `<span class="reads">reads: ${fields(allowed)}</span>` : '',
+          outside.length ? `<span class="outside">reads, not allowed: ${fields(outside)}</span>` : '',
+          may && !looked.length ? '<span class="unused">may read, not here</span>' : '',
+        ].filter(Boolean);
+        return `<td class="${knows(m) ? 'knows' : ''}">${parts.join('<br>')}</td>`;
+      }).join('');
+      return `<tr><th class="row thing">${esc(kind)}</th>${cells}</tr>`;
+    }).join('');
+    return `<tbody><tr class="topic"><th class="row" title="${esc(topic.doc)}">${esc(topic.name)}</th>${head}</tr>${things}</tbody>`;
+  }).join('');
+  return `<table class="know"><thead><tr><th class="row"></th>${modules.map((m) => `<th title="${esc(m.doc)}">${esc(m.name)}</th>`).join('')}</tr></thead>${rows}</table>`;
+}

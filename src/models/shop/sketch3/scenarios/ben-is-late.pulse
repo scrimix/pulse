@@ -29,7 +29,7 @@ scenarios for "../shop.pulse" {
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
       Order AnnOrder { cart: AnnCart; address: annHome; }
-      Reservation AnnReservation { order: AnnOrder; }
+      StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
@@ -39,7 +39,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
 
-      OrderFile AnnFile { order: AnnOrder; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }
@@ -54,10 +53,10 @@ scenarios for "../shop.pulse" {
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
       Order BenOrder { cart: BenCart; address: benHome; }
-      Reservation BenReservation { order: BenOrder; }
+      StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> SoldOut(BenOrder) -> Checkout
-      Checkout -> OrderRefused(BenOrder, "sold out") -> Ben
+      Checkout -> OrderRefused(BenOrder, "sold out") -> Ben, OrderDesk
     }
   }
 
@@ -78,7 +77,7 @@ scenarios for "../shop.pulse" {
       Ben -> PlaceOrder(BenNewCart, benHome) -> Checkout
 
       Order BenNewOrder { cart: BenNewCart; address: benHome; }
-      Reservation BenNewReservation { order: BenNewOrder; }
+      StockShare BenNewStockShare { order: BenNewOrder; }
       Checkout -> ReserveItems(BenNewOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
       Checkout -> AskForPayment(BenNewOrder, BenNewOrder.total) -> Payments
@@ -88,7 +87,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
       Payments -> PaymentSecured(BenNewOrder) -> Checkout
 
-      OrderFile BenNewFile { order: BenNewOrder; }
       Checkout -> OrderConfirmed(BenNewOrder) -> Ben, OrderDesk
       OrderDesk -> PackOrder(BenNewOrder) -> Warehouse
     }
@@ -121,7 +119,7 @@ scenarios for "../shop.pulse" {
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
       Order BenOrder { cart: BenCart; address: benHome; }
-      Reservation BenReservation { order: BenOrder; }
+      StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
       Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
@@ -139,7 +137,7 @@ scenarios for "../shop.pulse" {
       Checkout -> StopPayment(BenOrder) -> Payments
       PaymentProvider -> MoneyHeld(BenOrder) -> Payments
       Payments -> ReleaseHold(BenOrder) -> PaymentProvider
-      Checkout -> OrderRefused(BenOrder, "not paid in time") -> Ben
+      Checkout -> OrderRefused(BenOrder, "not paid in time") -> Ben, OrderDesk
     }
   }
 }

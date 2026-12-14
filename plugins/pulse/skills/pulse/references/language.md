@@ -105,7 +105,8 @@ Static checks: owners and facts exist, **each fact has one owner** (`owned-twice
 ### Lifecycles
 
 ```pulse
-lifecycle Order.status {                        // adds `status` to Order, starting in the first state
+entity Order { …; status: lifecycle; }          // a special field, at most one per entity
+lifecycle Order {                               // starts in the first state
   Ordered -> Verified by Pharmacy.verify;       // a decision
   Ordered -> Rejected by Pharmacy.verify;
   Verified -> Dispensed by Pharmacy.dispense guard <condition>;
@@ -208,15 +209,15 @@ The short form for systems that are mostly messages. The system file describes w
 ```
 // shop.pulse
 knowledge Orders {                                     // types, states, messages, rules of one part of the domain
-  entity Order { cart: Cart; total: Number; }
-  lifecycle Order.answer { Placed -> Accepted on OrderConfirmed; }  // the message moves it
+  entity Order { cart: Cart; total: Number; status: lifecycle; }
+  lifecycle Order { Placed -> Accepted on OrderConfirmed; }  // the message moves it
   message OrderConfirmed { order: id Order; }
 }
 knowledge CardPayment {
   entity Payment { order: id Order; amount: Number; }  // which order, not what is in it
   message HoldMoney { order: id Order; amount: Number; }
 }
-module Checkout { knows: Orders, CardPayment; writes: Order; }  // one writer per thing
+module Checkout { knows: Orders, CardPayment; writes: Order; }  // one writer per thing; another module may take one field: `writes: Order.status`
 module PaymentProvider { knows: CardPayment; writes: Payment; }  // never needs to know Orders
 constraint ShippedIsPaid { formula { … } }             // a rule across several parts stands outside
 
@@ -238,13 +239,13 @@ Keep a few scenarios per file, in files whose names say what goes right or wrong
 
 Sending or hearing a message requires the knowledge it is defined in; `order: Order` also requires knowing `Orders`, `order: id Order` does not; so does reading or writing the data. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
 
-A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it:
+A number people talk about (what is left in stock) is a field of its own. Without `state`, `name: T = e` is calculated: always `e`, after every event, written by nobody. Constraints and messages then refer to it. What must not follow later changes is copied by a message: `items: list Product from AddToCart;` (without `id`) keeps each product as it was at that moment.
 
 ```
 entity Stock {
   product: id Product;
   supplied: list Number from SupplyDelivered;          // a list collects: one entry per delivery
-  reserved: Number = sum(r in Reservation where r.items == Reserved: count(x in r.order.cart.items where x == product));
+  reserved: Number = sum(s in StockShare where s.status == Reserved: count(x in s.order.cart.items where x == product));
   left: Number = sum(supplied) - reserved - sold;
   availability: Availability = if left <= 0 then NoneLeft else InStock;
 }

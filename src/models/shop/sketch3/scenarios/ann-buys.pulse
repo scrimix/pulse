@@ -37,7 +37,7 @@ scenarios for "../shop.pulse" {
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
       Order AnnOrder { cart: AnnCart; address: annHome; }
-      Reservation AnnReservation { order: AnnOrder; }
+      StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
@@ -47,7 +47,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
 
-      OrderFile AnnFile { order: AnnOrder; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
 
@@ -58,8 +57,7 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
       Payments -> PaymentTaken(AnnOrder) -> OrderDesk
 
-      Invoice AnnInvoice { order: AnnOrder; }
-      OrderDesk -> SendInvoice(AnnInvoice) -> Ann
+      OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       Parcel AnnParcel { order: AnnOrder; }
@@ -70,8 +68,8 @@ scenarios for "../shop.pulse" {
     }
   }
 
-  // The price changes while the chair is in the cart.
-  scenario PriceChanges {
+  // Mia changes the chair while it is in the cart; Ann's order keeps the chair they added.
+  scenario ProductChanges {
     run until 1h;
 
     // Supplies what the shop sells.
@@ -93,15 +91,12 @@ scenarios for "../shop.pulse" {
 
       Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Chair) -> Checkout
-      Mia -> ChangePrice(Chair, 120) -> Catalog
-      wait 1min;
-      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
-      Checkout -> PriceChanged(Chair, Chair.price) -> Ann
+      Mia -> ChangeProduct(Chair, 120, "a steel chair") -> Catalog
       wait 1min;
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
       Order AnnOrder { cart: AnnCart; address: annHome; }
-      Reservation AnnReservation { order: AnnOrder; }
+      StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
@@ -111,7 +106,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
 
-      OrderFile AnnFile { order: AnnOrder; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }

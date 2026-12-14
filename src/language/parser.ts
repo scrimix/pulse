@@ -207,14 +207,12 @@ class Parser {
       case 'message': case 'signal':
         return { ...base, d: 'message', signal: keyword === 'signal', fields: this.fieldBlock() };
       case 'lifecycle': {
-        this.punct('.');
-        const field = this.ident();
         this.punct('{');
         const transitions: Transition[] = [];
         while (!this.isP('}')) transitions.push(this.transition());
+        if (!transitions.length) this.fail(`lifecycle ${name} needs transitions`);
         this.punct('}');
-        if (!transitions.length) this.fail(`lifecycle ${name}.${field} needs transitions`);
-        return { ...base, d: 'lifecycle', field, transitions };
+        return { ...base, d: 'lifecycle', transitions };
       }
       case 'constraint': {
         let kind = '';
@@ -365,6 +363,12 @@ class Parser {
     const state = this.optW('state');
     const name = this.ident();
     this.punct(':');
+    if (this.isW('lifecycle')) {
+      if (name !== 'status') this.fail(`only \`status\` is a lifecycle, not ${name}`);
+      this.i++;
+      this.punct(';');
+      return { name, type: { t: 'symbol' }, state: true, lifecycle: true, at };
+    }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
     const mirrors = this.optW('mirrors') ? this.expr() : undefined;

@@ -47,8 +47,8 @@ export interface ModuleDef {
   commands: { kind: string; action: string; area?: string }[];
 }
 
-/** States and allowed transitions of one state field (`Cargo.status`). The first state is initial. */
-export interface LifecycleDef { kind: string; field: string; doc: string; states: string[]; transitions: Transition[] }
+/** The states of an entity (`Cargo.status`) and the allowed moves between them. The first state is initial. */
+export interface LifecycleDef { kind: string; field: string; states: string[]; transitions: Transition[] }
 
 /** A message between modules, or a signal: sent by the world, from a device or node (`emit`). */
 export interface MessageDef { name: string; signal: boolean; fields: FieldDecl[] }
@@ -138,21 +138,18 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
       case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, decides: decl.decides, writes: decl.writes, reads: decl.reads, receives: decl.receives, receiveAreas: decl.receiveAreas, sends: decl.sends, commands: decl.commands }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, signal: decl.signal, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
-      case 'lifecycle': {
-        const states: string[] = [];
-        for (const t of decl.transitions) for (const state of [t.from, t.to]) if (!states.includes(state)) states.push(state);
-        model.lifecycles.set(`${decl.name}.${decl.field}`, { kind: decl.name, field: decl.field, doc: decl.doc, states, transitions: decl.transitions });
-        break;
-      }
     }
   }
-  // A lifecycle declares its state field, starting in the first state, unless the kind declares it.
-  for (const lifecycle of model.lifecycles.values()) {
-    const kind = model.kinds.get(lifecycle.kind);
-    if (kind && !kind.fields.some((field) => field.name === lifecycle.field)) {
-      const at = lifecycle.transitions[0].at;
-      kind.fields.push({ name: lifecycle.field, type: { t: 'symbol' }, state: true, init: { k: 'name', name: lifecycle.states[0], src: lifecycle.states[0] }, at });
-    }
+  // `status: lifecycle;` starts in the first state of `lifecycle Order { … }`.
+  for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) if (decl.d === 'lifecycle') {
+    const states = [...new Set(decl.transitions.flatMap((t) => [t.from, t.to]))];
+    const status = model.kinds.get(decl.name)?.fields.find((f) => f.lifecycle);
+    if (!status) { model.findings.push({ kind: 'model', subject: `lifecycle ${decl.name}`, detail: `${decl.name} has no \`status: lifecycle;\`` }); continue; }
+    status.init = { k: 'name', name: states[0], src: states[0] };
+    model.lifecycles.set(`${decl.name}.status`, { kind: decl.name, field: 'status', states, transitions: decl.transitions });
+  }
+  for (const kind of model.kinds.values()) if (kind.fields.some((f) => f.lifecycle) && !model.lifecycles.has(`${kind.name}.status`)) {
+    model.findings.push({ kind: 'model', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
   }
   const collect = (steps: Step[]) => {
     for (const step of steps) {
@@ -162,7 +159,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   };
   for (const rule of scenario.rules) collect(rule.body);
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
-  // `writes: Order, Parcel.place;` names data directly: each is then an item of its own, owned by the writer.
+  // `writes: Order, Parcel.status;` names data directly: each is then an item of its own, owned by the writer.
   const direct = (name: string) => model.kinds.has(name.split('.')[0]) && !model.knowledge.has(name);
   for (const module of model.modules.values()) for (const name of module.writes.filter(direct)) {
     const [kind, field] = name.split('.');
@@ -433,6 +430,8 @@ function check(model: Model): void {
       const field = fa.field ?? fb.field;
       const sameField = fa.field && fb.field ? fa.field === fb.field : !field || Boolean(fieldType(model, kind, field));
       const disjoint = fa.area && fb.area && fa.area !== fb.area;
+      // `writes: Order` beside another module's `writes: Order.status`: everything but the field named on its own.
+      if (a.name === fa.src && b.name === fb.src && !fa.field !== !fb.field) continue;
       if (sameField && !disjoint) finding('owned-twice', `${fa.src} / ${fb.src}`, `owned by ${a.owner} (${a.name}) and ${b.owner} (${b.name})`);
     }
   }));

@@ -26,10 +26,13 @@ describe('stories', () => {
   test('a formula needs the same knowledge as anything else a module does', () => {
     const outside = (r: ReturnType<typeof ann>) => r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`);
     expect(outside(ann('', ''))).toEqual([]);
-    // Checkout adds up the prices Catalog keeps; Warehouse counts the items in Checkout's orders.
-    expect(outside(ann('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;'))).toEqual(['Checkout: reads Lamp.price = 80, outside its knowledge; reads Chair.price = 100, outside its knowledge']);
-    for (const module of ['Warehouse', 'OrderDesk']) { // OrderDesk copies them to the invoice
-      expect(outside(ann(new RegExp(`(module ${module} \\{[^}]*)reads: Order;`), '$1')).join()).toContain(`${module}: reads AnnOrder.items = `);
+    // Checkout copies the products Catalog keeps into the cart; Warehouse counts the items in Checkout's orders.
+    expect(outside(ann('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;'))).toEqual([
+      ...Array(2).fill('Checkout: reads Lamp.description = a desk lamp, outside its knowledge; reads Lamp.price = 80, outside its knowledge'),
+      'Checkout: reads Chair.description = a wooden chair, outside its knowledge; reads Chair.price = 100, outside its knowledge',
+    ]);
+    for (const module of ['Warehouse', 'OrderDesk']) { // OrderDesk puts them on the invoice
+      expect(outside(ann(new RegExp(`(module ${module} \\{[^}]*)reads: Order;`), '$1')).join()).toMatch(new RegExp(`${module}: .*reads AnnOrder\\.items = `));
     }
     // Catalog cannot quote the stock Warehouse keeps.
     expect(outside(ann('ShowProduct(Lamp, Lamp.price, Lamp.description)', 'ShowProduct(Lamp, LampStock.left, Lamp.description)'))[0]).toContain('reads LampStock.left = 10, outside its knowledge');
@@ -40,13 +43,10 @@ describe('stories', () => {
     expect(() => ann('Catalog at (29, 72);', 'Catalog at (29, 160);')).toThrow(/two numbers from 0 to 100/);
   });
 
-  test('an order keeps its items when the cart changes after ordering', () => {
-    const r = ann('Checkout -> ReserveItems(AnnOrder) -> Warehouse', 'Checkout -> ReserveItems(AnnOrder) -> Warehouse\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout');
-    const end = r.views.at(-1)!.state;
-    expect(end.get('AnnCart')!.fields.items).toHaveLength(4);
-    expect(end.get('AnnOrder')!.fields.items).toHaveLength(3);
-    expect(end.get('AnnOrder')!.fields.total).toBe(260);
-    expect(end.get('ChairStock')!.fields.sold).toBe(1);
+  test('adding to a cart after its order is confirmed changes the order, and a constraint finds it', () => {
+    const r = ann('Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk', 'Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout');
+    expect(r.views.at(-1)!.state.get('AnnOrder')!.fields.total).toBe(360);
+    expect(violated(r)).toContain('ChargedTheTotal/AnnPayment');
   });
 
   test('a message requires the knowledge it belongs to', () => {
@@ -70,25 +70,34 @@ describe('stories', () => {
     expect(findings(ann('writes: Payment;', 'writes: Payment, Product;'))).toContain('writes Product, but Catalog already does');
   });
 
-  test('a message about an order changes what belongs to the order: its payment, its reservation', () => {
+  test('one module may write the status of a thing another module writes', () => {
+    expect(findings(ann('', ''))).toEqual([]); // Checkout: Order; OrderDesk: Order.status
+    expect(findings(ann('writes: Order.status;', 'writes: Order.status, Order.total;'))).toEqual([]); // named on its own
+    expect(findings(ann('writes: Payment;', 'writes: Payment, Order.status;'))).toContain('writes Order.status, but OrderDesk already does');
+  });
+
+  test('a message about an order changes what belongs to the order: its payment, its items in the warehouse', () => {
     const end = ann('', '').views.at(-1)!.state;
-    expect([end.get('AnnPayment')!.fields.money, end.get('AnnReservation')!.fields.items]).toEqual(['Taken', 'Shipped']);
+    expect([end.get('AnnPayment')!.fields.status, end.get('AnnStockShare')!.fields.status]).toEqual(['Taken', 'Sold']);
   });
 
   test('the report shows what each module wrote and read', () => {
     const rows = knowledgeMatrix(ann('', ''));
     const used = (module: string, item: string) => rows.find((r) => r.module === module && r.item === item)!.used;
     expect(used('Warehouse', 'Stock')).toEqual(['Stock.availability', 'Stock.product', 'Stock.supplied']);
-    expect(used('Checkout', 'Product')).toEqual(['Product.price']);
+    expect(used('Checkout', 'Product')).toEqual(['Product.description', 'Product.price']);
   });
 
-  test('an order costs what its items cost when it is placed', () => {
-    const total = (r: ReturnType<typeof ann>) => r.views.at(-1)!.state.get('AnnOrder')!.fields.total;
-    expect(total(ann('', ''))).toBe(260);
-    expect(total(play('ann-buys', 'PriceChanges')('', ''))).toBe(120);
-    const later = ann('      wait 4h;\n', '      wait 4h;\n      Mia -> ChangePrice(Lamp, 95) -> Catalog\n');
-    expect([later.views.at(-1)!.state.get('Lamp')!.fields.price, total(later)]).toEqual([95, 260]);
-    expect(later.views.at(-1)!.state.get('AnnOrder')!.fields.prices).toEqual([80, 80, 100]); // the invoice still adds up
+  test('an order keeps each product as it was when it was added to the cart', () => {
+    const order = (r: ReturnType<typeof ann>) => r.views.at(-1)!.state.get('AnnOrder')!.fields;
+    expect(order(ann('', '')).total).toBe(260);
+    const changed = play('ann-buys', 'ProductChanges')('', '');
+    expect(changed.views.at(-1)!.state.get('Chair')!.fields).toEqual({ description: 'a steel chair', price: 120 });
+    expect(order(changed)).toMatchObject({ items: [{ ref: 'Chair', copy: { description: 'a wooden chair', price: 100 } }], total: 100 });
+    // One lamp before the change and one after: two copies, but still the same product to the warehouse.
+    const between = ann('Ann -> AddToCart(AnnCart, Lamp) -> Checkout', 'Ann -> AddToCart(AnnCart, Lamp) -> Checkout\n      Mia -> ChangeProduct(Lamp, 95, "a lamp") -> Catalog');
+    expect(order(between).total).toBe(80 + 95 + 100);
+    expect(between.views.at(-1)!.state.get('LampStock')!.fields.sold).toBe(2);
   });
 
   test('a forgotten refund is found by a constraint', () => {
@@ -111,10 +120,10 @@ describe('stories', () => {
 
   test('shipping before the money is taken breaks ShippedIsPaid', () => {
     const r = ann(/ {6}Payments -> TakeMoney\(AnnOrder, AnnPayment\.amount\) -> PaymentProvider\n {6}PaymentProvider -> MoneyTaken\(AnnOrder\) -> Payments\n/ as RegExp, '');
-    expect(violated(r)).toContain('ShippedIsPaid/AnnReservation');
+    expect(violated(r)).toContain('ShippedIsPaid/AnnParcel');
   });
 
-  test('a message at the wrong moment is a lifecycle problem', () => {
+  test('a message at the wrong moment is a status problem', () => {
     const r = ann('      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments\n', '');
     expect(r.transitions.flatMap((t) => t.problems)).toEqual(['MoneyTaken while Asked; expected Held']);
   });
@@ -177,7 +186,7 @@ describe('stories', () => {
       Cart NewCart { customer: Cara; }
       Cara -> AddToCart(NewCart, Lamp) -> Checkout
       Order NewOrder { cart: NewCart; address: caraHome; }
-      Reservation NewReservation { order: NewOrder; }
+      StockShare NewStockShare { order: NewOrder; }
       Checkout -> ReserveItems(NewOrder) -> Warehouse
       Warehouse -> ItemsReserved(NewOrder) -> Checkout`;
       const r = runModel('shop/sketch3/scenarios/cara-cancels.pulse', 'ReturnsItBroken', (s) =>

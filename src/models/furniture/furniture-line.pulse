@@ -183,12 +183,10 @@ system FurnitureLine {
     stack: Stack;
     shield: Shield;
     state assigned: map RequestId to Part = {}; // one request per target spec, answered by Warehouse
+    status: lifecycle;
   }
-
-  // A cargo's status. `by` transitions are module decisions, `on` and `when` transitions are
-  // consequences of a message or a fact. Scenario steps write the status; the run checks each write
-  // against these transitions and guards, and never makes or blocks one.
-  lifecycle Cargo.status {
+  // `by`: a module's decision; `on` and `when`: what follows from a message or a fact.
+  lifecycle Cargo {
     Created -> Active by Palletization.composeCargo;
     Active -> Ready when length(assigned) == length(target);
     Ready -> Palletizing by Palletization.startCargo

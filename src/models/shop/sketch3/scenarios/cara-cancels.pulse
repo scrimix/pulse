@@ -27,7 +27,7 @@ scenarios for "../shop.pulse" {
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
       Order CaraOrder { cart: CaraCart; address: caraHome; }
-      Reservation CaraReservation { order: CaraOrder; }
+      StockShare CaraStockShare { order: CaraOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout
       Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
@@ -37,7 +37,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(CaraOrder) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout
 
-      OrderFile CaraFile { order: CaraOrder; }
       Checkout -> OrderConfirmed(CaraOrder) -> Cara, OrderDesk
       OrderDesk -> PackOrder(CaraOrder) -> Warehouse
     }
@@ -68,8 +67,7 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyTaken(CaraOrder) -> Payments
       Payments -> PaymentTaken(CaraOrder) -> OrderDesk
 
-      Invoice CaraInvoice { order: CaraOrder; }
-      OrderDesk -> SendInvoice(CaraInvoice) -> Cara
+      OrderDesk -> SendInvoice(CaraOrder) -> Cara
       OrderDesk -> ShipOrder(CaraOrder) -> Warehouse
 
       Parcel CaraParcel { order: CaraOrder; }
@@ -101,7 +99,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> RefundPayment(CaraOrder) -> Payments
       Payments -> ReturnMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
       Payments -> PaymentReturned(CaraOrder) -> OrderDesk
-      OrderDesk -> Refunded(CaraOrder, CaraInvoice.total, "returned") -> Cara
+      OrderDesk -> Refunded(CaraOrder, CaraOrder.total, "returned") -> Cara
     }
   }
 

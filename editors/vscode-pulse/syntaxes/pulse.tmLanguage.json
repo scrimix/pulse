@@ -276,7 +276,7 @@
         },
         {
           "name": "storage.type.builtin.pulse",
-          "match": "\\b(list|map|symbol)\\b"
+          "match": "\\b(list|map|symbol|lifecycle)\\b"
         }
       ]
     },

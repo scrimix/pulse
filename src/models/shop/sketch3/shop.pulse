@@ -9,51 +9,42 @@ system Shop {
   knowledge Products {
     entity Supplier;
     entity Product {
-      description: Text from AddProduct;
-      price: Number from AddProduct, ChangePrice;
+      description: Text from AddProduct, ChangeProduct;
+      price: Number from AddProduct, ChangeProduct;
     }
 
     message AddProduct { product: id Product; price: Number; description: Text; }
-    message ChangePrice { product: id Product; price: Number; }
+    message ChangeProduct { product: id Product; price: Number; description: Text; }
     message ShowProduct { product: id Product; price: Number; description: Text; }
-    message PriceChanged { product: id Product; price: Number; }
   }
 
   // What a customer picks and orders, and what the shop answers.
   knowledge Orders {
     entity Customer;
-    entity Cart { customer: Customer; items: list id Product from AddToCart; }
+    entity Cart {
+      customer: Customer;
+      // Each product as it was when it was added: later changes do not touch it.
+      items: list Product from AddToCart;
+    }
     entity Order {
       cart: Cart;
       // Where this order goes.
       address: symbol;
-      // Fixed when ordering: a later change of cart or price does not touch them.
-      state items: list id Product = cart.items;
-      // What each item cost, in the same order.
-      state prices: list Number = map(x in items: x.price);
-      state total: Number = sum(prices);
+      items: list Product = cart.items;
+      total: Number = sum(x in items: x.price);
+      status: lifecycle;
     }
-
-    // What was charged: copied from the order, and never changed.
-    entity Invoice {
-      order: id Order;
-      state items: list id Product = order.items;
-      state prices: list Number = order.prices;
-      state total: Number = order.total;
-    }
-    // What became of an accepted order.
-    entity OrderFile { order: id Order; }
-
-    lifecycle Order.answer {
-      Placed -> Accepted on OrderConfirmed;
+    lifecycle Order {
       Placed -> Refused on OrderRefused;
-    }
-    lifecycle OrderFile.status {
-      New -> Open on OrderConfirmed;
-      Open -> Cancelled on OrderCancelled;
-      Open -> Invoiced on SendInvoice;
-      Invoiced -> MoneyBack on Refunded;
-      Invoiced -> NoMoneyBack on RefundRefused;
+      Placed -> Accepted on OrderConfirmed;
+      Accepted -> Cancelled on OrderCancelled;
+      Accepted -> Packed on ReadyToShip;
+      Packed -> Cancelled on OrderCancelled;
+      Packed -> Shipped on ShipOrder;
+      Shipped -> Returning on ReturnExpected;
+      Shipped -> Refunded on Refunded;
+      Returning -> Refunded on Refunded;
+      Returning -> NotRefunded on RefundRefused;
     }
 
     message AddToCart { cart: id Cart; product: id Product; }
@@ -65,7 +56,8 @@ system Shop {
     message CancelOrder { order: id Order; }
     message CancelRefused { order: id Order; reason: Text; }
     message ReturnItem { order: id Order; }
-    message SendInvoice { invoice: Invoice; }
+    // The whole order: what was bought, for how much.
+    message SendInvoice { order: Order; }
     message Refunded { order: id Order; amount: Number; reason: Text; }
     message RefundRefused { order: id Order; reason: Text; }
   }
@@ -81,36 +73,31 @@ system Shop {
       supplied: list Number from SupplyDelivered;
       // Held while the customer pays.
       reserved: Number = sum(
-          r in Reservation where r.items == Reserved: count(x in r.order.items where x == product)
+          s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
         );
-      // Accepted orders. What came back or is missing stays here: it is not for sale again.
+      // What came back or is missing stays here: it is not for sale again.
       sold: Number = sum(
-          r in Reservation where r.items in [
-            ReadyToPack, Missing, Shipped, ToRefund, ReturnRefused
-          ]:
-            count(x in r.order.items where x == product)
+          s in StockShare where s.status in [Sold, Missing]:
+            count(x in s.order.items where x == product)
         );
       left: Number = sum(supplied) - reserved - sold;
       availability: Availability = if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
-    entity Reservation { order: id Order; }
-
-    lifecycle Reservation.items {
+    // One order's share of the stock: reserved while the customer pays, then sold.
+    entity StockShare { order: id Order; status: lifecycle; }
+    lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;
-      Reserved -> ReadyToPack on PackOrder;
       Reserved -> Expired on ReservationExpired;
-      ReadyToPack -> Missing on ItemsMissing;
-      ReadyToPack -> Stopped on OrderStopped;
-      ReadyToPack -> Shipped on ParcelShipped;
-      Shipped -> ToRefund on RefundDue;
-      Shipped -> ReturnRefused on ReturnRejected;
+      Reserved -> Sold on PackOrder;
+      Sold -> PutBack on OrderStopped;
+      Sold -> Missing on ItemsMissing;
     }
 
     message SupplyDelivered { product: id Product; quantity: Number; }
     message ShowStock { product: id Product; availability: Availability; }
-    // The whole order: the warehouse looks up what is in it.
-    message ReserveItems { order: Order; }
+    // The warehouse looks up what is in the order.
+    message ReserveItems { order: id Order; }
     message ItemsReserved { order: id Order; }
     message SoldOut { order: id Order; }
     message ReservationExpired { order: id Order; }
@@ -131,9 +118,12 @@ system Shop {
 
   // Paying by card: the bank first holds the money, and the shop takes it when the order ships.
   knowledge CardPayment {
-    entity Payment { order: id Order; amount: Number; }
-
-    lifecycle Payment.money {
+    entity Payment {
+      order: id Order;
+      amount: Number;
+      status: lifecycle;
+    }
+    lifecycle Payment {
       NotAsked -> Asked on HoldMoney;
       Refused -> Asked on HoldMoney;
       HoldExpired -> Asked on HoldMoney;
@@ -169,9 +159,11 @@ system Shop {
 
   // Parcels on their way to a customer and back.
   knowledge Delivery {
-    entity Parcel { order: id Order; }
-
-    lifecycle Parcel.place {
+    entity Parcel {
+      order: id Order;
+      status: lifecycle;
+    }
+    lifecycle Parcel {
       Packed -> OnTheWay on BookDelivery;
       OnTheWay -> Delivered on ParcelDelivered;
       OnTheWay -> Lost on ParcelLost;
@@ -207,8 +199,8 @@ system Shop {
 
   // Everything after buying: packing, invoice, cancelling, returns, refunds.
   module OrderDesk {
-    knows: Orders, Warehousing, CardPayment;
-    writes: OrderFile, Invoice;
+    knows: Products, Orders, Warehousing, CardPayment;
+    writes: Order.status;
     reads: Order;
   }
 
@@ -218,7 +210,7 @@ system Shop {
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
     knows: Orders, Warehousing, Delivery;
-    writes: Stock, Reservation, Parcel.order;
+    writes: Stock, StockShare, Parcel.order;
     reads: Order;
   }
 
@@ -231,7 +223,7 @@ system Shop {
   // Another company: carries the parcels.
   module DeliveryCompany {
     knows: Delivery;
-    writes: Parcel.place;
+    writes: Parcel.status;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first
@@ -240,9 +232,9 @@ system Shop {
   constraint ShippedIsPaid {
     kind: obligation;
     formula {
-      forall r in Reservation:
-        r.items == Shipped
-        => exists p in Payment where p.order == r.order: p.money in [Taken, GivenBack]
+      forall x in Parcel:
+        x.status == OnTheWay
+        => exists p in Payment where p.order == x.order: p.status in [Taken, GivenBack]
     }
   }
 
@@ -251,7 +243,7 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        became(o.answer == Accepted) => exists p in Payment where p.order == o: p.money == Held
+        became(o.status == Accepted) => exists p in Payment where p.order == o: p.status == Held
     }
   }
 
@@ -267,9 +259,9 @@ system Shop {
     formula {
       forall x in Parcel:
         forall s in [Lost, CameBack]:
-          x.place == s and now() >= (first time (x.place == s)).time + 1d
-          => (exists p in Payment where p.order == x.order: p.money == GivenBack)
-            or (exists r in Reservation where r.order == x.order: r.items == ReturnRefused)
+          x.status == s and now() >= (first time (x.status == s)).time + 1d
+          => (exists p in Payment where p.order == x.order: p.status == GivenBack)
+            or x.order.status == NotRefunded
     }
   }
 

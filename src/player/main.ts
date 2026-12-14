@@ -2,7 +2,8 @@
 
 import { fmt } from './time';
 import { compile, scenarioNames, type Sources } from '../core/compile';
-import { knowledgeDistribution, knowledgeMatrix } from '../core/report';
+import { knowledgeMatrix } from '../core/report';
+import { knowledgeTable } from './knowledge';
 import { simulate, type Run } from '../core/runtime';
 import { show } from '../core/values';
 import { renderDataflow } from './dataflow';
@@ -117,7 +118,7 @@ function renderMarkers() {
     ...labelled(days).map((d) => `<b class="day" style="left:${pct(d)}" data-t="${d}">${d / 86400}d</b>`),
     ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
-    ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`lifecycle: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
+    ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
     ...run.driftDecisions.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`decided on drift: ${v.module} at ${fmt(v.time)}`)}"></i>`),
   ].join('');
 }
@@ -126,6 +127,10 @@ const badTransitions = () => run.transitions.filter((x) => x.problems.length);
 const transitionText = (v: Run['transitions'][number]) => `${v.entity}: ${show(v.from)} → ${show(v.to)}`;
 
 function renderKnowledge() {
+  const stories = run.model.domains.size > 0;
+  $('knowledge-topics').hidden = !stories;
+  $('knowledge-data').hidden = stories;
+  if (stories) { $('knowledge-table').innerHTML = knowledgeTable(run); return; }
   const rows = knowledgeMatrix(run);
   const items = [...run.model.knowledge.values()];
   const modules = [...run.model.modules.keys()];
@@ -144,19 +149,6 @@ function renderKnowledge() {
     return `<tr><th class="row" title="${esc(run.model.modules.get(module)!.doc)}">${esc(module)}</th>${cells}</tr>`;
   }).join('');
   $('knowledge-matrix').innerHTML = `<table><tr><th class="row"></th>${head}</tr>${body}</table>`;
-  const dist = knowledgeDistribution(run);
-  const most = Math.max(1, ...dist.concepts.flatMap((c) => [...(dist.cells.get(c)?.values() ?? [])].map((s) => s.size)));
-  $('knowledge-distribution').innerHTML = dist.concepts.length
-    ? `<table class="dist"><tr><th class="row">concept</th>${dist.modules.map((m) => `<th>${esc(m)}</th>`).join('')}<th>modules</th></tr>${dist.concepts.map((c) => {
-      const row = dist.cells.get(c)!;
-      return `<tr><th class="row">${esc(c)}</th>${dist.modules.map((m) => {
-        const facts = row.get(m);
-        if (!facts) return '<td></td>';
-        const alpha = 0.18 + 0.7 * (facts.size / most);
-        return `<td style="background:rgba(63,208,201,${alpha.toFixed(2)})" title="${esc([...facts].sort().join('\n'))}">${facts.size}</td>`;
-      }).join('')}<td class="spread">${row.size}</td></tr>`;
-    }).join('')}<tr><th class="row">concepts</th>${dist.modules.map((m) => `<td class="spread">${dist.concepts.filter((c) => dist.cells.get(c)!.has(m)).length}</td>`).join('')}<td></td></tr></table>`
-    : '<p class="muted">No decisions read or wrote anything in this run.</p>';
   $('knowledge-usage').innerHTML = `<div class="usage">${modules.map((module) => {
     const lines = rows.filter((r) => r.module === module).map((r) => r.used.length
       ? `<p><b>${esc(r.item)}</b>: ${esc(r.used.join(', '))}</p>`
@@ -173,7 +165,7 @@ function renderAlertList() {
   const knowledge = run.knowledgeViolations.map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(v.module)}</b> <small>outside declared knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(transitionText(v))}</b> <small>lifecycle</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
+    <b>${esc(transitionText(v))}</b> <small>status</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
   const decided = run.driftDecisions.map((v) => `<div class="item knowledge" data-t="${v.time}">
     <b>${esc(v.module)}</b> <small>decided on drift</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
   const drift = run.drifts.map((d) => `<div class="item" data-t="${d.start.time}">
@@ -204,7 +196,7 @@ function renderTrace() {
     const flags = [
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
-      ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ lifecycle ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
+      ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} decided on drift: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
     return `<div class="ev" data-t="${e.kind === 'start' ? begin() : e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;

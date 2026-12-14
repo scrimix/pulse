@@ -2,8 +2,8 @@
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
 import { partyOf, type Model } from '../core/model';
-import type { Run, TraceEvent, View } from '../core/runtime';
-import { isRef, show, type Value } from '../core/values';
+import type { Run, State, TraceEvent, View } from '../core/runtime';
+import { deepEqual, isRef, show, type Ref, type Value } from '../core/values';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -13,12 +13,18 @@ const CHAR = 6.75;
 type P = [number, number];
 interface Box { x: number; y: number; w: number; h: number }
 /** A value as a reader wants it: deliveries as a sum (10 + 5), things in a cart counted (Lamp ×2, Chair). */
-export function showList(value: Value, keys?: Set<string>): string {
-  if (!Array.isArray(value)) return show(value, keys);
+export function showList(value: Value, keys?: Set<string>, state?: State): string {
+  // A copy of something that has changed since says what it was: Chair (price 100).
+  const text = (v: Value): string => {
+    const now = isRef(v) && v.copy ? state?.get(v.ref)?.fields : undefined;
+    const was = now ? Object.entries((v as Ref).copy!).filter(([k, old]) => !deepEqual(old, now[k])).map(([k, old]) => `${k} ${show(old, keys)}`) : [];
+    return show(v, keys) + (was.length ? ` (${was.join(', ')})` : '');
+  };
+  if (!Array.isArray(value)) return text(value);
   if (!value.length) return 'none';
   if (value.every((x) => typeof x === 'number')) return value.map((x) => show(x)).join(' + ');
   const counts = new Map<string, number>();
-  for (const item of value) counts.set(show(item, keys), (counts.get(show(item, keys)) ?? 0) + 1);
+  for (const item of value) counts.set(text(item), (counts.get(text(item)) ?? 0) + 1);
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
 }
 
@@ -36,7 +42,7 @@ function messageLines(run: Run, event: TraceEvent): Line[] {
   const { model } = run;
   const message = run.messages[event.message!];
   const state = run.views[event.index].state;
-  const text = (v: Value) => showList(v, model.keyFields);
+  const text = (v: Value) => showList(v, model.keyFields, state);
   return Object.entries(message.payload).flatMap(([name, value]): Line[] => {
     const id = model.messages.get(message.type)?.fields.find((f) => f.name === name)?.type.t === 'id';
     const thing = isRef(value) ? state.get(value.ref) : undefined;
@@ -59,7 +65,7 @@ const people = (run: Run) => [...new Set(run.messages.flatMap((m) => [m.from, m.
 /** The data a module works with: what it writes, and what it looks up in other modules. */
 function dataOf(model: Model, module: string): string[] {
   // Wrapped, so that a module with much data gets a taller card, not a wide one.
-  const wrapped = (verb: string, items: string[]) => [...new Set(items.map((w) => w.split('.')[0]))].reduce<string[]>((lines, name, k, all) => {
+  const wrapped = (verb: string, items: string[]) => [...new Set(items.map((w) => (w.endsWith('.status') ? w : w.split('.')[0])))].reduce<string[]>((lines, name, k, all) => {
     const word = k < all.length - 1 ? `${name},` : name;
     const last = lines[lines.length - 1];
     if (k && `${last} ${word}`.length > 28) return [...lines, word];

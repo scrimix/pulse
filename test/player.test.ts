@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { compile, scenarioNames } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
 import { renderDataflow } from '../src/player/dataflow';
+import { knowledgeTable } from '../src/player/knowledge';
 import { models } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderLive, renderStatic } from '../src/player/world';
@@ -89,7 +90,7 @@ describe('views for any model', () => {
       expect(text(html)).not.toContain('ItemsReserved');
       expect(text(draw(when('ShowProduct')))).toMatch(/ShowProductproductid Lamp.*price80.*a desk lamp/);
       expect(text(draw(when('ShowStock')))).toMatch(/ShowStockproductid Lamp.*availabilityInStock/);
-      expect(text(draw(when('ReserveItems')))).toMatch(/ReserveItemsorderAnnOrder.*itemsLamp ×2, Chair/); // the whole order, not its id
+      expect(text(draw(when('SendInvoice')))).toMatch(/SendInvoiceorderAnnOrder.*itemsLamp ×2, Chair/); // the whole order, not its id
     });
 
     const state = (time: number) => {
@@ -105,9 +106,18 @@ describe('views for any model', () => {
       expect(cells(html, 'LampStock')).toEqual(['Lamp', '10', '[0 → 2]', '0', '[10 → 8]', 'InStock']);
       expect(cells(html, 'ChairStock')).toEqual(['Chair', '3', '[0 → 1]', '0', '[3 → 2]', '[InStock → FewLeft]']);
       expect(cells(html, 'Lamp')).toEqual(['a desk lamp', '80']);
-      expect(cells(html, 'AnnOrder')).toEqual(['AnnCart', 'annHome', 'Lamp ×2, Chair', '80 + 80 + 100', '260', 'Placed']);
+      expect(cells(html, 'AnnOrder')).toEqual(['AnnCart', 'annHome', 'Lamp ×2, Chair', '260']);
+      expect(html.match(/<h3>OrderDesk<\/h3>.*?<\/section>/s)![0]).toContain('Placed'); // it writes the status
       expect(html.match(/<h3>Warehouse<\/h3>.*?<\/section>/s)![0]).toContain('LampStock');
       expect(cells(state(when('AskForPayment')), 'LampStock')).toEqual(['Lamp', '10', '2', '0', '8', 'InStock']);
+    });
+
+    test('a copy says what was different, once the thing it was copied from changes', () => {
+      const changed = runModel('shop/sketch3/scenarios/ann-buys.pulse', 'ProductChanges');
+      const el = { innerHTML: '' };
+      renderState(changed, el as HTMLElement, changed.until);
+      expect(cells(el.innerHTML, 'Chair')).toEqual(['a steel chair', '120']);
+      expect(cells(el.innerHTML, 'AnnOrder')).toEqual(['AnnCart', 'annHome', 'Chair (description a wooden chair, price 100)', '100']);
     });
 
     test('the state view points at the thing the message names, and shows nothing before it exists', () => {
@@ -125,6 +135,36 @@ describe('views for any model', () => {
       const el = { innerHTML: '' };
       renderState(sold, el as HTMLElement, sold.messages.find((m) => m.type === 'ItemsReserved')!.time);
       expect(row(el.innerHTML, 'LampStock')[1]).toBe('broken');
+    });
+
+    describe('the knowledge table: topics and their things by module, with field names', () => {
+      const modules = [...run.model.modules.keys()];
+      const cell = (html: string, row: string, module: string) => {
+        const cells = [...html.match(new RegExp(`<tr[^>]*><th class="row[^"]*"[^>]*>${row}</th>(.*?)</tr>`, 's'))![1].matchAll(/<td.*?<\/td>/gs)].map((m) => m[0]);
+        return cells[modules.indexOf(module)];
+      };
+      const broken = (from: string, to: string) => knowledgeTable(runModel('shop/sketch3/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace(from, to)));
+
+      test('who knows a topic and why, who writes, who reads', () => {
+        const html = knowledgeTable(run);
+        expect(cell(html, 'CardPayment', 'Payments')).toContain('class="knows"');
+        expect(text(cell(html, 'CardPayment', 'Checkout'))).toBe('→ AskForPayment← PaymentSecured');
+        expect(cell(html, 'Orders', 'Payments')).toBe('<td></td>'); // only ever gets an order's id
+        expect(cell(html, 'Product', 'Catalog')).toContain('<span class="writes">writes: description, price</span>');
+        expect(cell(html, 'Product', 'Checkout')).toContain('<span class="reads">reads: description, price</span>');
+        expect(text(cell(html, 'Order', 'OrderDesk'))).toBe('status: Placed → Accepted → Packed → Shippedreads: cart, address, items, total'); // all that is on the invoice
+        expect(text(cell(html, 'StockShare', 'OrderDesk'))).toBe(''); // it sends PackOrder; Warehouse writes
+        expect(text(cell(html, 'Parcel', 'DeliveryCompany'))).toBe('status: Packed → OnTheWay → Delivered');
+        expect(text(cell(html, 'Stock', 'Warehouse'))).toBe('writes: supplied, reserved, sold, left, availabilityreads: product id');
+        expect(html).not.toContain('class="outside"');
+      });
+
+      test('what a module reads or must know without being allowed to is red', () => {
+        const reads = broken('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;');
+        expect(cell(reads, 'Product', 'Checkout')).toContain('<span class="outside">reads, not allowed: description, price</span>');
+        const knows = broken('knows: Orders, Warehousing, Delivery;', 'knows: Orders, Warehousing;');
+        expect(cell(knows, 'Delivery', 'Warehouse')).toMatch(/class="outside".*must know/);
+      });
     });
 
     test('before the first message nobody talks, and only the people are there', () => {
@@ -150,9 +190,9 @@ describe('views for any model', () => {
       expect(still).toContain('<title>Checkout reads Product from Catalog</title>');
       expect(still).not.toContain('class="looked"');
       expect(draw(when('ShowStock'))).not.toContain('class="looked"'); // Warehouse's own data
-      const ordered = draw(when('ReserveItems'));
+      const ordered = draw(when('AddToCart'));
       expect(ordered).toMatch(/class="looked">.*?>price</);
-      expect(ordered).toMatch(/stroke="#f0b445"[^>]*><title>Checkout reads Product from Catalog/); // the order's total
+      expect(ordered).toMatch(/stroke="#f0b445"[^>]*><title>Checkout reads Product from Catalog/); // the price goes into the cart
     });
 
     // Cards differ in size with what a scenario puts in them, so every scenario is checked, in wide and narrow panes.

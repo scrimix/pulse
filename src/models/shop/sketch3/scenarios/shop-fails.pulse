@@ -27,7 +27,7 @@ scenarios for "../shop.pulse" {
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
       Order AnnOrder { cart: AnnCart; address: annHome; }
-      Reservation AnnReservation { order: AnnOrder; }
+      StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
@@ -37,7 +37,6 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
 
-      OrderFile AnnFile { order: AnnOrder; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }
@@ -74,8 +73,7 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
       Payments -> PaymentTaken(AnnOrder) -> OrderDesk
 
-      Invoice AnnInvoice { order: AnnOrder; }
-      OrderDesk -> SendInvoice(AnnInvoice) -> Ann
+      OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       Parcel AnnParcel { order: AnnOrder; }
@@ -97,8 +95,7 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
       Payments -> PaymentTaken(AnnOrder) -> OrderDesk
 
-      Invoice AnnInvoice { order: AnnOrder; }
-      OrderDesk -> SendInvoice(AnnInvoice) -> Ann
+      OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       Parcel AnnParcel { order: AnnOrder; }
@@ -117,7 +114,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       Payments -> PaymentReturned(AnnOrder) -> OrderDesk
-      OrderDesk -> Refunded(AnnOrder, AnnInvoice.total, "lost") -> Ann
+      OrderDesk -> Refunded(AnnOrder, AnnOrder.total, "lost") -> Ann
     }
   }
 
@@ -133,7 +130,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       Payments -> PaymentReturned(AnnOrder) -> OrderDesk
-      OrderDesk -> Refunded(AnnOrder, AnnInvoice.total, "not delivered") -> Ann
+      OrderDesk -> Refunded(AnnOrder, AnnOrder.total, "not delivered") -> Ann
     }
   }
 }

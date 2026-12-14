@@ -58,7 +58,7 @@ describe('Pulse language', () => {
       .toThrow(/no step labelled lane/);
   });
 
-  test('a lifecycle declares its states and its field; steps name the decision they play', () => {
+  test('a lifecycle lists the states of an entity and what moves it; steps name the decision they play', () => {
     const model = furniture();
     const lifecycle = model.lifecycles.get('Cargo.status')!;
     expect(lifecycle.states).toEqual(['Created', 'Active', 'Ready', 'Palletizing', 'Outputting', 'Done']);
@@ -67,6 +67,16 @@ describe('Pulse language', () => {
     expect(model.kinds.get('Cargo')!.fields.find((f) => f.name === 'status')).toMatchObject({ state: true, init: { name: 'Created' } });
     expect(model.modules.get('Palletization')!.decides).toEqual(['composeCargo', 'startCargo', 'releaseNext', 'pack']);
     expect(model.scenario.rules.find((r) => r.label === 'startPallet')).toMatchObject({ module: 'Palletization', decision: 'startCargo' });
+  });
+
+  test('`status: lifecycle;` and `lifecycle E` belong together', () => {
+    const system = (body: string) => () => parseSystem(`system S { ${body} }`);
+    expect(system('entity E { state: lifecycle; }')).toThrow();
+    expect(system('entity E { mood: lifecycle; }')).toThrow(/only `status` is a lifecycle, not mood/);
+    expect(system('lifecycle E { }')).toThrow(/lifecycle E needs transitions/);
+    const details = (from: string | RegExp, to: string) => furniture(undefined, { system: (s) => s.replace(from, to) }).findings.map((f) => f.detail);
+    expect(details('status: lifecycle;', '')).toContain('Cargo has no `status: lifecycle;`');
+    expect(details(/lifecycle Cargo \{[^}]*\}/, '')).toContain('there is no `lifecycle Cargo { … }`');
   });
 
   test('entities have traits: located things move, carriers carry, nodes hold; a carrier is not a node', () => {
@@ -119,7 +129,7 @@ describe('Pulse language', () => {
     expect(model.findings[2].detail).toBe('owned by Palletization (PackingProgress) and world (PackingPosition)');
   });
 
-  test('static checks: undeclared decisions in scenarios and lifecycles', () => {
+  test('static checks: undeclared decisions in scenarios and statuses', () => {
     const model = furniture(undefined, {
       system: (s) => s.replace('by Palletization.composeCargo', 'by Palletization.compose').replace('on StackShipped;', 'on Shipped;'),
       scenarios: (s) => s.replace('Palletization.pack: when Left01', 'Palletization.packLeft: when Left01'),

@@ -1,13 +1,13 @@
 // Pulse runtime: executes a model's world (device actions and physics) and a scenario's example
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
-import type { Expr, Rule, Step, StoryLine } from '../language/ast.ts';
+import type { FieldDecl, Expr, Rule, Step, StoryLine } from '../language/ast.ts';
 import {
   isCalculated, isLocated, isSubtype, itemFor, knownTypes, moduleItems, carries, refersTo, typeKnown, type LifecycleDef, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
-  show, tolerance, type Moment, type Point, type Value,
+  sameThing, show, tolerance, type Moment, type Point, type Value,
 } from './values.ts';
 
 export interface Entity { id: string; kind: string; fields: Record<string, Value> }
@@ -489,6 +489,16 @@ class Runtime {
       this.named.add(id);
       for (const party of [from, ...to]) heard(party).add(id);
     }
+    // Sending a whole thing (`order: Order`, not `id Order`) takes reading what is in it; its status is not part of that.
+    if (ctx) for (const { name, type: carried } of this.model.messages.get(type)?.fields ?? []) {
+      const value = payload[name];
+      if (carried.t !== 'named' || !isRef(value) || !this.state.has(value.ref)) continue;
+      const whole = this.state.get(value.ref)!;
+      for (const field of this.model.kinds.get(whole.kind)!.fields) {
+        if (field.lifecycle || this.ownerOf(whole.kind, field.name) === from) continue;
+        ctx.reads.push({ entity: value.ref, kind: whole.kind, field: field.name, value: whole.fields[field.name] ?? null });
+      }
+    }
     // What it says may also be on record with something about that thing (an order's payment), in the
     // message's own domain or in one whose types it uses (`stock: Availability`: the stock count).
     const uses = (this.model.messages.get(type)?.fields ?? []).map((f) => refersTo(f.type)).filter((name) => this.model.types.has(name));
@@ -543,7 +553,7 @@ class Runtime {
       const id = source === type ? subject(kind.name) : undefined;
       if (!id) continue;
       const before = this.state.get(id)!.fields[field.name] ?? null;
-      const said = payload[carries(this.model, def, field)[0]] ?? null;
+      const said = this.copied(field.type, payload[carries(this.model, def, field)[0]] ?? null, id, kind.name, field.name);
       this.write(id, field.name, field.type.t === 'list' ? [...(Array.isArray(before) ? before : []), said] : said, this.ownerOf(kind.name, field.name));
     }
     for (const lifecycle of this.model.lifecycles.values()) {
@@ -619,6 +629,23 @@ class Runtime {
     const ctx: Ctx = { module, reads: [], literals: new Set() };
     this.workOut(init, id, ctx);
     this.checkKnowledge({ src: `${kind}.${name} = ${init.src}` } as Rule, ctx, []);
+  }
+
+  /**
+   * `items: list Product from AddToCart` (not `id Product`) keeps the product itself, as it is at that
+   * moment. Whoever writes the field looks it up, and has to know what is in it.
+   */
+  private copied(type: FieldDecl['type'], said: Value, id: string, kind: string, name: string): Value {
+    const one = type.t === 'list' ? type.of : type;
+    const thing = one.t === 'named' && isRef(said) ? this.state.get(said.ref) : undefined;
+    if (!thing) return said;
+    const module = this.ownerOf(kind, name);
+    if (module) {
+      const reads = Object.entries(thing.fields).filter(([field]) => this.ownerOf(thing.kind, field) !== module)
+        .map(([field, value]) => ({ entity: thing.id, kind: thing.kind, field, value }));
+      this.checkKnowledge({ src: `${id}.${name} keeps ${thing.id}` } as Rule, { module, reads, literals: new Set() }, []);
+    }
+    return { ref: thing.id, copy: { ...thing.fields } };
   }
 
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
@@ -1430,7 +1457,7 @@ class Runtime {
         if (target === null) return null;
         if (isKind(target)) return { kindAction: [target.kindOf, e.field] };
         if (isActionRef(target)) return this.actionValue(this.actions[target.actionId], e.field);
-        if (isRef(target)) return this.read(env, target.ref, e.field);
+        if (isRef(target)) return target.copy ? target.copy[e.field] ?? null : this.read(env, target.ref, e.field);
         if (isObject(target)) return target[e.field] ?? null;
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
@@ -1503,8 +1530,8 @@ class Runtime {
     const a = this.eval(left, env);
     const b = this.eval(right, env);
     switch (op) {
-      case '==': return deepEqual(a, b);
-      case '!=': return !deepEqual(a, b);
+      case '==': return sameThing(a, b);
+      case '!=': return !sameThing(a, b);
       case '~=': {
         if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tolerance;
         const pa = this.pointOrNone(a, env);
@@ -1512,7 +1539,7 @@ class Runtime {
         return pa !== null && pb !== null && distance(pa, pb) <= tolerance;
       }
       case 'in': {
-        if (Array.isArray(b)) return b.some((item) => deepEqual(item, a));
+        if (Array.isArray(b)) return b.some((item) => sameThing(item, a));
         if (isRef(b) && isRef(a)) {
           const sub = this.deviceNodes.get(a.ref);
           if (sub) return sub.device === b.ref;

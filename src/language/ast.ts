@@ -77,7 +77,7 @@ export interface Rule {
  * copies `e` with `key` bound to the entry's key (`state at: map Part to Location mirrors key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, written by nobody. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; key?: boolean; init?: Expr; mirrors?: Expr; /** `from Message, …`: the field keeps the value of its type that these messages carry (a list collects). */ from?: string[]; at: SourceLocation }
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; key?: boolean; init?: Expr; mirrors?: Expr; /** `from Message, …`: the field keeps the value of its type that these messages carry (a list collects). */ from?: string[]; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
@@ -86,7 +86,7 @@ export interface CommandRight { kind: string; action: string; area?: string }
 
 export type KindTag = 'node' | 'device' | 'entity';
 
-/** What causes a lifecycle transition: a module decision, a message, or a fact becoming true. */
+/** What moves a status: a module decision, a message, or a fact becoming true. */
 export type TransitionCause =
   | { by: { module: string; decision: string } }
   | { on: string }
@@ -103,7 +103,8 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; body: Decl[] }
   | { d: 'module'; knows: string[]; decides: string[]; writes: string[]; reads: string[]; receives: string[]; receiveAreas: Record<string, string>; sends: string[]; commands: CommandRight[] }
-  | { d: 'lifecycle'; field: string; transitions: Transition[] }
+  /** `lifecycle Order { Placed -> Accepted on Message; … }`: what the `status` of an entity goes through. */
+  | { d: 'lifecycle'; transitions: Transition[] }
   /** A message between modules, or a signal (`signal`): sent by the world, from a device or node. */
   | { d: 'message'; signal: boolean; fields: FieldDecl[] }
   | { d: 'constraint'; kind: string; formula: Expr }
