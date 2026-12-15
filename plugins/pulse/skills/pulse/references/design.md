@@ -118,6 +118,7 @@ The data flow defines the system. The same modules with another flow are another
 - A story is one continuous piece of behaviour, with one thing that starts it. A larger system is many stories side by side, joined by what starts them: a moment, the end of other stories, or a message from the world. For each, ask what starts it in reality.
 - One rich, normal case first, through every module, from how things come into being to how they end.
 - Then failures, each changing one thing: a decision, its timing, somebody who is not told, something done by hand, a partner who says no.
+- Pick the accident that really happens to people, not the one that is easy to show in a run. Somebody shuts a parcel locker with the parcel still inside, and the code is used up. Then play what they do next: how do they get it back?
 - Look where two decisions meet: the last one wanted twice, cancelling while the work is under way, the same capacity promised to two parties, a reservation that runs out.
 - When two things race, play both orders. If the result is bad either way, the order is not the problem. If it depends on the order, ask what decides it in reality, and do not let the scenario choose silently.
 - A scenario shows something about the design. One that only shows that a constraint works is a test.

@@ -192,72 +192,86 @@ forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 
 </details>
 
-### A parcel locker: waiting for the world
+### A parcel locker: closed is not picked up
 
-A courier brings Ann's parcel. She gets a message with the door and the code that opens it, but only after the door says that it is closed.
+Ann opens the box with her code. Her phone rings, and she closes the door with the parcel still inside.
 
 ```pulse
 system ParcelLocker {
   knowledge Lockers {
-    device Door {
+    device Box {
+      state inside: id Parcel?;
       state open: Bool = false;
       action unlock() { open = true; }
-      action close() { open = false; emit DoorClosed(door: self); }
+      action takeOut() { inside = none; }
+      action close() { open = false; emit DoorClosed(box: self); }
     }
-    message DoorClosed { door: id Door; }
+    message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
-    entity Courier;
     entity Customer;
-    entity Parcel { customer: id Customer; }
-    message BringParcel { parcel: Parcel; }
-    message ParcelIsHere { parcel: id Parcel; door: id Door; code: Number; }
+    entity Parcel { customer: id Customer; box: id Box; code: Number; status: lifecycle; }
+    lifecycle Parcel { Waiting -> PickedUp on ThanksForPickingUp; }
+    message EnterCode { code: Number; }
+    message ThanksForPickingUp { parcel: id Parcel; }
+    message CodeNotValid { code: Number; }
   }
 
-  // Opens doors, and tells customers where their parcel is.
-  module LockerService { knows: Lockers, Parcels; reads: Door; }
+  // Opens boxes for the right code, and keeps track of which parcels are waiting.
+  module LockerService { knows: Lockers, Parcels; writes: Parcel; }
+
+  // A parcel that counts as picked up is no longer in its box.
+  constraint PickedUpIsGone {
+    kind: obligation;
+    formula { forall p in Parcel: p.status == PickedUp => p.box.inside != p }
+  }
 }
 ```
 
 ```pulse
-scenario CarlClosesTheDoor {
+scenario AnnForgetsHerParcel {
   run until 1h;
   Customer Ann;
-  Courier Carl;
-  Parcel AnnParcel { customer: Ann; }
-  Door Door7;
+  Box Box7 { inside: AnnParcel; }
+  Parcel AnnParcel { customer: Ann; box: Box7; code: 4821; }
 
-  story Deliver at 5min {
-    Carl -> BringParcel(AnnParcel) -> LockerService
-    LockerService -> unlock() -> Door7
-    wait 1min;
-    Carl -> close() -> Door7
-    Door7 -> DoorClosed(Door7) -> LockerService
-    LockerService -> ParcelIsHere(AnnParcel, Door7, 4821) -> Ann
+  story PickUp at 5min {
+    Ann -> EnterCode(4821) -> LockerService
+    LockerService -> unlock() -> Box7
+    wait 30s;
+    Ann -> close() -> Box7
+    Box7 -> DoorClosed(Box7) -> LockerService
+    LockerService -> ThanksForPickingUp(AnnParcel) -> Ann
+  }
+  story TryAgain at 10min {
+    Ann -> EnterCode(4821) -> LockerService
+    LockerService -> CodeNotValid(4821) -> Ann
   }
 }
 ```
 
-**What the run says:** all is well. Now remove the line `Carl -> close() -> Door7`, because couriers forget. The run says that `Deliver` is still waiting for `DoorClosed`. The parcel is there, the door is open, and Ann hears nothing.
+**What the run says:** `PickedUpIsGone` is broken. The locker only notices that the door was closed, and takes that for "picked up". Ann's code no longer works, and her parcel is behind the door. The next courier may even get that box for another parcel.
 
-**The question for the designer:** who notices an open door, and after how long?
+**The question for the designer:** how does Ann get it back?
+
+- Ask her "did you take it?" before it counts as picked up. She may walk away without answering.
+- Let the code work for some minutes more. The box cannot be used for another parcel until then.
+- Put a sensor in the box. It knows, but every box needs one.
 
 <details><summary>How this example changed</summary>
 
 ```pulse
-Carl -> OpenDoor(Door7) -> LockerService     // first
-Carl -> BringParcel(Ann) -> LockerService    // then
+Carl -> BringParcel(Ann) -> LockerService
+Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the door open
 ```
 
-**What was wrong:** first the courier picked the door, as if couriers knew which one is empty. Then he brought Ann.
+**The designer asked:** are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.
 
-**The designer asked:** are you using Ann as a parcel? There was no parcel in the whole example.
+**The designer said:** a courier who leaves the door open is not the interesting accident. Closing the door without taking the parcel is more realistic, and then how do you get it back?
 
-**Now:** the parcel is a thing of its own, with the customer on its label. The courier brings the parcel, and the service picks the door.
+**Now:** the parcel is a thing that is in the box or not, whatever the locker believes.
 
-**Take from it:** read each line aloud as a sentence. "Carl brings Ann" shows that a thing is missing.
-
-**Still open:** how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.
+**Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. And pick the accident that really happens to people, then ask what they do next.
 
 </details>
 

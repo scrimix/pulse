@@ -129,54 +129,66 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
 <p><b>Take from it:</b> a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
-<h3>A parcel locker: waiting for the world</h3>
-<p>A courier brings Ann's parcel. She gets a message with the door and the code that opens it, but only after the door says that it is closed.</p>
+<h3>A parcel locker: closed is not picked up</h3>
+<p>Ann opens the box with her code. Her phone rings, and she closes the door with the parcel still inside.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
-    device Door {
+    device Box {
+      state inside: id Parcel?;
       state open: Bool = false;
       action unlock() { open = true; }
-      action close() { open = false; emit DoorClosed(door: self); }
+      action takeOut() { inside = none; }
+      action close() { open = false; emit DoorClosed(box: self); }
     }
-    message DoorClosed { door: id Door; }
+    message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
-    entity Courier;
     entity Customer;
-    entity Parcel { customer: id Customer; }
-    message BringParcel { parcel: Parcel; }
-    message ParcelIsHere { parcel: id Parcel; door: id Door; code: Number; }
+    entity Parcel { customer: id Customer; box: id Box; code: Number; status: lifecycle; }
+    lifecycle Parcel { Waiting -&gt; PickedUp on ThanksForPickingUp; }
+    message EnterCode { code: Number; }
+    message ThanksForPickingUp { parcel: id Parcel; }
+    message CodeNotValid { code: Number; }
   }
 
-  // Opens doors, and tells customers where their parcel is.
-  module LockerService { knows: Lockers, Parcels; reads: Door; }
+  // Opens boxes for the right code, and keeps track of which parcels are waiting.
+  module LockerService { knows: Lockers, Parcels; writes: Parcel; }
+
+  // A parcel that counts as picked up is no longer in its box.
+  constraint PickedUpIsGone {
+    kind: obligation;
+    formula { forall p in Parcel: p.status == PickedUp =&gt; p.box.inside != p }
+  }
 }</pre>
-<pre>scenario CarlClosesTheDoor {
+<pre>scenario AnnForgetsHerParcel {
   run until 1h;
   Customer Ann;
-  Courier Carl;
-  Parcel AnnParcel { customer: Ann; }
-  Door Door7;
+  Box Box7 { inside: AnnParcel; }
+  Parcel AnnParcel { customer: Ann; box: Box7; code: 4821; }
 
-  story Deliver at 5min {
-    Carl -&gt; BringParcel(AnnParcel) -&gt; LockerService
-    LockerService -&gt; unlock() -&gt; Door7
-    wait 1min;
-    Carl -&gt; close() -&gt; Door7
-    Door7 -&gt; DoorClosed(Door7) -&gt; LockerService
-    LockerService -&gt; ParcelIsHere(AnnParcel, Door7, 4821) -&gt; Ann
+  story PickUp at 5min {
+    Ann -&gt; EnterCode(4821) -&gt; LockerService
+    LockerService -&gt; unlock() -&gt; Box7
+    wait 30s;
+    Ann -&gt; close() -&gt; Box7
+    Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
+    LockerService -&gt; ThanksForPickingUp(AnnParcel) -&gt; Ann
+  }
+  story TryAgain at 10min {
+    Ann -&gt; EnterCode(4821) -&gt; LockerService
+    LockerService -&gt; CodeNotValid(4821) -&gt; Ann
   }
 }</pre>
-<p><b>What the run says:</b> all is well. Now remove the line <i>Carl -&gt; close() -&gt; Door7</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
-<p><b>The question for the designer:</b> who notices an open door, and after how long?</p>
+<p><b>What the run says:</b> <i>PickedUpIsGone</i> is broken. The locker only notices that the door was closed, and takes that for "picked up". Ann's code no longer works, and her parcel is behind the door. The next courier may even get that box for another parcel.</p>
+<p><b>The question for the designer:</b> how does Ann get it back?</p>
+<ul><li>Ask her "did you take it?" before it counts as picked up. She may walk away without answering.</li><li>Let the code work for some minutes more. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li></ul>
 <details><summary>How this example changed</summary>
-<pre class="change">Carl -&gt; OpenDoor(Door7) -&gt; LockerService     // first
-Carl -&gt; BringParcel(Ann) -&gt; LockerService    // then</pre>
-<p><b>What was wrong:</b> first the courier picked the door, as if couriers knew which one is empty. Then he brought Ann.</p>
-<p><b>The designer asked:</b> are you using Ann as a parcel? There was no parcel in the whole example.</p>
-<p><b>Now:</b> the parcel is a thing of its own, with the customer on its label. The courier brings the parcel, and the service picks the door.</p>
-<p><b>Take from it:</b> read each line aloud as a sentence. "Carl brings Ann" shows that a thing is missing.</p>
-<p><b>Still open:</b> how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.</p>
+<pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
+Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
+<p><b>The designer asked:</b> are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.</p>
+<p><b>The designer said:</b> a courier who leaves the door open is not the interesting accident. Closing the door without taking the parcel is more realistic, and then how do you get it back?</p>
+<p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes.</p>
+<p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. And pick the accident that really happens to people, then ask what they do next.</p>
 </details>`,
   },
   {
