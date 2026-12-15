@@ -2,13 +2,19 @@
 
 **A place to design systems: a whiteboard whose sketches can run.**
 
-You describe the system in the Pulse language: its parts, what each one takes care of and has to know, and what must always hold. No databases, protocols or code, only how the system works.
+Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The model and the run give you something concrete to ask about.
 
-The heart of it is the **data flow**: who tells whom what, who looks up whose data, and in which order. That is what defines a system, because each part can only act on what has reached it. You write the data flow in **scenarios**, with real values, and the runtime plays them.
+You sketch with a few elements, and without databases, protocols or code:
 
-Watching it run shows how you really understand the system: what is clear, what was only assumed, who has to know too much, and what doesn't fit together. You change the description and play it again, until the design makes sense to you and to the people you share it with.
+- A **`module`** takes care of something and works with some `knowledge`. It is described from the outside, and its algorithms are never written.
+- A **`scenario`** plays one situation with real values. Its stories are the **data flow**: who sends which `message` to whom, and in which order. That is what defines a system.
+- A **`constraint`** says what must always hold. It is checked, never enforced: keeping it is up to the design.
 
-It works for a new system and for rethinking one that exists. You can write it by hand or together with an AI assistant, which drafts, runs and suggests, while you decide. The result is a design you understand, not production code.
+While you play with them, watch the **knowledge asymmetry**: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.
+
+The [guidelines](#design-guidelines) explain how to think about a design. The [examples](#simple-examples) show such sessions: what the LLM drafted, what the designer asked, and how the design changed.
+
+It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.
 
 ## Design guidelines
 
@@ -22,17 +28,25 @@ A module can be a user, a service, a file, or a part that isn't a separate entit
 
 Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
 
-### The goal
+### Knowledge asymmetry
+
+Every module works with some set of domain concepts: drinks, orders, payments. That set is its knowledge, whether you planned it or not.
 
 The goal is **knowledge asymmetry**. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.
 
 Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.
 
+**Knowledge comes along by accident.** A module needs one value and gets a whole object, with everything attached to it. Now it depends on concepts it has no use for, and breaks when they change. Joe Armstrong, who created Erlang, said it about object-oriented languages: you wanted a banana, but got a gorilla holding the banana and the entire jungle.
+
+**The symptom doesn't name the cause.** When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.
+
 ### The correctness
 
 Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
 
-Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.
+Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.
+
+A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.
 
 ### The noise
 
@@ -42,7 +56,7 @@ Architecture is not the technology stack. The database, programming language and
 
 People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.
 
-**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
+**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a module has nothing to do in the paper version, ask what it is for.
 
 **Virtual exchanges bring new ownership problems.** A physical thing is in one place, so it is clear who has it. The last lamp in Ann's cart is no longer on the shelf, and Ben cannot take it. In an online shop her cart is only a list, and Ben can still buy the lamp. Data is not handed over either: it is copied, the sender still has it, and the copies can come to differ. So the design has to say what the physical world settled by itself: who owns it, and from which moment.
 
@@ -62,9 +76,9 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 
 ## Simple examples
 
-Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
+Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
 
-How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with what it understands (`knows`) and which data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one case, and each line in it says who tells whom what: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
+How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with what it understands (`knows`) and which data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one situation, and each line in it says who tells whom what: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
 
 ### A café: who has to know what
 
@@ -137,7 +151,7 @@ Till -> MakeOrder(AnnOrder) -> Barista
 
 </details>
 
-### A restaurant: two good decisions, one broken rule
+### A restaurant: two good decisions, one broken constraint
 
 Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.
 
@@ -190,9 +204,9 @@ scenario BothWantTheWindow {
 
 **What the run says:** `NotBookedTwice` is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.
 
-**Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.
+**Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The constraint stays the same, and the design decides how to keep it.
 
-**What it shows about design:** two parts give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.
+**What it shows about design:** two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.
 
 <details><summary>How this example changed</summary>
 
@@ -204,7 +218,7 @@ forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 
 **Now:** bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.
 
-**Take from it:** a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.
+**Take from it:** a constraint needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.
 
 </details>
 
@@ -326,7 +340,7 @@ scenario DoorBouncesBack {
 
 **What it shows about design:** the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.
 
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 
 ```pulse
 Carl -> BringParcel(Ann) -> LockerService
@@ -353,7 +367,7 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 
 ## Data flow
 
-Two designs with the same parts can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.
+Two designs with the same modules can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.
 
 ```pulse
 Ann -> PlaceOrder(AnnCart) -> Checkout
@@ -361,7 +375,7 @@ Checkout -> ReserveItems(AnnOrder) -> Warehouse
 Warehouse -> ItemsReserved(AnnOrder) -> Checkout
 ```
 
-Data also flows when a part looks something up in another's records (`reads`). The diagram, and what each part has to know, follow from these flows.
+Data also flows when a module looks something up in another's records (`reads`). The diagram, and what each module has to know, follow from these flows.
 
 **A story is one continuous piece of behaviour**, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:
 
@@ -392,14 +406,14 @@ Each element makes you answer a question about the real system. An answer you do
 | `knowledge` | A subject: the things, states and messages that belong together. | Do the people who do this work use these words, and mean this by them? | `knowledge Orders { … }` |
 | `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: Number; status: lifecycle; }` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
-| `message` | What one part can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `module` | A part that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
+| `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
+| `module` | A part of the system that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: Number; state charge: Number; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
 
-A module is described from the outside: `knows` lists the subjects it has to understand, `writes` the data it is responsible for, and `reads` the data of others that it looks up. How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop/sketch3`](src/models/shop/sketch3).
+A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop/sketch3`](src/models/shop/sketch3).
 
 **Is the model true?**
 
@@ -426,7 +440,7 @@ The runtime plays a scenario on its own clock, event by event. Nothing is random
 
 **What it does not do.** It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.
 
-**What you get:** everything that happened in order, the state at every moment, the broken rules, and what each part had to know.
+**What you get:** everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.
 
 ## If you found `.pulse` files in a project
 
@@ -434,21 +448,23 @@ They describe how a system is meant to work. Start with these:
 
 | File | What it tells you |
 |---|---|
-| `x.pulse` | the parts of the system, what each one takes care of, and the rules that must hold |
-| `scenarios/*.pulse` | example situations: who tells whom what, step by step |
+| `x.pulse` | the modules, what each one takes care of, and the constraints |
+| `scenarios/*.pulse` | the scenarios: who tells whom what, step by step |
 | `history.md` | why the design looks like this, and which ideas did not work |
 | `x.layout.pulse` | only where things are drawn; skip it |
 
 Read the comments in `x.pulse` first, then one scenario from top to bottom. Or watch it in the browser (below), which is easier.
 
-## What a run tells you
+## What to look at in a run
 
-- **A broken constraint**: in this situation the design allows something that must not happen.
-- **Outside declared knowledge**: a part used something nobody told it. Either a message is missing, or the knowledge is in the wrong place.
-- **Drift**: a part's own copy of some data no longer matched the original.
+A run does not judge the design. It shows where to start asking:
+
+- **A broken constraint**: in this scenario the design allows something that must not happen.
+- **Outside declared knowledge**: a module or a person used something nobody told them. Either a message is missing, or the knowledge is in the wrong place.
+- **Drift**: a module's own copy of some data no longer matched the original.
 - **Still waiting**: somebody waits for an answer that never comes.
 
-These are questions for the people who design the system, not always mistakes. Some scenarios break a rule on purpose to show what happens. And a run without findings does not prove the design right: it only tried the situations somebody wrote down.
+These are questions for the people who design the system, not always mistakes. Some scenarios break a constraint on purpose to show what happens. And a run without findings does not prove the design right: it only played the scenarios somebody wrote down.
 
 ## Watch it in the browser
 
@@ -459,7 +475,7 @@ git clone https://github.com/scrimix/pulse
 node pulse/scripts/play.mjs pulse/src/models    # or the folder with your own models
 ```
 
-Open the address it prints. Point at a box to see what that part of the system takes care of.
+Open the address it prints. Point at a box to see what that module takes care of.
 
 ## Design with Claude Code
 

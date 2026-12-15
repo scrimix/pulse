@@ -1,16 +1,16 @@
 ---
 name: pulse
-description: Sketch a system's architecture as an executable Pulse model (.pulse files), run it, and let broken constraints, reads outside declared knowledge, drifting copies and stalls show where the design contradicts itself. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), wants a better design for an existing codebase or to see where its design fails, wants to be grilled or interviewed about a domain, its business logic or requirements before building, asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations, asks what a Pulse model means or how to read it, or works with .pulse files.
+description: Brainstorm a system's architecture with the user as an executable Pulse model (.pulse files) - sketch it, play scenarios, and question what they show (broken constraints, reads outside declared knowledge, drifting copies, stalls) until the design makes sense. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), wants a better design for an existing codebase or to see where its design fails, wants to be grilled or interviewed about a domain, its business logic or requirements before building, asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations, asks what a Pulse model means or how to read it, or works with .pulse files.
 ---
 
-# Pulse: design a system by running a sketch of it
+# Pulse: brainstorm a system on a sketch that runs
 
-Pulse is a system design language used as a **process**: maximum semantic expression, minimum technical detail (no databases, protocols, languages or formats). Sketch the system the way you would on a whiteboard, make the uncertain parts executable, run it, and read what breaks. Revise the sketch and run it again. What a run gives you:
+Pulse is a system design language used as a **process**: maximum semantic expression, minimum technical detail (no databases, protocols, languages or formats). Sketch the system the way you would on a whiteboard, make the uncertain parts executable, play it, and go through it with the designer: would this really happen, how does this module know that, why does it need to? Revise the sketch and play it again. The session finds the design problems; the run is the canvas. What a run gives you to ask about:
 - constraints that break under the scenarios the designer chose;
 - how knowledge is spread over modules, and reads or writes outside what each module declared (a heuristic to judge: a missing need, or knowledge in the wrong place);
 - copies that drift from the modelled world, and decisions made on them.
 
-**What it cannot give you.** A run examines the designer's current understanding. It cannot prove the design correct or find what nobody knows was left out; a consistent model can still be wrong, and the "world" in a model is the designer's assumption. Say so when you report. Production is the final test.
+**What it cannot give you.** A run plays the designer's current understanding. It does not judge the design: it cannot prove the design correct or find what nobody knows was left out; a consistent model can still be wrong, and the "world" in a model is the designer's assumption. Say so when you report. Production is the final test.
 
 **The designer decides.** You draft, run, report and propose alternatives. Domain policy (how the real system works), constraints and fixes are the designer's choices: when the domain is not clear, ask, with options and their trade-offs, and say which ones you assumed.
 
@@ -30,17 +30,25 @@ A module can be a user, a service, a file, or a part that isn't a separate entit
 
 Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
 
-### The goal
+### Knowledge asymmetry
+
+Every module works with some set of domain concepts: drinks, orders, payments. That set is its knowledge, whether you planned it or not.
 
 The goal is **knowledge asymmetry**. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.
 
 Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.
 
+**Knowledge comes along by accident.** A module needs one value and gets a whole object, with everything attached to it. Now it depends on concepts it has no use for, and breaks when they change. Joe Armstrong, who created Erlang, said it about object-oriented languages: you wanted a banana, but got a gorilla holding the banana and the entire jungle.
+
+**The symptom doesn't name the cause.** When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.
+
 ### The correctness
 
 Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
 
-Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.
+Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.
+
+A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.
 
 ### The noise
 
@@ -50,7 +58,7 @@ Architecture is not the technology stack. The database, programming language and
 
 People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.
 
-**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
+**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a module has nothing to do in the paper version, ask what it is for.
 
 **Virtual exchanges bring new ownership problems.** A physical thing is in one place, so it is clear who has it. The last lamp in Ann's cart is no longer on the shelf, and Ben cannot take it. In an online shop her cart is only a list, and Ben can still buy the lamp. Data is not handed over either: it is copied, the sender still has it, and the copies can come to differ. So the design has to say what the physical world settled by itself: who owns it, and from which moment.
 
@@ -82,7 +90,7 @@ Trying to write a system down brings up what you know about it and what you assu
 1. **Find out how it really works.** Look up what can be looked up: the user's code and documents, and how real systems of this kind work. If the system already exists in code, the code is a source, not the design to copy: follow [references/existing-system.md](references/existing-system.md). Then **ask the designer** what no source says: a few questions about their domain and business rules that would change the design, each with your best guess. Start with the decision they are least sure about. Agree on the boundary, the modules and the few constraints that matter, and sketch as soon as one normal case can be told; findings and assumptions raise the next questions. A full interview ([references/grilling.md](references/grilling.md)) is for when they ask for one, or agree to your offer because the rules are unclear and costly to get wrong. If they would rather have you decide, assume, mark it, and go on.
 2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it takes care of.
 3. **Write one clean scenario**, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong.
-4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
+4. **Check, run, talk it through and revise.** Show the designer the lines of the story and ask about them, also when the run is clean: most real corrections come from that, not from a finding. For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
 6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
 7. **Save the edits that shaped the design, not only the final version** (see below).
@@ -124,7 +132,7 @@ You, the designer and the next reader do not know the same things. Colleagues an
 ````markdown
 # Design models
 
-These `.pulse` files describe how <the system> is meant to work: its parts, what each one takes care of, the rules that must hold, and example situations that can be run. They are a design, not code that is used in production.
+These `.pulse` files describe how <the system> is meant to work: its modules (the parts of the system), what each one takes care of, the constraints (rules that must hold), and scenarios (example situations) that can be run. They are a design, not code that is used in production.
 
 Start with `<x>/<x>.pulse` (read the comments), then `<x>/scenarios/<the normal case>.pulse`. Why it looks like this is in `<x>/history.md`.
 

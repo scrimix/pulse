@@ -1,6 +1,6 @@
 # Mistakes an LLM makes in a model
 
-A clean run does not mean the model is right. Pulse finds where a model contradicts itself; a made-up system can be perfectly consistent. Nearly all of these were made in real models, and most ran without a finding. People who knew the domain saw them in seconds.
+A clean run does not mean the model is right. A run only marks what does not fit inside the model; a made-up system can be perfectly consistent. Nearly all of these were made in real models, and most ran without a finding. People who knew the domain saw them in seconds.
 
 ## Making things up
 

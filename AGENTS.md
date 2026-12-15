@@ -1,7 +1,7 @@
 # Pulse — agent instructions
 
 ## Purpose
-Pulse is a design canvas for systems, where system design happens: maximum semantic expression with minimum technical detail (no databases, protocols, languages or formats). Sketch a system like on a whiteboard, make the uncertain parts executable, run it, and let the results (broken constraints, stale or duplicated knowledge, deadlocks) show where the current understanding contradicts itself. Then revise the sketch and run it again. A run examines the designer's understanding; it cannot prove the design right or find what nobody knows was left out. Production is the final test. It is not a production framework or a documentation generator. It moves toward a digital twin only where the world's complexity matters.
+Pulse is a design canvas for systems, where system design happens: maximum semantic expression with minimum technical detail (no databases, protocols, languages or formats). It is for brainstorming: sketch a system like on a whiteboard, make the uncertain parts executable, play it, look at it together and ask whether it would really happen like that. The session finds the design problems; the run is the canvas, and what it reports (broken constraints, stale or duplicated knowledge, deadlocks) is where to start asking. Then revise the sketch and play it again. A run cannot prove the design right or find what nobody knows was left out. Production is the final test. It is not a production framework or a documentation generator. It moves toward a digital twin only where the world's complexity matters.
 
 The LLM amplifies the design process; the human designer decides domain policy, constraints and fixes. Offer them as options.
 

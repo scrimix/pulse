@@ -1,6 +1,6 @@
 # Pulse skill for Claude Code
 
-Teaches Claude to design a system with you: ask you how it works, sketch it as modules with their knowledge, messages and constraints, play example decisions in scenarios, run them, and revise the design from what breaks.
+Teaches Claude to design a system with you: ask you how it works, sketch it as modules with their knowledge, messages and constraints, play example decisions in scenarios, play them, and revise the design as you talk about what you see.
 
 ## Install
 

@@ -1,7 +1,7 @@
 {
   "name": "pulse",
   "version": "0.3.6",
-  "description": "Design a system by running a sketch of it: write a Pulse model (modules, knowledge, constraints, example decisions), run it, and let broken constraints, reads outside declared knowledge and drifting copies show where the design contradicts itself.",
+  "description": "Brainstorm a system on a sketch that runs: write a Pulse model (modules, knowledge, constraints, scenarios), play it, and question what you see until the design makes sense.",
   "author": {
     "name": "scrimix"
   },

@@ -5,9 +5,12 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'What is Pulse?',
     page: `<p><b>A place to design systems: a whiteboard whose sketches can run.</b></p>
-<p>You describe the system in the Pulse language: its parts, what each one takes care of and has to know, and what must always hold. No databases, protocols or code, only how the system works.</p>
-<p>The heart of it is the <b>data flow</b>: who tells whom what, who looks up whose data, and in which order. That is what defines a system, because each part can only act on what has reached it. You write the data flow in <b>scenarios</b>, with real values, and the runtime plays them.</p>
-<p>Watching it run shows how you really understand the system: what is clear, what was only assumed, who has to know too much, and what doesn't fit together. You change the description and play it again, until the design makes sense to you and to the people you share it with.</p>`,
+<p>Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The model and the run give you something concrete to ask about.</p>
+<p>You sketch with a few elements, and without databases, protocols or code:</p>
+<ul><li>A <b>module</b> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <b>scenario</b> plays one situation with real values. Its stories are the <b>data flow</b>: who sends which <i>message</i> to whom, and in which order. That is what defines a system.</li><li>A <b>constraint</b> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
+<p>While you play with them, watch the <b>knowledge asymmetry</b>: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.</p>
+<p><b>Design guidelines</b> explains how to think about a design. <b>Examples</b> shows such sessions: what the LLM drafted, what the designer asked, and how the design changed.</p>
+<p>It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.</p>`,
   },
   {
     title: 'Design guidelines',
@@ -16,17 +19,21 @@ export const HELP: { title: string; page: string }[] = [
 <p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
 <h3>The black box</h3>
 <p>Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.</p>
-<h3>The goal</h3>
+<h3>Knowledge asymmetry</h3>
+<p>Every module works with some set of domain concepts: drinks, orders, payments. That set is its knowledge, whether you planned it or not.</p>
 <p>The goal is <b>knowledge asymmetry</b>. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.</p>
 <p>Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.</p>
+<p><b>Knowledge comes along by accident.</b> A module needs one value and gets a whole object, with everything attached to it. Now it depends on concepts it has no use for, and breaks when they change. Joe Armstrong, who created Erlang, said it about object-oriented languages: you wanted a banana, but got a gorilla holding the banana and the entire jungle.</p>
+<p><b>The symptom doesn't name the cause.</b> When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.</p>
 <h3>The correctness</h3>
 <p>Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.</p>
-<p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.</p>
+<p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.</p>
+<p>A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.</p>
 <h3>The noise</h3>
 <p>Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.</p>
 <h3>Before software</h3>
 <p>People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.</p>
-<p><b>Could people do it with paper?</b> Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.</p>
+<p><b>Could people do it with paper?</b> Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a module has nothing to do in the paper version, ask what it is for.</p>
 <p><b>Virtual exchanges bring new ownership problems.</b> A physical thing is in one place, so it is clear who has it. The last lamp in Ann's cart is no longer on the shelf, and Ben cannot take it. In an online shop her cart is only a list, and Ben can still buy the lamp. Data is not handed over either: it is copied, the sender still has it, and the copies can come to differ. So the design has to say what the physical world settled by itself: who owns it, and from which moment.</p>
 <h3>The iteration</h3>
 <p><b>Start with an LLM, but don't trust its first design.</b> LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.</p>
@@ -37,8 +44,8 @@ export const HELP: { title: string; page: string }[] = [
   },
   {
     title: 'Examples',
-    page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
-<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with what it understands (<i>knows</i>) and which data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one case, and each line in it says who tells whom what: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
+    page: `<p>Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
+<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with what it understands (<i>knows</i>) and which data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it says who tells whom what: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
 <h3>A café: who has to know what</h3>
 <p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
@@ -85,7 +92,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
 <p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
 </details>
-<h3>A restaurant: two good decisions, one broken rule</h3>
+<h3>A restaurant: two good decisions, one broken constraint</h3>
 <p>Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.</p>
 <pre>system Restaurant {
   knowledge Bookings {
@@ -129,13 +136,13 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   }
 }</pre>
 <p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
-<p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
-<p><b>What it shows about design:</b> two parts give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.</p>
+<p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The constraint stays the same, and the design decides how to keep it.</p>
+<p><b>What it shows about design:</b> two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.</p>
 <details><summary>How this example changed</summary>
 <pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
 <p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.</p>
 <p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
-<p><b>Take from it:</b> a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
+<p><b>Take from it:</b> a constraint needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
 <h3>A parcel locker: closed is not picked up</h3>
 <p>A parcel locker is a wall of boxes with one screen. Enter your code, and the door of your box opens a little by itself and lights up, while the screen shows on a map where it is. Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door too hard. It bounces back and locks before she can take the parcel out.</p>
@@ -240,7 +247,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The question for the designer:</b> how does Ann get it back?</p>
 <ul><li>Ask on the screen "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.</li><li>Let the code work for some minutes more, and show "open again" on the screen. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li><li>Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.</li></ul>
 <p><b>What it shows about design:</b> the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.</p>
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 <pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
 <p><b>The designer asked:</b> are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.</p>
@@ -255,11 +262,11 @@ Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left 
   },
   {
     title: 'Data flow',
-    page: `<p>Two designs with the same parts can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.</p>
+    page: `<p>Two designs with the same modules can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.</p>
 <pre>Ann -&gt; PlaceOrder(AnnCart) -&gt; Checkout
 Checkout -&gt; ReserveItems(AnnOrder) -&gt; Warehouse
 Warehouse -&gt; ItemsReserved(AnnOrder) -&gt; Checkout</pre>
-<p>Data also flows when a part looks something up in another's records (<i>reads</i>). The diagram, and what each part has to know, follow from these flows.</p>
+<p>Data also flows when a module looks something up in another's records (<i>reads</i>). The diagram, and what each module has to know, follow from these flows.</p>
 <p><b>A story is one continuous piece of behaviour</b>, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:</p>
 <pre>story Store at 5s {
   Warehouse -&gt; transfer(gate, belt.entry) -&gt; Robot
@@ -281,8 +288,8 @@ story CheckStock at 8h every 1h {
 <tr><th>knowledge</th><td>A subject: the things, states and messages that belong together. <em>Do the people who do this work use these words, and mean this by them?</em><code>knowledge Orders { … }</code></td></tr>
 <tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: Number; status: lifecycle; }</code></td></tr>
 <tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
-<tr><th>message</th><td>What one part can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th>module</th><td>A part that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; }</code></td></tr>
+<tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
+<tr><th>module</th><td>A part of the system that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; }</code></td></tr>
 <tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: Number; state charge: Number; }</code></td></tr>
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
@@ -299,6 +306,6 @@ story CheckStock at 8h every 1h {
 <p><b>What it checks on the way</b></p>
 <ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or can it look it up?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
-<p><b>What you get:</b> everything that happened in order, the state at every moment, the broken rules, and what each part had to know.</p>`,
+<p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>`,
   },
 ];
