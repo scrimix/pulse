@@ -1,6 +1,6 @@
 # Designing a system well
 
-The main points (shape, black box, goal, correctness, noise, iteration, history) are in "Design guidelines" in [SKILL.md](../SKILL.md). This file has the details.
+The main points (shape, level of detail, knowledge asymmetry, correctness, noise, iteration, history) are in "Design guidelines" in [SKILL.md](../SKILL.md). This file has the details.
 
 Guidelines for the design itself, not the notation. Each was learned by getting it wrong in a model and being corrected. They are questions to ask of a sketch, not rules to apply blindly: the designer may have a reason, and then the reason is worth writing down. What goes wrong when an LLM writes the model is in [mistakes.md](mistakes.md); a worked example is in [shop.md](shop.md).
 

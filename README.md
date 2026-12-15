@@ -2,12 +2,12 @@
 
 **A place to design systems: a whiteboard whose sketches can run.**
 
-Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The model and the run give you something concrete to ask about.
+Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
 
 You sketch with a few elements, and without databases, protocols or code:
 
 - A **`module`** takes care of something and works with some `knowledge`. It is described from the outside, and its algorithms are never written.
-- A **`scenario`** plays one situation with real values. Its stories are the **data flow**: who sends which `message` to whom, and in which order. That is what defines a system.
+- A **`scenario`** plays one situation with real values. Its stories are the **data flow**: each `message` that modules, people and devices send each other, in order. That is what defines a system.
 - A **`constraint`** says what must always hold. It is checked, never enforced: keeping it is up to the design.
 
 While you play with them, watch the **knowledge asymmetry**: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.
@@ -15,6 +15,22 @@ While you play with them, watch the **knowledge asymmetry**: different modules s
 The [guidelines](#design-guidelines) explain how to think about a design. The [examples](#simple-examples) show such sessions: what the LLM drafted, what the designer asked, and how the design changed.
 
 It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.
+
+## Why?
+
+**Software development turns vague wishes into precise code.** On the way, people make hundreds of decisions about the business logic and the design. What happens to a reserved item when the card is declined? Often nobody wrote that down, because nobody had thought of it yet.
+
+**It takes many people.** Clients, domain experts, project managers, developers and the customers who end up using it each know a piece of the answer. They work it out together, in meetings, documents, chats and tasks, and by trying what was built.
+
+**Precise requirements can't be written up front.** Once they leave no questions open, they are the code. Waterfall tried it anyway: everything was decided at the start, when people knew least, and the mistakes showed at the end, when changing them cost most. Many questions only come up while you work on the system, so understanding it and building it can't be separated.
+
+**With LLMs the process is the same, but the level of detail changes.** People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody that there was something to decide. The code holds them all, but the important ones are buried among technical details, and most of the people who should have a say can't read it.
+
+**Pulse is a language for that level**, between the wish and the code. The important decisions are written down where people can discuss them: the modules and the knowledge each one works with, the messages they send each other in scenarios, and the constraints. It isn't a complete specification, and many decisions are still made in the code. Pulse does not check the code against the design yet. How the language should do that is an open design problem.
+
+**It is also where you make the architecture better.** Play a scenario and look at the design: one module needs too much knowledge, a message carries more than it should, a constraint breaks. Split the module, move the knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite, so you can compare several before you build one.
+
+**Reality is the true teacher.** A design is made of what people know and what they assume. A run plays only the scenarios somebody thought of, and everybody in them behaves as somebody imagined. Real customers, machines and companies don't. A parcel locker looks fine on paper until a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Nobody writes that scenario before it has happened to someone. Once it has, you can add it, and change the design until it copes.
 
 ## Design guidelines
 
@@ -24,9 +40,13 @@ Any system can be drawn as one black box with an input and an output, or as thou
 
 A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
 
-### The black box
+### The level of detail
 
-Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
+Write down the essential meaning of the system and leave out the implementation. Algorithms, protocols and data formats are abstracted away. What stays is the complexity that belongs to the business itself, and would be there with any technology.
+
+A module is described by what it takes care of, the knowledge it works with and the messages it exchanges. A scenario says what the module decided, not how it got there.
+
+If you had to write the algorithms, the sketch would have no point.
 
 ### Knowledge asymmetry
 
@@ -78,9 +98,9 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 
 Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
 
-How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with what it understands (`knows`) and which data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one situation, and each line in it says who tells whom what: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
+How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with the knowledge it works with (`knows`) and the data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one situation, and each line in it is a message from a sender to a receiver: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
 
-### A café: who has to know what
+### A café: what the barista has to know
 
 Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.
 
@@ -407,7 +427,7 @@ Each element makes you answer a question about the real system. An answer you do
 | `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: Number; status: lifecycle; }` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `module` | A part of the system that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
+| `module` | A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes) and the data of others it looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: Number; state charge: Number; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
@@ -416,6 +436,8 @@ Each element makes you answer a question about the real system. An answer you do
 A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop/sketch3`](src/models/shop/sketch3).
 
 **Is the model true?**
+
+A **model** is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.
 
 - Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.
 - Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.
@@ -449,7 +471,7 @@ They describe how a system is meant to work. Start with these:
 | File | What it tells you |
 |---|---|
 | `x.pulse` | the modules, what each one takes care of, and the constraints |
-| `scenarios/*.pulse` | the scenarios: who tells whom what, step by step |
+| `scenarios/*.pulse` | the scenarios: their stories, message by message |
 | `history.md` | why the design looks like this, and which ideas did not work |
 | `x.layout.pulse` | only where things are drawn; skip it |
 

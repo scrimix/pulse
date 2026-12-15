@@ -26,9 +26,13 @@ Any system can be drawn as one black box with an input and an output, or as thou
 
 A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
 
-### The black box
+### The level of detail
 
-Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
+Write down the essential meaning of the system and leave out the implementation. Algorithms, protocols and data formats are abstracted away. What stays is the complexity that belongs to the business itself, and would be there with any technology.
+
+A module is described by what it takes care of, the knowledge it works with and the messages it exchanges. A scenario says what the module decided, not how it got there.
+
+If you had to write the algorithms, the sketch would have no point.
 
 ### Knowledge asymmetry
 
@@ -76,9 +80,9 @@ Trying to write a system down brings up what you know about it and what you assu
 
 ## The rules that make it work
 
-**The data flow defines the system.** Who tells whom what, who looks up whose data, and in which order: each part can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
+**The data flow defines the system.** It is the messages that modules, people and devices send each other, and the data that modules read from others, in order. Each module can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
 
-1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories of who tells whom what. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
+1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories made of messages. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.
 4. **One owner per fact, as a heuristic.** The world owns physical facts, and modules own what they decide and remember. A module's own record of someone else's fact is a declared copy (`mirrors`), and the run measures its drift. A read outside declared knowledge is a question for the designer, not a verdict: a deliberate cross-check may be right, and then the need should be declared.

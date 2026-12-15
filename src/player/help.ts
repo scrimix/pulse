@@ -5,20 +5,28 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'What is Pulse?',
     page: `<p><b>A place to design systems: a whiteboard whose sketches can run.</b></p>
-<p>Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The model and the run give you something concrete to ask about.</p>
+<p>Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.</p>
 <p>You sketch with a few elements, and without databases, protocols or code:</p>
-<ul><li>A <b>module</b> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <b>scenario</b> plays one situation with real values. Its stories are the <b>data flow</b>: who sends which <i>message</i> to whom, and in which order. That is what defines a system.</li><li>A <b>constraint</b> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
+<ul><li>A <b>module</b> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <b>scenario</b> plays one situation with real values. Its stories are the <b>data flow</b>: each <i>message</i> that modules, people and devices send each other, in order. That is what defines a system.</li><li>A <b>constraint</b> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
 <p>While you play with them, watch the <b>knowledge asymmetry</b>: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.</p>
 <p><b>Design guidelines</b> explains how to think about a design. <b>Examples</b> shows such sessions: what the LLM drafted, what the designer asked, and how the design changed.</p>
-<p>It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.</p>`,
+<p>It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.</p>
+<h3>Why?</h3>
+<p><b>Software development turns vague wishes into precise code.</b> On the way, many people, from clients and domain experts to developers, make hundreds of decisions about the business logic and the design. They can't all be written up front: once the requirements leave no questions open, they are the code.</p>
+<p><b>With LLMs the process is the same, but the level of detail changes.</b> People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody.</p>
+<p><b>Pulse is a language for that level</b>, between the wish and the code. The important decisions are written down where people can discuss them: the modules and their knowledge, the messages in scenarios, and the constraints. It does not check the code against the design yet.</p>
+<p><b>It is also where you make the architecture better.</b> Split a module, move knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite.</p>
+<p><b>Reality is the true teacher.</b> A run plays only the scenarios somebody thought of. Real customers and machines do things nobody imagined, such as pulling a locker's door so hard that it bounces back and locks. Once it has happened, you can add that scenario and change the design.</p>`,
   },
   {
     title: 'Design guidelines',
     page: `<h3>The shape</h3>
 <p>Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.</p>
 <p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
-<h3>The black box</h3>
-<p>Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.</p>
+<h3>The level of detail</h3>
+<p>Write down the essential meaning of the system and leave out the implementation. Algorithms, protocols and data formats are abstracted away. What stays is the complexity that belongs to the business itself, and would be there with any technology.</p>
+<p>A module is described by what it takes care of, the knowledge it works with and the messages it exchanges. A scenario says what the module decided, not how it got there.</p>
+<p>If you had to write the algorithms, the sketch would have no point.</p>
 <h3>Knowledge asymmetry</h3>
 <p>Every module works with some set of domain concepts: drinks, orders, payments. That set is its knowledge, whether you planned it or not.</p>
 <p>The goal is <b>knowledge asymmetry</b>. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.</p>
@@ -45,8 +53,8 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'Examples',
     page: `<p>Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
-<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with what it understands (<i>knows</i>) and which data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it says who tells whom what: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
-<h3>A café: who has to know what</h3>
+<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with the knowledge it works with (<i>knows</i>) and the data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it is a message from a sender to a receiver: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
+<h3>A café: what the barista has to know</h3>
 <p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
   knowledge Drinks {
@@ -289,13 +297,14 @@ story CheckStock at 8h every 1h {
 <tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: Number; status: lifecycle; }</code></td></tr>
 <tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
 <tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th>module</th><td>A part of the system that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; }</code></td></tr>
+<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes) and the data of others it looks up (reads). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; }</code></td></tr>
 <tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: Number; state charge: Number; }</code></td></tr>
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th>story</th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
 <h3>Is the model true?</h3>
+<p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,
   },
   {
