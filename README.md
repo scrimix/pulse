@@ -209,8 +209,9 @@ system ParcelLocker {
   knowledge Parcels {
     entity Courier;
     entity Customer;
-    message BringParcel { customer: id Customer; }
-    message ParcelIsHere { door: id Door; code: Number; }
+    entity Parcel { customer: id Customer; }
+    message BringParcel { parcel: Parcel; }
+    message ParcelIsHere { parcel: id Parcel; door: id Door; code: Number; }
   }
 
   // Opens doors, and tells customers where their parcel is.
@@ -223,16 +224,17 @@ scenario CarlClosesTheDoor {
   run until 1h;
   Customer Ann;
   Courier Carl;
+  Parcel AnnParcel { customer: Ann; }
   Door Door7;
 
   story Deliver at 5min {
-    Carl -> BringParcel(Ann) -> LockerService
+    Carl -> BringParcel(AnnParcel) -> LockerService
     LockerService -> unlock() -> Door7
     Door7 -> DoorClosed(Door7) -> LockerService
-    LockerService -> ParcelIsHere(Door7, 4821) -> Ann
+    LockerService -> ParcelIsHere(AnnParcel, Door7, 4821) -> Ann
   }
   story CloseDoor at 6min {
-    Door7 -> close()
+    Carl -> close() -> Door7
   }
 }
 ```
@@ -244,12 +246,17 @@ scenario CarlClosesTheDoor {
 <details><summary>How this example changed</summary>
 
 ```pulse
-Carl -> OpenDoor(Door7) -> LockerService
+Carl -> OpenDoor(Door7) -> LockerService     // first
+Carl -> BringParcel(Ann) -> LockerService    // then
 ```
 
-**What was wrong:** the courier picked the door, as if couriers knew which one is empty.
+**What was wrong:** first the courier picked the door, as if couriers knew which one is empty. Then he brought Ann.
 
-**Now:** the courier only says whose parcel it is, and the service picks the door.
+**The designer asked:** are you using Ann as a parcel? There was no parcel in the whole example.
+
+**Now:** the parcel is a thing of its own, with the customer on its label. The courier brings the parcel, and the service picks the door.
+
+**Take from it:** read each line aloud as a sentence. "Carl brings Ann" shows that a thing is missing.
 
 **Still open:** how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.
 

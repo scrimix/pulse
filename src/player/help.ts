@@ -143,8 +143,9 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   knowledge Parcels {
     entity Courier;
     entity Customer;
-    message BringParcel { customer: id Customer; }
-    message ParcelIsHere { door: id Door; code: Number; }
+    entity Parcel { customer: id Customer; }
+    message BringParcel { parcel: Parcel; }
+    message ParcelIsHere { parcel: id Parcel; door: id Door; code: Number; }
   }
 
   // Opens doors, and tells customers where their parcel is.
@@ -154,24 +155,28 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   run until 1h;
   Customer Ann;
   Courier Carl;
+  Parcel AnnParcel { customer: Ann; }
   Door Door7;
 
   story Deliver at 5min {
-    Carl -&gt; BringParcel(Ann) -&gt; LockerService
+    Carl -&gt; BringParcel(AnnParcel) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Door7
     Door7 -&gt; DoorClosed(Door7) -&gt; LockerService
-    LockerService -&gt; ParcelIsHere(Door7, 4821) -&gt; Ann
+    LockerService -&gt; ParcelIsHere(AnnParcel, Door7, 4821) -&gt; Ann
   }
   story CloseDoor at 6min {
-    Door7 -&gt; close()
+    Carl -&gt; close() -&gt; Door7
   }
 }</pre>
 <p><b>What the run says:</b> all is well. Now remove the story <i>CloseDoor</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
 <p><b>The question for the designer:</b> who notices an open door, and after how long?</p>
 <details><summary>How this example changed</summary>
-<pre class="change">Carl -&gt; OpenDoor(Door7) -&gt; LockerService</pre>
-<p><b>What was wrong:</b> the courier picked the door, as if couriers knew which one is empty.</p>
-<p><b>Now:</b> the courier only says whose parcel it is, and the service picks the door.</p>
+<pre class="change">Carl -&gt; OpenDoor(Door7) -&gt; LockerService     // first
+Carl -&gt; BringParcel(Ann) -&gt; LockerService    // then</pre>
+<p><b>What was wrong:</b> first the courier picked the door, as if couriers knew which one is empty. Then he brought Ann.</p>
+<p><b>The designer asked:</b> are you using Ann as a parcel? There was no parcel in the whole example.</p>
+<p><b>Now:</b> the parcel is a thing of its own, with the customer on its label. The courier brings the parcel, and the service picks the door.</p>
+<p><b>Take from it:</b> read each line aloud as a sentence. "Carl brings Ann" shows that a thing is missing.</p>
 <p><b>Still open:</b> how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.</p>
 </details>`,
   },

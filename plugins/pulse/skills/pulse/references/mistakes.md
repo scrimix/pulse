@@ -73,6 +73,8 @@ Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // wh
 
 **A vague name.** `MakeOrder` from the cashier to the barista: placing an order, confirming it or preparing it? **Ask:** what exactly is being said here, and would the reader know it from the name alone?
 
+**One thing standing in for another.** `Carl -> BringParcel(Ann) -> LockerService`: Ann is not a parcel, and the model had none. It ran clean. **Do:** read every story line aloud as a sentence. If it is odd ("Carl brings Ann", "the door closes itself"), a thing is missing or the wrong one is speaking.
+
 ## Wrong size
 
 **The clever mechanism instead of the system.** Synchronising, queues or retries are the interesting part of the code, so the model becomes one thing, a sender and a receiver, with a rich protocol between them. It runs, it even finds races, and what the system is for is missing. **Ask:** which things would its users name, and are they here? Of the mechanism, keep what changes a decision: who records what, who is told, and how old it can be.
