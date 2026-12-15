@@ -62,6 +62,7 @@ story CheckStock at 8h every 1h {
     page: `<h3>The shape</h3>
 <p>Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.</p>
 <p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
+<p><b>Modules are never implemented.</b> Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.</p>
 <h3>The goal</h3>
 <p>The goal is <b>knowledge asymmetry</b>. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.</p>
 <p>Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.</p>
@@ -73,6 +74,7 @@ story CheckStock at 8h every 1h {
 <h3>The iteration</h3>
 <p><b>Start with an LLM, but don't trust its first design.</b> LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.</p>
 <p><b>Complexify.</b> Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.</p>
-<p><b>Look at the knowledge.</b> Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.</p>`,
+<p><b>Look at the knowledge.</b> Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.</p>
+<p><b>The corrections are the result.</b> Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in <i>history.md</i>: what was assumed, how it really is, and what changed.</p>`,
   },
 ];
