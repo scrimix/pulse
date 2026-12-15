@@ -52,6 +52,8 @@ People were running systems long before software: a shop, a post office, a resta
 
 **Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
 
+**Virtual exchanges bring new ownership problems.** A physical thing is in one place, so it is clear who has it. The last lamp in Ann's cart is no longer on the shelf, and Ben cannot take it. In an online shop her cart is only a list, and Ben can still buy the lamp. Data is not handed over either: it is copied, the sender still has it, and the copies can come to differ. So the design has to say what the physical world settled by itself: who owns it, and from which moment.
+
 ### The iteration
 
 **Distrust your first design.** LLMs fail in typical ways: a lot of plausible words that mean nothing for the system, and missing things the designer has already said. The commonest is a split by technology, such as "browser" and "server". It describes 90% of all systems, so it says nothing about this one. Before you show a design, go back through what the designer told you and check each point against it.
