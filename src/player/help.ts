@@ -44,8 +44,8 @@ export const HELP: { title: string; page: string }[] = [
   knowledge Sales {
     entity Guest;
     entity Order { drink: Drink; price: Number; paidBy: symbol; }
-    message Buy { drink: Drink; paidBy: symbol; }
-    message MakeOrder { order: Order; }
+    message PlaceOrder { drink: Drink; paidBy: symbol; }
+    message OrderPaid { order: Order; }
   }
 
   // Takes the order and the money.
@@ -58,15 +58,15 @@ export const HELP: { title: string; page: string }[] = [
   Guest Ann;
 
   story Latte at 1min {
-    Ann -&gt; Buy(Latte, card) -&gt; Till
+    Ann -&gt; PlaceOrder(Latte, card) -&gt; Till
     Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
-    Till -&gt; MakeOrder(AnnOrder) -&gt; Barista
+    Till -&gt; OrderPaid(AnnOrder) -&gt; Barista
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
 }</pre>
-<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it <i>MakeOrder(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
-<p><b>What the run says:</b> <i>Barista must know Sales: MakeOrder</i>.</p>
-<p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>MakeOrder</i>:</p>
+<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it <i>OrderPaid(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
+<p><b>What the run says:</b> <i>Barista must know Sales: OrderPaid</i>.</p>
+<p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>OrderPaid</i>:</p>
 <pre class="change">message MakeDrink { drink: Drink; }
 
 Till -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>

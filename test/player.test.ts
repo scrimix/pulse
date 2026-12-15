@@ -285,8 +285,8 @@ test('the simple examples in the help run as it says, and the README has the sam
     simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scenario} }` } }));
   const [cafe, latte, restaurant, window, locker, parcel] = code;
 
-  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: MakeOrder']);
-  const better = play(cafe.replace('message MakeOrder { order: Order; }', '').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('MakeOrder(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
+  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
+  const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
   expect(better.model.findings).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking']);

@@ -69,8 +69,8 @@ system Cafe {
   knowledge Sales {
     entity Guest;
     entity Order { drink: Drink; price: Number; paidBy: symbol; }
-    message Buy { drink: Drink; paidBy: symbol; }
-    message MakeOrder { order: Order; }
+    message PlaceOrder { drink: Drink; paidBy: symbol; }
+    message OrderPaid { order: Order; }
   }
 
   // Takes the order and the money.
@@ -86,19 +86,19 @@ scenario AnnBuysALatte {
   Guest Ann;
 
   story Latte at 1min {
-    Ann -> Buy(Latte, card) -> Till
+    Ann -> PlaceOrder(Latte, card) -> Till
     Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
-    Till -> MakeOrder(AnnOrder) -> Barista
+    Till -> OrderPaid(AnnOrder) -> Barista
     Barista -> DrinkReady(Latte) -> Ann
   }
 }
 ```
 
-The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it `MakeOrder(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
+The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it `OrderPaid(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
 
-**What the run says:** `Barista must know Sales: MakeOrder`.
+**What the run says:** `Barista must know Sales: OrderPaid`.
 
-**A way out:** send only what the barista needs. Put a new message in Drinks, and use it in the story instead of `MakeOrder`:
+**A way out:** send only what the barista needs. Put a new message in Drinks, and use it in the story instead of `OrderPaid`:
 
 ```pulse
 message MakeDrink { drink: Drink; }
