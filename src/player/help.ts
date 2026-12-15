@@ -35,7 +35,7 @@ export const HELP: { title: string; page: string }[] = [
     title: 'Examples',
     page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you.</p>
 <h3>A café: who has to know what</h3>
-<p>Ann buys a latte. The till takes the order and the money, and the barista makes the drink.</p>
+<p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
   knowledge Drinks {
     enum Drink { Espresso, Latte }
@@ -49,7 +49,7 @@ export const HELP: { title: string; page: string }[] = [
   }
 
   // Takes the order and the money.
-  module Till { knows: Sales, Drinks; writes: Order; }
+  module Cashier { knows: Sales, Drinks; writes: Order; }
   // Makes the drinks.
   module Barista { knows: Drinks; }
 }</pre>
@@ -58,19 +58,19 @@ export const HELP: { title: string; page: string }[] = [
   Guest Ann;
 
   story Latte at 1min {
-    Ann -&gt; PlaceOrder(Latte, card) -&gt; Till
+    Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier
     Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
-    Till -&gt; OrderPaid(AnnOrder) -&gt; Barista
+    Cashier -&gt; OrderPaid(AnnOrder) -&gt; Barista
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
 }</pre>
-<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it <i>OrderPaid(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
+<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the cashier sends it <i>OrderPaid(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
 <p><b>What the run says:</b> <i>Barista must know Sales: OrderPaid</i>.</p>
 <p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>OrderPaid</i>:</p>
 <pre class="change">message MakeDrink { drink: Drink; }
 
-Till -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
-<p>Now Drinks is enough, as the definition says. The till can change how people pay, and the barista never notices.</p>
+Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
+<p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
 <h3>A restaurant: two good decisions, one broken rule</h3>
 <p>Ann books the window table by phone. Two minutes later Ben books the same table online.</p>
 <pre>system Restaurant {

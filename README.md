@@ -58,7 +58,7 @@ Three small systems, each complete enough to run. Each shows one thing that a ru
 
 ### A café: who has to know what
 
-Ann buys a latte. The till takes the order and the money, and the barista makes the drink.
+Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.
 
 ```pulse
 system Cafe {
@@ -74,7 +74,7 @@ system Cafe {
   }
 
   // Takes the order and the money.
-  module Till { knows: Sales, Drinks; writes: Order; }
+  module Cashier { knows: Sales, Drinks; writes: Order; }
   // Makes the drinks.
   module Barista { knows: Drinks; }
 }
@@ -86,15 +86,15 @@ scenario AnnBuysALatte {
   Guest Ann;
 
   story Latte at 1min {
-    Ann -> PlaceOrder(Latte, card) -> Till
+    Ann -> PlaceOrder(Latte, card) -> Cashier
     Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
-    Till -> OrderPaid(AnnOrder) -> Barista
+    Cashier -> OrderPaid(AnnOrder) -> Barista
     Barista -> DrinkReady(Latte) -> Ann
   }
 }
 ```
 
-The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it `OrderPaid(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
+The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the cashier sends it `OrderPaid(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
 
 **What the run says:** `Barista must know Sales: OrderPaid`.
 
@@ -103,10 +103,10 @@ The definition says that the barista knows only Drinks: it should not have to ca
 ```pulse
 message MakeDrink { drink: Drink; }
 
-Till -> MakeDrink(AnnOrder.drink) -> Barista
+Cashier -> MakeDrink(AnnOrder.drink) -> Barista
 ```
 
-Now Drinks is enough, as the definition says. The till can change how people pay, and the barista never notices.
+Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.
 
 ### A restaurant: two good decisions, one broken rule
 
