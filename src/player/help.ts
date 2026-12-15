@@ -161,14 +161,13 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   story Deliver at 5min {
     Carl -&gt; BringParcel(AnnParcel) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Door7
+    wait 1min;
+    Carl -&gt; close() -&gt; Door7
     Door7 -&gt; DoorClosed(Door7) -&gt; LockerService
     LockerService -&gt; ParcelIsHere(AnnParcel, Door7, 4821) -&gt; Ann
   }
-  story CloseDoor at 6min {
-    Carl -&gt; close() -&gt; Door7
-  }
 }</pre>
-<p><b>What the run says:</b> all is well. Now remove the story <i>CloseDoor</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
+<p><b>What the run says:</b> all is well. Now remove the line <i>Carl -&gt; close() -&gt; Door7</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
 <p><b>The question for the designer:</b> who notices an open door, and after how long?</p>
 <details><summary>How this example changed</summary>
 <pre class="change">Carl -&gt; OpenDoor(Door7) -&gt; LockerService     // first

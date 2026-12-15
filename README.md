@@ -230,16 +230,15 @@ scenario CarlClosesTheDoor {
   story Deliver at 5min {
     Carl -> BringParcel(AnnParcel) -> LockerService
     LockerService -> unlock() -> Door7
+    wait 1min;
+    Carl -> close() -> Door7
     Door7 -> DoorClosed(Door7) -> LockerService
     LockerService -> ParcelIsHere(AnnParcel, Door7, 4821) -> Ann
-  }
-  story CloseDoor at 6min {
-    Carl -> close() -> Door7
   }
 }
 ```
 
-**What the run says:** all is well. Now remove the story `CloseDoor`, because couriers forget. The run says that `Deliver` is still waiting for `DoorClosed`. The parcel is there, the door is open, and Ann hears nothing.
+**What the run says:** all is well. Now remove the line `Carl -> close() -> Door7`, because couriers forget. The run says that `Deliver` is still waiting for `DoorClosed`. The parcel is there, the door is open, and Ann hears nothing.
 
 **The question for the designer:** who notices an open door, and after how long?
 
