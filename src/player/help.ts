@@ -64,8 +64,13 @@ export const HELP: { title: string; page: string }[] = [
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
 }</pre>
-<p><b>What the run says:</b> the barista must know Sales. <i>MakeOrder</i> carries the whole order, with the price and the card, and the barista only needs the drink.</p>
-<p><b>A better message:</b> <i>MakeDrink { drink: Drink; }</i>. The barista now has to know only Drinks, and the till can change how people pay without touching the bar.</p>
+<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it <i>MakeOrder(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
+<p><b>What the run says:</b> <i>Barista must know Sales: MakeOrder</i>.</p>
+<p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>MakeOrder</i>:</p>
+<pre class="change">message MakeDrink { drink: Drink; }
+
+Till -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
+<p>Now Drinks is enough, as the definition says. The till can change how people pay, and the barista never notices.</p>
 <h3>A restaurant: two good decisions, one broken rule</h3>
 <p>Ann books the window table by phone. Two minutes later Ben books the same table online.</p>
 <pre>system Restaurant {

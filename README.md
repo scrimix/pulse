@@ -94,9 +94,19 @@ scenario AnnBuysALatte {
 }
 ```
 
-**What the run says:** the barista must know Sales. `MakeOrder` carries the whole order, with the price and the card, and the barista only needs the drink.
+The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the till sends it `MakeOrder(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
 
-**A better message:** `MakeDrink { drink: Drink; }`. The barista now has to know only Drinks, and the till can change how people pay without touching the bar.
+**What the run says:** `Barista must know Sales: MakeOrder`.
+
+**A way out:** send only what the barista needs. Put a new message in Drinks, and use it in the story instead of `MakeOrder`:
+
+```pulse
+message MakeDrink { drink: Drink; }
+
+Till -> MakeDrink(AnnOrder.drink) -> Barista
+```
+
+Now Drinks is enough, as the definition says. The till can change how people pay, and the barista never notices.
 
 ### A restaurant: two good decisions, one broken rule
 
