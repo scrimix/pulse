@@ -294,7 +294,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);
 
   expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnParcel']);
-  expect(violated(play(locker, parcel.replace('Ann -> close()', 'Ann -> takeOut() -> Box7\n    Ann -> close()')))).toEqual([]);
+  expect(violated(play(locker, parcel.replace('Ann -> openTooHard() -> Box7', 'Ann -> open() -> Box7\n    Ann -> takeOut() -> Box7\n    Ann -> close() -> Box7')))).toEqual([]);
 });
 
 test('colouring code leaves its text as it was', () => {

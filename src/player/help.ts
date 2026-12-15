@@ -130,16 +130,20 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>Take from it:</b> a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
 <h3>A parcel locker: closed is not picked up</h3>
-<p>Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she opens the box, her phone rings, and she closes the door with the parcel still inside.</p>
+<p>Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door open too hard. It bounces back and locks before she can take the parcel out.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
+    enum DoorState { Locked, Unlocked, Open }
     device Box {
       state inside: id Parcel? = none;
-      state open: Bool = false;
-      action unlock() { open = true; }
+      state door: DoorState = Locked;
+      action unlock() { door = Unlocked; }
+      action open() { door = Open; }
+      // The door bounces back and locks.
+      action openTooHard() { door = Open; wait 1s; door = Locked; emit DoorClosed(box: self); }
       action putIn(parcel: Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
-      action close() { open = false; emit DoorClosed(box: self); }
+      action close() { door = Locked; emit DoorClosed(box: self); }
     }
     message DoorClosed { box: id Box; }
   }
@@ -163,7 +167,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     message CodeNotValid { code: Number; }
   }
 
-  // Finds a box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
+  // Finds a box for each parcel, unlocks it for the right code, and keeps track of which parcels are waiting.
   module LockerService { knows: Lockers, Parcels; writes: Parcel; }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -172,7 +176,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     formula { forall p in Parcel: p.status == PickedUp =&gt; p.box.inside != p }
   }
 }</pre>
-<pre>scenario AnnForgetsHerParcel {
+<pre>scenario DoorBouncesBack {
   run until 3h;
   Courier Carl;
   Customer Ann;
@@ -182,6 +186,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   story Deliver at 5min {
     Carl -&gt; BringParcel(AnnParcel) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Box7
+    Carl -&gt; open() -&gt; Box7
     Carl -&gt; putIn(AnnParcel) -&gt; Box7
     Carl -&gt; close() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
@@ -190,8 +195,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   story PickUp at 2h {
     Ann -&gt; EnterCode(4821) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Box7
-    wait 30s;
-    Ann -&gt; close() -&gt; Box7
+    Ann -&gt; openTooHard() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ThanksForPickingUp(AnnParcel) -&gt; Ann
   }
@@ -202,15 +206,16 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 }</pre>
 <p><b>What the run says:</b> <i>PickedUpIsGone</i> is broken. The locker only notices that the door was closed, and takes that for "picked up". Ann's code no longer works, and her parcel is behind the door. The next courier may even get that box for another parcel.</p>
 <p><b>The question for the designer:</b> how does Ann get it back?</p>
-<ul><li>Ask her "did you take it?" before it counts as picked up. She may walk away without answering.</li><li>Let the code work for some minutes more. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li></ul>
+<ul><li>Ask her "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.</li><li>Let the code work for some minutes more. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li><li>Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.</li></ul>
 <details><summary>How this example changed</summary>
 <pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
 <p><b>The designer asked:</b> are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.</p>
-<p><b>The designer said:</b> a courier who leaves the door open is not the interesting accident. Closing the door without taking the parcel is more realistic, and then how do you get it back?</p>
+<p><b>The designer said:</b> a courier who leaves the door open is not the interesting accident. Closing the door by accident, with the parcel still inside, is more realistic, and then how do you get it back?</p>
 <p><b>The designer asked:</b> where is the parcel put in? In the next version it was in the box from the start, as if by magic.</p>
+<p><b>The designer said:</b> people do not forget the one parcel they came for. The LLM had let Ann forget it. What really happens: you open such a door too hard, and it bounces back and locks.</p>
 <p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.</p>
-<p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Pick the accident that really happens to people. And ask of everything that is there at the start how it got there.</p>
+<p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. And ask of everything that is there at the start how it got there.</p>
 </details>`,
   },
   {
