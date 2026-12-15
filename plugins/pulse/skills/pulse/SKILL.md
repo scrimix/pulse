@@ -26,7 +26,9 @@ Any system can be drawn as one black box with an input and an output, or as thou
 
 A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
 
-**Modules are never implemented.** Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
+### The black box
+
+Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.
 
 ### The goal
 
@@ -52,7 +54,9 @@ Architecture is not the technology stack. The database, programming language and
 
 **Look at the knowledge.** Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.
 
-**The corrections are the result.** Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in `history.md`: what was assumed, how it really is, and what changed.
+### The history
+
+Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in `history.md`: what was assumed, how it really is, and what changed.
 
 ## The rules that make it work
 
