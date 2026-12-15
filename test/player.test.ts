@@ -9,7 +9,7 @@ import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { furniture, modelFiles, unnoticed, runModel } from './helpers';
+import { furniture, modelFiles, unnoticed, runModel, violated } from './helpers';
 
 const models = modelEntries(Object.fromEntries(Object.entries(modelFiles).map(([path, text]) => [path.replace('../src/models/', ''), text])));
 
@@ -276,4 +276,21 @@ test('the examples in the help are valid Pulse', () => {
   expect(() => parseSystem(`system X { ${code.knowledge} knowledge K { ${known} } ${code.module} ${code.constraint} }`)).not.toThrow();
   const [lines, stories] = [...helpPage('Data flow').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));
   expect(() => parseScenarios(`scenarios for "../x.pulse" { ${code.scenario} scenario S { run until 1h; ${stories} ${code.story.replace('{', '{ ' + lines)} } }`)).not.toThrow();
+});
+
+test('the simple examples in the help run as it says, and the README has the same', () => {
+  const code = [...helpPage('Examples').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));
+  for (const c of code) expect(readme).toContain(c);
+  const play = (system: string, scenario: string) =>
+    simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scenario} }` } }));
+  const [cafe, latte, restaurant, window, locker, parcel] = code;
+
+  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: MakeOrder']);
+  const better = play(cafe.replace('message MakeOrder { order: Order; }', '').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('MakeOrder(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
+  expect(better.model.findings).toEqual([]);
+
+  expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking']);
+
+  expect(play(locker, parcel).stuck).toEqual([]);
+  expect(play(locker, parcel.replace(/story CloseDoor[^}]*}/, '')).stuck.map((x) => x.story)).toEqual(['Deliver']);
 });

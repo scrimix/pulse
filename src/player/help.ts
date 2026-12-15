@@ -10,6 +10,147 @@ export const HELP: { title: string; page: string }[] = [
 <p>Watching it run shows how you really understand the system: what is clear, what was only assumed, who has to know too much, and what doesn't fit together. You change the description and play it again, until the design makes sense to you and to the people you share it with.</p>`,
   },
   {
+    title: 'Design guidelines',
+    page: `<h3>The shape</h3>
+<p>Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.</p>
+<p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
+<h3>The black box</h3>
+<p>Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.</p>
+<h3>The goal</h3>
+<p>The goal is <b>knowledge asymmetry</b>. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.</p>
+<p>Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.</p>
+<h3>The correctness</h3>
+<p>Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.</p>
+<p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.</p>
+<h3>The noise</h3>
+<p>Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.</p>
+<h3>The iteration</h3>
+<p><b>Start with an LLM, but don't trust its first design.</b> LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.</p>
+<p><b>Complexify.</b> Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.</p>
+<p><b>Look at the knowledge.</b> Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.</p>
+<h3>The history</h3>
+<p>Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in <i>history.md</i>: what was assumed, how it really is, and what changed.</p>`,
+  },
+  {
+    title: 'Examples',
+    page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you.</p>
+<h3>A café: who has to know what</h3>
+<p>Ann buys a latte. The till takes the order and the money, and the barista makes the drink.</p>
+<pre>system Cafe {
+  knowledge Drinks {
+    enum Drink { Espresso, Latte }
+    message DrinkReady { drink: Drink; }
+  }
+  knowledge Sales {
+    entity Guest;
+    entity Order { drink: Drink; price: Number; paidBy: symbol; }
+    message Buy { drink: Drink; paidBy: symbol; }
+    message MakeOrder { order: Order; }
+  }
+
+  // Takes the order and the money.
+  module Till { knows: Sales, Drinks; writes: Order; }
+  // Makes the drinks.
+  module Barista { knows: Drinks; }
+}</pre>
+<pre>scenario AnnBuysALatte {
+  run until 10min;
+  Guest Ann;
+
+  story Latte at 1min {
+    Ann -&gt; Buy(Latte, card) -&gt; Till
+    Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
+    Till -&gt; MakeOrder(AnnOrder) -&gt; Barista
+    Barista -&gt; DrinkReady(Latte) -&gt; Ann
+  }
+}</pre>
+<p><b>What the run says:</b> the barista must know Sales. <i>MakeOrder</i> carries the whole order, with the price and the card, and the barista only needs the drink.</p>
+<p><b>A better message:</b> <i>MakeDrink { drink: Drink; }</i>. The barista now has to know only Drinks, and the till can change how people pay without touching the bar.</p>
+<h3>A restaurant: two good decisions, one broken rule</h3>
+<p>Ann books the window table by phone. Two minutes later Ben books the same table online.</p>
+<pre>system Restaurant {
+  knowledge Bookings {
+    entity Guest;
+    entity Table;
+    entity PhoneBooking { table: id Table; }
+    entity OnlineBooking { table: id Table; }
+    message TableIsFree { table: id Table; }
+    message BookTable { table: id Table; }
+    message Booked { table: id Table; }
+  }
+
+  // Answers the phone and writes bookings in a paper book.
+  module FrontDesk { knows: Bookings; writes: Table, PhoneBooking; }
+  // Takes bookings online.
+  module Website { knows: Bookings; writes: OnlineBooking; reads: Table; }
+
+  constraint NotBookedTwice {
+    kind: resource;
+    formula { forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table) }
+  }
+}</pre>
+<pre>scenario BothWantTheWindow {
+  run until 1h;
+  Table Window;
+  Guest Ann;
+  Guest Ben;
+
+  story AnnCalls at 10min {
+    FrontDesk -&gt; TableIsFree(Window) -&gt; Ann
+    Ann -&gt; BookTable(Window) -&gt; FrontDesk
+    PhoneBooking AnnBooking { table: Window; }
+    FrontDesk -&gt; Booked(Window) -&gt; Ann
+  }
+  story BenClicks at 12min {
+    Website -&gt; TableIsFree(Window) -&gt; Ben
+    Ben -&gt; BookTable(Window) -&gt; Website
+    OnlineBooking BenBooking { table: Window; }
+    Website -&gt; Booked(Window) -&gt; Ben
+  }
+}</pre>
+<p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking.</p>
+<p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
+<h3>A parcel locker: waiting for the world</h3>
+<p>A courier brings Ann's parcel. She gets her message only after the door says that it is closed.</p>
+<pre>system ParcelLocker {
+  knowledge Lockers {
+    device Door {
+      state open: Bool = false;
+      action unlock() { open = true; }
+      action close() { open = false; emit DoorClosed(door: self); }
+    }
+    message DoorClosed { door: id Door; }
+  }
+  knowledge Parcels {
+    entity Courier;
+    entity Customer;
+    message BringParcel { customer: id Customer; }
+    message ParcelIsHere { door: id Door; }
+  }
+
+  // Opens doors, and tells customers where their parcel is.
+  module LockerService { knows: Lockers, Parcels; reads: Door; }
+}</pre>
+<pre>scenario CarlClosesTheDoor {
+  run until 1h;
+  Customer Ann;
+  Courier Carl;
+  Door Door7;
+
+  story Deliver at 5min {
+    Carl -&gt; BringParcel(Ann) -&gt; LockerService
+    LockerService -&gt; unlock() -&gt; Door7
+    Door7 -&gt; DoorClosed(Door7) -&gt; LockerService
+    LockerService -&gt; ParcelIsHere(Door7) -&gt; Ann
+  }
+  story CloseDoor at 6min {
+    Door7 -&gt; close()
+  }
+}</pre>
+<p><b>What the run says:</b> all is well. Now remove the story <i>CloseDoor</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
+<p><b>The question for the designer:</b> who notices an open door, and after how long?</p>`,
+  },
+  {
     title: 'Data flow',
     page: `<p>Two designs with the same parts can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.</p>
 <pre>Ann -&gt; PlaceOrder(AnnCart) -&gt; Checkout
@@ -56,27 +197,5 @@ story CheckStock at 8h every 1h {
 <ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or can it look it up?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
 <p><b>What you get:</b> everything that happened in order, the state at every moment, the broken rules, and what each part had to know.</p>`,
-  },
-  {
-    title: 'Design guidelines',
-    page: `<h3>The shape</h3>
-<p>Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.</p>
-<p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
-<h3>The black box</h3>
-<p>Modules are never implemented. Describe a module from the outside: what it takes care of, what it knows, and what it exchanges with others. Its decisions are played in scenarios. If you had to write the algorithms, the sketch would have no point.</p>
-<h3>The goal</h3>
-<p>The goal is <b>knowledge asymmetry</b>. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.</p>
-<p>Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.</p>
-<h3>The correctness</h3>
-<p>Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.</p>
-<p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.</p>
-<h3>The noise</h3>
-<p>Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.</p>
-<h3>The iteration</h3>
-<p><b>Start with an LLM, but don't trust its first design.</b> LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.</p>
-<p><b>Complexify.</b> Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.</p>
-<p><b>Look at the knowledge.</b> Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.</p>
-<h3>The history</h3>
-<p>Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in <i>history.md</i>: what was assumed, how it really is, and what changed.</p>`,
   },
 ];
