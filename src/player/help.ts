@@ -76,7 +76,7 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
-<p><b>Take from it:</b> a message name should say whether somebody asks for something or tells what happened. When a name is hard to understand, look at what is really being said.</p>
+<p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
 </details>
 <h3>A restaurant: two good decisions, one broken rule</h3>
 <p>Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.</p>
@@ -125,12 +125,12 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
 <details><summary>How this example changed</summary>
 <pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
-<p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. The run had looked right, because it reported exactly the problem that the example was meant to show.</p>
+<p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.</p>
 <p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
-<p><b>Take from it:</b> also try a case that the rule must allow. A rule that only ever sees the bad case can be wrong without anybody noticing.</p>
+<p><b>Take from it:</b> a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
 <h3>A parcel locker: waiting for the world</h3>
-<p>A courier brings Ann's parcel. She gets her message only after the door says that it is closed.</p>
+<p>A courier brings Ann's parcel. She gets a message with the door and the code that opens it, but only after the door says that it is closed.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
     device Door {
@@ -144,7 +144,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     entity Courier;
     entity Customer;
     message BringParcel { customer: id Customer; }
-    message ParcelIsHere { door: id Door; }
+    message ParcelIsHere { door: id Door; code: Number; }
   }
 
   // Opens doors, and tells customers where their parcel is.
@@ -160,7 +160,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Carl -&gt; BringParcel(Ann) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Door7
     Door7 -&gt; DoorClosed(Door7) -&gt; LockerService
-    LockerService -&gt; ParcelIsHere(Door7) -&gt; Ann
+    LockerService -&gt; ParcelIsHere(Door7, 4821) -&gt; Ann
   }
   story CloseDoor at 6min {
     Door7 -&gt; close()

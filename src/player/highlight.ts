@@ -12,7 +12,7 @@ export function highlight(code: string): string {
       : /\b(scenario|extends|story|action)\s+$/.test(before) ? 'name'
       : /\.$/.test(before) ? 'field'
       // A field can have the name of a keyword.
-      : /^\??:/.test(after) && !/^(knows|writes|reads|kind)$/.test(word) ? 'field'
+      : /^[a-z]/.test(word) && /^\??:/.test(after) && !/^(knows|writes|reads|kind)$/.test(word) ? 'field'
       : DECLARE.has(word) ? 'declare'
       : CONTROL.has(word) ? 'control'
       : /^[A-Z]/.test(word) ? 'type'

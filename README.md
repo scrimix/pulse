@@ -119,7 +119,7 @@ Till -> MakeOrder(AnnOrder) -> Barista
 
 **Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
 
-**Take from it:** a message name should say whether somebody asks for something or tells what happened. When a name is hard to understand, look at what is really being said.
+**Take from it:** notice vague names. If you have to ask what a message means, the design does not say it yet.
 
 </details>
 
@@ -184,17 +184,17 @@ scenario BothWantTheWindow {
 forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 ```
 
-**The designer said:** you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. The run had looked right, because it reported exactly the problem that the example was meant to show.
+**The designer said:** you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.
 
 **Now:** bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.
 
-**Take from it:** also try a case that the rule must allow. A rule that only ever sees the bad case can be wrong without anybody noticing.
+**Take from it:** a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.
 
 </details>
 
 ### A parcel locker: waiting for the world
 
-A courier brings Ann's parcel. She gets her message only after the door says that it is closed.
+A courier brings Ann's parcel. She gets a message with the door and the code that opens it, but only after the door says that it is closed.
 
 ```pulse
 system ParcelLocker {
@@ -210,7 +210,7 @@ system ParcelLocker {
     entity Courier;
     entity Customer;
     message BringParcel { customer: id Customer; }
-    message ParcelIsHere { door: id Door; }
+    message ParcelIsHere { door: id Door; code: Number; }
   }
 
   // Opens doors, and tells customers where their parcel is.
@@ -229,7 +229,7 @@ scenario CarlClosesTheDoor {
     Carl -> BringParcel(Ann) -> LockerService
     LockerService -> unlock() -> Door7
     Door7 -> DoorClosed(Door7) -> LockerService
-    LockerService -> ParcelIsHere(Door7) -> Ann
+    LockerService -> ParcelIsHere(Door7, 4821) -> Ann
   }
   story CloseDoor at 6min {
     Door7 -> close()

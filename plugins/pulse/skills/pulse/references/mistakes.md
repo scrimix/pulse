@@ -71,6 +71,8 @@ Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // wh
 
 **Arguing from what something is instead of what it does.** A person who moves things is a device in a model, like a robot arm.
 
+**A vague name.** `MakeOrder` from the cashier to the barista: placing an order, confirming it or preparing it? **Ask:** what exactly is being said here, and would the reader know it from the name alone?
+
 ## Wrong size
 
 **The clever mechanism instead of the system.** Synchronising, queues or retries are the interesting part of the code, so the model becomes one thing, a sender and a receiver, with a rich protocol between them. It runs, it even finds races, and what the system is for is missing. **Ask:** which things would its users name, and are they here? Of the mechanism, keep what changes a decision: who records what, who is told, and how old it can be.
