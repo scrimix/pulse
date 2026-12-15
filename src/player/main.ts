@@ -2,6 +2,7 @@
 
 import { fmt } from './time.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
+import { HELP } from './help.ts';
 import { knowledgeTable } from './knowledge.ts';
 import { isTold, simulate, type Run } from '../core/runtime.ts';
 import { show } from '../core/values.ts';
@@ -344,12 +345,33 @@ $('play').addEventListener('click', () => {
 $('speed').addEventListener('change', () => {
   reading = Math.round(1 / Number(($('speed') as HTMLSelectElement).value));
 });
+const help = $('help') as HTMLDialogElement;
+function showHelp(page: number) {
+  $('help-pages').innerHTML = HELP.map(({ title }, k) => `<button type="button" data-page="${k}"${k === page ? ' class="on"' : ''}>${title}</button>`).join('')
+    + '<button type="button" id="help-close">Close</button>';
+  $('help-text').innerHTML = HELP[page].page;
+  $('help-text').scrollTop = 0;
+}
+$('help-pages').addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest('button');
+  if (button?.id === 'help-close') help.close();
+  else if (button) showHelp(Number(button.dataset.page));
+});
+function openHelp() {
+  if (playing) pause();
+  showHelp(0);
+  help.showModal();
+}
+$('help-open').addEventListener('click', openHelp);
+// A click beside the text closes it too.
+help.addEventListener('click', (e) => { if (e.target === help) help.close(); });
 // Arrows step, space plays or pauses; lists and buttons keep their own keys.
 document.addEventListener('keydown', (e) => {
   const on = e.target as HTMLElement;
-  if (e.ctrlKey || e.metaKey || e.altKey || on.closest('select')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || on.closest('select') || help.open) return;
   if (e.key === 'ArrowRight') jump(1);
   else if (e.key === 'ArrowLeft') jump(-1);
+  else if (e.key === '?') openHelp();
   else if (e.key === ' ' && !on.closest('button, input[type=checkbox]')) $('play').click();
   else return;
   e.preventDefault();

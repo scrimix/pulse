@@ -30,9 +30,9 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Trouble they have had | retries, reconciliation jobs, "fix" scripts, comments, the git history | scenarios |
 
 - For a first list of modules, go through the files and folders and ask what each one takes care of, instead of starting from what is deployed (browser, server, database). In a large codebase that is a lot, and the file names often hint at it. These are candidates: merge, split and rename them.
-- Modules need not be the folders or services. Two services that only decide together are one module; one service with two jobs may be two. Say where the model's cut differs from the code's.
+- Modules need not be the folders or services. Two services that only make sense together are one module; one service with two jobs may be two. Say where the model's cut differs from the code's.
 - One file can hold the decisions of several modules, and one decision can be spread over many (an access check repeated everywhere, a rule inside a query about who sees what).
-- Leave out frameworks, storage, formats, and layers that only pass data on.
+- Leave out frameworks, storage, formats, and layers that only pass data on. The exception is a second store that is not updated together with the first (files next to a database, a search index, another company's service): one can succeed while the other fails, and then they disagree. Model it as a part of its own, and ask who compares the two.
 - Names in code can be old or wrong. Use the word the business uses, and note the code's name.
 - Follow one case through the code from end to end. A description of the architecture says what was intended; the code says what happens.
 
@@ -50,7 +50,7 @@ Constraints come from these answers as much as from the code. A rule taken only 
 
 ## 4. Design from the requirements
 
-Cut the modules by what has to be decided and known ([design.md](design.md)), as if nothing were built yet. Then compare with the code: where the two differ, either the new design is better, or the code knows something you missed. Ask which. If your modules have the same names and borders as the folders or services, check that you did not just copy them.
+Cut the modules by what has to be taken care of and known ([design.md](design.md)), as if nothing were built yet. Then compare with the code: where the two differ, either the new design is better, or the code knows something you missed. Ask which. If your modules have the same names and borders as the folders or services, check that you did not just copy them.
 
 ## 5. Show where today's design fails, if they want that
 

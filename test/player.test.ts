@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { compile, scenarioNames } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
+import { parseScenarios, parseSystem } from '../src/language/parser';
+import readme from '../README.md?raw';
+import { HELP } from '../src/player/help';
 import { knowledgeTable } from '../src/player/knowledge';
 import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
@@ -256,4 +259,21 @@ describe('views for any model', () => {
       expect([...wrong]).toEqual([]);
     });
   });
+});
+
+const helpPage = (title: string) => HELP.find((p) => p.title === title)!.page;
+const plain = (s: string) => s.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+
+test('the help and the README name the same elements of the language', () => {
+  const inHelp = [...helpPage('Language').matchAll(/<th>(\w+)<\/th>/g)].map((m) => m[1]);
+  const table = readme.slice(readme.indexOf('## The elements of the language'), readme.indexOf('## The runtime'));
+  expect([...table.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1])).toEqual(inHelp);
+});
+
+test('the examples in the help are valid Pulse', () => {
+  const code = Object.fromEntries([...helpPage('Language').matchAll(/<th>(\w+)<\/th>.*?<code>(.*?)<\/code>/g)].map((m) => [m[1], plain(m[2]).replace('…', '')]));
+  const known = ['entity', 'lifecycle', 'message', 'device'].map((k) => code[k]).join('\n');
+  expect(() => parseSystem(`system X { ${code.knowledge} knowledge K { ${known} } ${code.module} ${code.constraint} }`)).not.toThrow();
+  const [lines, stories] = [...helpPage('Data flow').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));
+  expect(() => parseScenarios(`scenarios for "../x.pulse" { ${code.scenario} scenario S { run until 1h; ${stories} ${code.story.replace('{', '{ ' + lines)} } }`)).not.toThrow();
 });

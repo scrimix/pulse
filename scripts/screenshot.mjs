@@ -1,6 +1,6 @@
 // Screenshots of the player, for checking a view without opening a browser.
 // Usage: pnpm shot [--model energy/scenarios/summer-day-goes-wrong.pulse] [--scenario Name] [--view dataflow|floor|state]
-//                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--out shot.png] [--url http://localhost:4317/]
+//                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--help 0|1|2] [--out shot.png] [--url http://localhost:4317/]
 // Uses --url, else a running `pnpm dev`, else starts a server of its own. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
 // (the dev container does this when it is built).
 import { spawn } from 'node:child_process';
@@ -35,6 +35,7 @@ try {
   if (args.play) { await page.click('#play'); await page.waitForTimeout(Number(args.play) * 1000); await page.click('#play'); }
   if (args.hover) await page.hover(args.hover);
   if (args.tab) await page.click(`.tabs nav button[data-tab="${args.tab}"]`);
+  if (args.help) { await page.click('#help-open'); await page.click(`#help-pages button[data-page="${args.help}"]`); }
   await page.waitForTimeout(300);
   await page.screenshot({ path: out, fullPage: Boolean(args.tab) });
   await browser.close();

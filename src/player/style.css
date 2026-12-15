@@ -127,3 +127,25 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 /* Nothing to play: the header says why. */
 .broken .controls, .broken main, .broken .tabs, .broken .split { display: none; }
 .broken #scenario-doc { color: #ff8a80; white-space: pre-wrap; }
+
+/* Help: a page at a time. */
+#help { width: min(860px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 16px 22px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5; }
+#help::backdrop { background: #0008; }
+#help-pages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#help-pages .on { border-color: var(--amber); background: #2a2417; }
+#help-close { margin-left: auto; }
+#help-text { height: 670px; max-height: calc(100vh - 170px); overflow: auto; }
+#help p { margin: 0 0 10px; }
+#help ul { margin: 0 0 10px; padding-left: 20px; }
+#help h3 { font-size: 14px; margin: 12px 0 2px; color: var(--amber); }
+#help pre { margin: 0 0 10px; padding: 8px 12px; background: #16181c; border-radius: 6px; color: var(--teal); font: 12.5px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+#help ol { margin: 0 0 10px; padding-left: 20px; }
+#help li { margin: 4px 0; }
+#help table { border-collapse: collapse; width: 100%; }
+#help th, #help td { border-bottom: 1px solid var(--line); padding: 7px 12px 7px 0; text-align: left; vertical-align: top; }
+#help th { color: var(--teal); font: 600 13px/1.6 ui-monospace, monospace; }
+#help code { display: block; color: var(--muted); font: 12px/1.5 ui-monospace, monospace; }
+#help a { color: var(--teal); }
+#help em { color: var(--amber); font-style: normal; }
+#help i { font-style: normal; }
+#help i { font: 13px ui-monospace, monospace; color: var(--teal); }

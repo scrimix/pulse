@@ -8,7 +8,7 @@ A model is a folder:
 | `scenarios/*.pulse` | `scenarios for "../x.pulse" { scenario … }`: who and what is there, and stories of who tells whom what, with real values. |
 | `x.layout.pulse` (optional) | `layout X { … }`: the `diagram` (where the player draws each module), and for a system with a floor the equipment, its timing and the logical `map`. Found beside `x.pulse`. |
 
-`//` comments. A comment right above a declaration is its doc: one short sentence. Above a module, it says what the module decides. Format with the formatter, not by hand.
+`//` comments. A comment right above a declaration is its doc: one short sentence. Above a module, it says what the module takes care of. Format with the formatter, not by hand.
 
 ## System file
 
@@ -93,6 +93,7 @@ scenarios for "../shop.pulse" {
 }
 ```
 
+- A story is one continuous piece of behaviour. Larger behaviour is stitched from several: `at` (and `every`) starts one at a moment, `after` when others are over, and a line that a device says holds it until the device says it.
 - Lines follow each other one second apart; stories run side by side on one clock. Story lines need no `;`. Several receivers: `A -> M(x) -> B, C`.
 - An instance inside a story comes into being with the next message, or on its own at the end. Outside the stories it is there from the start: right for people and equipment, not for orders.
 - `10 Lamp` is two values. A variation can replace an instance of its base by declaring one with the same name and kind, and can set another horizon.

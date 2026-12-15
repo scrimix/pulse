@@ -1,8 +1,10 @@
 # Designing a system well
 
+The main points (shape, goal, correctness, noise, iteration) are in "Design guidelines" in [SKILL.md](../SKILL.md). This file has the details.
+
 Guidelines for the design itself, not the notation. Each was learned by getting it wrong in a model and being corrected. They are questions to ask of a sketch, not rules to apply blindly: the designer may have a reason, and then the reason is worth writing down. What goes wrong when an LLM writes the model is in [mistakes.md](mistakes.md); a worked example is in [shop.md](shop.md).
 
-Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge and data · 5 messages · 6 constraints · 7 failures · 8 scenarios · 9 fixing what a run shows · 10 comparing designs
+Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge and data · 5 data flow and messages · 6 constraints · 7 failures · 8 scenarios · 9 fixing what a run shows · 10 comparing two designs
 
 ## 1. Start from how it really works
 
@@ -11,6 +13,28 @@ Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge an
 - Simplify by leaving things out, and say what you left out.
 - Model what happens every day before the special case.
 - Other organisations are systems of their own. You decide what you tell them, not what they do or keep. They may do everything the agreement allows, also when it does not suit you.
+
+### Use the language to check against reality
+
+A run only compares the model with itself. The constructs help with the rest, because each one makes you answer a question about the real system:
+
+| Construct | Ask |
+|---|---|
+| `knowledge` | Do the people who do this work use these words, and mean this by them? |
+| `entity` | Is it really one thing, or several under one name? Who writes down each value, and when? |
+| `lifecycle` | How does it begin, go wrong and end? Can it get stuck? |
+| `message` | Would they really tell them this, and how do they know it themselves? |
+| `module` | Who is really responsible? Do they have what they need at that moment? |
+| `mirrors` | How old can it get, and who notices when it is wrong? |
+| `constraint` | Who loses what when it breaks? Is it a real rule, or one we made up? |
+| `device` | What can it really do and notice, and how long does it take? |
+| `scenario` | Has this happened, or could it? What happened the last time? |
+| `story` | Would somebody who does this every day tell it like this? |
+
+Take the answer from a source or from the designer, and mark it as an assumption when you have neither. Then:
+- Hold every finding against reality. If it can really happen, it is about the design. If it cannot, the model is wrong: find out how it really works before changing a line.
+- Replay something that really went wrong, with its real values. If the model does not show the problem, something is missing from it. This is the strongest check there is, so ask the designer for such a case.
+- Let somebody who does the work read the stories. They see in seconds what no run finds.
 
 ## 2. Things and their names
 
@@ -27,13 +51,13 @@ Contents: 1 the real system · 2 things and names · 3 modules · 4 knowledge an
 
 ## 3. Cutting the system into modules
 
-A module is worth having when it takes care of something, so that the others do not have to know about it. That can be a decision, a record that must be right, a part of the domain, or dealing with an outside party.
+A module is worth having when it takes care of something, so that the others do not have to know about it. That can be a decision, a record that must be right, a part of the domain, or dealing with an outside party. Not every noun is a module: a part of the domain usually earns one when it has rules, records or a lifecycle of its own.
 
 - To find modules, go through what the system has to take care of, and, if there is code, through its files. It sometimes helps to imagine a person in a role: what would they be responsible for, and what would they have to know? Where that feels forced, drop it.
 - Compare the number with the size of the system. Two modules for a large product means that most of the design is hidden inside them; five to ten is common for a whole product. It is a hint, not a target: each one still needs a job of its own.
 - Say in one sentence what it takes care of. An "and" in it often means two modules, above all when the two parts run on different clocks (a day ahead and by the minute) or change for different reasons.
-- If a module only passes on or shows others' data, ask what the others would have to know without it. If the answer is nothing, it can go.
-- Follow stages of the work or kinds of decision, not the organisation chart, screens or technical layers.
+- If a module only passes on or shows others' data, ask what the others would have to know without it, and which failures the model would no longer show. If the answer to both is nothing, it can go.
+- Follow stages of the work or kinds of responsibility, not the organisation chart, screens or technical layers.
 - Where a part runs (browser, server, device) says little about what it is for. If the modules are named after places to run and all the complexity is in the messages between them, you have drawn the transport. Ask what each side takes care of.
 - Who gets to see or hear what is a decision too, often with rules about privacy and roles. Give it an owner instead of hiding it in the delivery.
 - Look at what each module has to know. One that has to know every topic does several jobs. A topic that every module has to know is cut in the wrong place, or its messages carry too much.
@@ -56,8 +80,11 @@ A module is worth having when it takes care of something, so that the others do 
 - For everything that can be deleted, ask what hangs on it, who owns that, and how they hear of it. Some of it goes too; a record of what happened (time spent, money paid) often has to stay.
 - Remember what went wrong with a thing. A record that forgets a failure offers the same thing again, and it fails again.
 
-## 5. Messages
+## 5. Data flow and messages
 
+The data flow defines the system. The same modules with another flow are another design, so compare flows when you compare designs.
+
+- Follow one case from beginning to end. Ask of each module: how does it find out, from whom, and is that in time?
 - For every message: would this sender really tell this receiver, and through what? Often the sender writes it down in one place and the others look there.
 - A message says what happened or what is wanted. It does not carry the receiver's internals.
 - If a message drags foreign knowledge into a module, change the message, not the module.
@@ -87,6 +114,7 @@ A module is worth having when it takes care of something, so that the others do 
 
 ## 8. Scenarios
 
+- A story is one continuous piece of behaviour, with one thing that starts it. A larger system is many stories side by side, joined by what starts them: a moment, the end of other stories, or a message from the world. For each, ask what starts it in reality.
 - One rich, normal case first, through every module, from how things come into being to how they end.
 - Then failures, each changing one thing: a decision, its timing, somebody who is not told, something done by hand, a partner who says no.
 - Look where two decisions meet: the last one wanted twice, cancelling while the work is under way, the same capacity promised to two parties, a reservation that runs out.
@@ -107,9 +135,11 @@ First ask whether the problem exists in the real system, or only in the model. A
 | Let it happen and make it good afterwards | Somebody has to notice, and somebody pays |
 | Accept the risk | Write down who agreed, and why it is rare or cheap |
 
-## 10. Comparing designs
+Do not stop at the first change that turns the run clean. Look where the problem went. Often it has only moved: one part knows less, and another now knows more. Tell the designer what the change gave up.
 
-Run the same scenarios on both, and compare:
+## 10. Comparing two designs
+
+Run the same scenarios on both, and look at:
 - which constraints break, and after which mistake;
 - how many topics each module has to know, and how many modules know each topic;
 - which copies exist, and how old they can get;

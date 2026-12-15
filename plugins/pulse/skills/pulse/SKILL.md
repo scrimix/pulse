@@ -1,6 +1,6 @@
 ---
 name: pulse
-description: Sketch a system's architecture as an executable Pulse model (.pulse files), run it, and let broken constraints, reads outside declared knowledge, drifting copies and stalls show where the design contradicts itself. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), wants a better design for an existing codebase or to see where its design fails, wants to be grilled or interviewed about a domain, its business logic or requirements before building, asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations, or works with .pulse files.
+description: Sketch a system's architecture as an executable Pulse model (.pulse files), run it, and let broken constraints, reads outside declared knowledge, drifting copies and stalls show where the design contradicts itself. Use when the user wants to design, review or stress-test the architecture of any system with several parts that decide on partial knowledge (services, departments, controllers, market participants, machines), wants a better design for an existing codebase or to see where its design fails, wants to be grilled or interviewed about a domain, its business logic or requirements before building, asks who should own a piece of data or a decision, wants to find duplicated or stale knowledge, races, deadlocks or missed obligations, asks what a Pulse model means or how to read it, or works with .pulse files.
 ---
 
 # Pulse: design a system by running a sketch of it
@@ -16,9 +16,45 @@ Pulse is a system design language used as a **process**: maximum semantic expres
 
 It is not a framework, a simulator of the whole world, or a documentation generator. Detail goes only where the complexity is.
 
+## Design guidelines
+
+The designer's own points about what makes a design good. They come before everything in the references.
+
+### The shape
+
+Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.
+
+A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
+
+### The goal
+
+The goal is **knowledge asymmetry**. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.
+
+Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.
+
+### The correctness
+
+Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
+
+Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.
+
+### The noise
+
+Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.
+
+### The iteration
+
+**Distrust your first design.** LLMs fail in typical ways: a lot of plausible words that mean nothing for the system, and missing things the designer has already said. The commonest is a split by technology, such as "browser" and "server". It describes 90% of all systems, so it says nothing about this one. Before you show a design, go back through what the designer told you and check each point against it.
+
+**Complexify.** Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.
+
+**Look at the knowledge.** Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.
+
 ## The rules that make it work
 
-1. **Modules are defined from the outside, never implemented.** For each module, write down what it decides (in words), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories of who tells whom what. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
+**The data flow defines the system.** Who tells whom what, who looks up whose data, and in which order: each part can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
+
+1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories of who tells whom what. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.
 4. **One owner per fact, as a heuristic.** The world owns physical facts, and modules own what they decide and remember. A module's own record of someone else's fact is a declared copy (`mirrors`), and the run measures its drift. A read outside declared knowledge is a question for the designer, not a verdict: a deliberate cross-check may be right, and then the need should be declared.
@@ -28,14 +64,14 @@ It is not a framework, a simulator of the whole world, or a documentation genera
 ## Process
 
 1. **Find out how it really works.** Look up what can be looked up: the user's code and documents, and how real systems of this kind work. If the system already exists in code, the code is a source, not the design to copy: follow [references/existing-system.md](references/existing-system.md). Then **ask the designer** what no source says: a few questions about their domain and business rules that would change the design, each with your best guess. Start with the decision they are least sure about. Agree on the boundary, the modules and the few constraints that matter, and sketch as soon as one normal case can be told; findings and assumptions raise the next questions. A full interview ([references/grilling.md](references/grilling.md)) is for when they ask for one, or agree to your offer because the rules are unclear and costly to get wrong. If they would rather have you decide, assume, mark it, and go on.
-2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it decides.
+2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it takes care of.
 3. **Write one clean scenario**, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong.
 4. **Check, run, read and revise.** For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
 6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
 7. **Save the edits that shaped the design, not only the final version** (see below).
 
-Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`.
+Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`, and the note for other readers (below).
 
 ## Save how the design changed
 
@@ -62,6 +98,28 @@ PaymentProvider -> HoldRefused(DanOrder, "not enough money") -> Payments
 **Broke:** in the run the item stayed reserved, and nobody else could buy it.
 **Now:** a reservation lasts 30 minutes, then the order is refused. Rejected: freeing the item at once, since the customer may try another card.
 ````
+
+## Help people who do not know Pulse
+
+You, the designer and the next reader do not know the same things. Colleagues and other agents will find these files without having heard of Pulse.
+
+**Leave a note.** With the first model in a project, put a `README.md` in the folder that holds the models (add to the one there, if there is one). Fill it in and keep it this short:
+
+````markdown
+# Design models
+
+These `.pulse` files describe how <the system> is meant to work: its parts, what each one takes care of, the rules that must hold, and example situations that can be run. They are a design, not code that is used in production.
+
+Start with `<x>/<x>.pulse` (read the comments), then `<x>/scenarios/<the normal case>.pulse`. Why it looks like this is in `<x>/history.md`.
+
+How to read and run them: https://github.com/scrimix/pulse#readme
+````
+
+If the model describes today's system and not a proposal, say that instead.
+
+**Explain a model** when somebody asks what it means. Start with what the system does and what each module takes care of, in the words of their business. Then tell one scenario as a story, and say what went wrong in the run and why it matters. Explain a Pulse word (`knows`, constraint, drift) when it first comes up, and only if it is needed. Quote a few lines rather than the whole file. Do not redesign anything unless asked.
+
+**Write comments for that reader.** The player shows the comment above a module when the pointer is on it, and a scenario's above the picture, so a newcomer reads them first. One that only repeats the name helps nobody.
 
 ## What to read
 
@@ -106,7 +164,7 @@ The user runs it in their own terminal, so that they can start and stop it. Give
 node PULSE/scripts/play.mjs design          # the folder with the models, or one model
 ```
 
-It prints the address (port 4317, or the next free one; `--port` picks one) and stops with Ctrl+C. In a dev container, VS Code usually forwards the port when the address is printed in its terminal. If the page does not open: add `--open`, which opens it through VS Code, or forward the port by hand in the Ports panel. If `scripts/play.mjs` is missing, the copy of Pulse is old and the marketplace has to be updated.
+It prints the address (port 4317, or the next free one; `--port` picks one) and stops with Ctrl+C. **What is this?** at the top right tells a newcomer what Pulse is for. In a dev container, VS Code usually forwards the port when the address is printed in its terminal. If the page does not open: add `--open`, which opens it through VS Code, or forward the port by hand in the Ports panel. If `scripts/play.mjs` is missing, the copy of Pulse is old and the marketplace has to be updated.
 
 Without a layout the player places the modules by itself. When the picture matters, write one (`x.layout.pulse` with a `diagram`).
 

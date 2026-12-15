@@ -52,7 +52,7 @@ Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 | Shipped first, money taken afterwards | The bank's hold ran out: shipped and never paid | Ready to ship, take the money, then ship |
 | Payment and reservation as fields of the order | Other modules, even another company, wrote into it | `Payment` and `StockShare`, one writer each |
 | Payments and Warehouse talking to each other | Each had to know the other's domain | The module that handles the order passes it on, and has to know both |
-| A `Website` module | It decided nothing | Catalog and Warehouse show their own data |
+| A `Website` module | It only showed others' data; without it nobody has to know more | Catalog and Warehouse show their own data |
 | Checkout did everything until the last refund | Two jobs | `Checkout` until the order is accepted, `OrderDesk` after |
 | The order kept only its total | It could not be explained after a price change | The cart keeps each product as it was |
 | "Shipped within two days" | An invented deadline nobody needs | Gone |

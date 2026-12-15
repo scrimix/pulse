@@ -4,18 +4,20 @@ Teaches Claude to design a system with you: ask you how it works, sketch it as m
 
 ## Install
 
-In Claude Code, in any project:
+In a terminal:
 
-```
-/plugin marketplace add scrimix/pulse
-/plugin install pulse@pulse
+```sh
+claude plugin marketplace add scrimix/pulse
+claude plugin install pulse@pulse
 ```
 
-Then ask for it in your own words ("help me design how orders and stock work together", "who should own this data?", "how should orders in this codebase really work?"). Say "grill me about how refunds should work" for a thorough interview, or type `/pulse:pulse`.
+Then start a new Claude session in your project and ask for it in your own words ("help me design how orders and stock work together", "who should own this data?", "how should orders in this codebase really work?"). Say "grill me about how refunds should work" for a thorough interview, or type `/pulse:pulse`.
 
 The first command copies this repository to your machine, and the second installs the skill from it. The skill runs models with the runtime in that copy. You need Node 22.18 or later, and nothing else to install.
 
-`/plugin marketplace update pulse` fetches a new version, and `/plugin update pulse@pulse` installs it.
+`claude plugin marketplace update pulse` fetches a new version, and `claude plugin update pulse@pulse` installs it.
+
+New to Pulse, or found a model somebody else made? The [README of the repository](https://github.com/scrimix/pulse#readme) explains how to read one, and so does Claude: "explain the Pulse model in `design/`".
 
 ## What is in it
 

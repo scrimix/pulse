@@ -12,6 +12,7 @@
       <select id="model" aria-label="Model"></select>
       <select id="scenario" aria-label="Scenario"></select>
       <p id="scenario-doc"></p>
+      <button id="help-open" type="button" title="What Pulse is (? key)">What is this?</button>
     </header>
     <section class="controls">
       <button id="play" type="button" title="Play or pause (space)">Play</button>
@@ -67,6 +68,11 @@
       <div id="tab-alerts" class="tab" hidden></div>
       <div id="tab-findings" class="tab" hidden></div>
     </section>
+    <dialog id="help" aria-label="What Pulse is">
+      <nav id="help-pages"></nav>
+      <div id="help-text"></div>
+      <a href="https://github.com/scrimix/pulse#readme" target="_blank" rel="noreferrer">More about Pulse</a>
+    </dialog>
     <script type="module" src="/src/player/main.ts"></script>
   </body>
 </html>

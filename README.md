@@ -1,0 +1,173 @@
+# Pulse
+
+**A place to design systems: a whiteboard whose sketches can run.**
+
+You describe the system in the Pulse language: its parts, what each one takes care of and has to know, and what must always hold. No databases, protocols or code, only how the system works.
+
+The heart of it is the **data flow**: who tells whom what, who looks up whose data, and in which order. That is what defines a system, because each part can only act on what has reached it. You write the data flow in **scenarios**, with real values, and the runtime plays them.
+
+Watching it run shows how you really understand the system: what is clear, what was only assumed, who has to know too much, and what doesn't fit together. You change the description and play it again, until the design makes sense to you and to the people you share it with.
+
+It works for a new system and for rethinking one that exists. You can write it by hand or together with an AI assistant, which drafts, runs and suggests, while you decide. The result is a design you understand, not production code.
+
+## Data flow
+
+Two designs with the same parts can be very different systems. What makes the difference is what flows between them. Each line of a scenario is one step of that flow: sender, message with its values, receiver.
+
+```pulse
+Ann -> PlaceOrder(AnnCart) -> Checkout
+Checkout -> ReserveItems(AnnOrder) -> Warehouse
+Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+```
+
+Data also flows when a part looks something up in another's records (`reads`). The diagram, and what each part has to know, follow from these flows.
+
+**A story is one continuous piece of behaviour**, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:
+
+```pulse
+story Store at 5s {
+  Warehouse -> transfer(gate, belt.entry) -> Robot
+  belt -> Arrived(belt.end) -> Warehouse
+  Warehouse -> PartIsIn(Part1) -> Machining
+}
+story Mill after Store, PrepareMachine {
+  Machining -> mill(Part1) -> Cnc
+}
+story CheckStock at 8h every 1h {
+  Warehouse -> StockCount(Stock1.left) -> Purchasing
+}
+```
+
+- `at`: at a moment, and with `every` again and again.
+- `after`: when other stories are finished.
+- A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.
+
+## The elements of the language
+
+Each element makes you answer a question about the real system. An answer you don't have is worth finding out, or marking as an assumption.
+
+| Element | What it is | What to ask about reality | Example |
+|---|---|---|---|
+| `knowledge` | A subject: the things, states and messages that belong together. | Do the people who do this work use these words, and mean this by them? | `knowledge Orders { … }` |
+| `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: Number; status: lifecycle; }` |
+| `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
+| `message` | What one part can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
+| `module` | A part that takes care of something: what it understands (knows), is responsible for (writes) and looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
+| `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
+| `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: Number; state charge: Number; }` |
+| `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
+| `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
+
+A module is described from the outside: `knows` lists the subjects it has to understand, `writes` the data it is responsible for, and `reads` the data of others that it looks up. How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop/sketch3`](src/models/shop/sketch3).
+
+**Is the model true?**
+
+- Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.
+- Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.
+- Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.
+
+## The runtime
+
+The runtime plays a scenario on its own clock, event by event. Nothing is random, so the same scenario always runs the same way.
+
+**What it does**
+
+- Delivers each message, records its values, and moves the status of the things it is about.
+- Simulates devices over time: a belt moves a part, a battery loses charge.
+- Runs the stories side by side, and starts the ones that wait for others.
+
+**What it checks on the way**
+
+- Does every constraint still hold?
+- Was the sender told what it says, or can it look it up?
+- Was the thing in a state in which this message makes sense?
+- Is any story waiting for something that never comes?
+
+**What it does not do.** It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.
+
+**What you get:** everything that happened in order, the state at every moment, the broken rules, and what each part had to know.
+
+## Design guidelines
+
+### The shape
+
+Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.
+
+A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
+
+### The goal
+
+The goal is **knowledge asymmetry**. A god module that knows everything is bad, but so are tens of modules that all share the same knowledge.
+
+Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.
+
+### The correctness
+
+Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
+
+Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.
+
+### The noise
+
+Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.
+
+### The iteration
+
+**Start with an LLM, but don't trust its first design.** LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.
+
+**Complexify.** Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.
+
+**Look at the knowledge.** Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.
+
+More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/pulse/references/design.md).
+
+## If you found `.pulse` files in a project
+
+They describe how a system is meant to work. Start with these:
+
+| File | What it tells you |
+|---|---|
+| `x.pulse` | the parts of the system, what each one takes care of, and the rules that must hold |
+| `scenarios/*.pulse` | example situations: who tells whom what, step by step |
+| `history.md` | why the design looks like this, and which ideas did not work |
+| `x.layout.pulse` | only where things are drawn; skip it |
+
+Read the comments in `x.pulse` first, then one scenario from top to bottom. Or watch it in the browser (below), which is easier.
+
+## What a run tells you
+
+- **A broken constraint**: in this situation the design allows something that must not happen.
+- **Outside declared knowledge**: a part used something nobody told it. Either a message is missing, or the knowledge is in the wrong place.
+- **Drift**: a part's own copy of some data no longer matched the original.
+- **Still waiting**: somebody waits for an answer that never comes.
+
+These are questions for the people who design the system, not always mistakes. Some scenarios break a rule on purpose to show what happens. And a run without findings does not prove the design right: it only tried the situations somebody wrote down.
+
+## Watch it in the browser
+
+You need Node 22.18 or later, and nothing else to install.
+
+```sh
+git clone https://github.com/scrimix/pulse
+node pulse/scripts/play.mjs pulse/src/models    # or the folder with your own models
+```
+
+Open the address it prints. Point at a box to see what that part of the system takes care of.
+
+## Design with Claude Code
+
+In a terminal:
+
+```sh
+claude plugin marketplace add scrimix/pulse
+claude plugin install pulse@pulse
+```
+
+Then, in a new Claude session in your project: "help me design how orders and stock work together", or "explain the Pulse model in `design/`". More in [`plugins/pulse/README.md`](plugins/pulse/README.md).
+
+## For agents
+
+- To explain a model, read `x.pulse`, its scenarios and `history.md`, then run it: `node scripts/run-scenario.mjs <scenario file> --all --brief`. Do not guess what a run would show.
+- To write or change one, read [`SKILL.md`](plugins/pulse/skills/pulse/SKILL.md) and [`language.md`](plugins/pulse/skills/pulse/references/language.md) first.
+- A model describes the intended design. The code may do something else, so check before you claim that it does the same.
+- To work on Pulse itself, read [`AGENTS.md`](AGENTS.md).
