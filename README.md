@@ -196,22 +196,39 @@ forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 
 ### A parcel locker: closed is not picked up
 
-Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door open too hard. It bounces back and locks before she can take the parcel out.
+A parcel locker is a wall of boxes with one screen. Enter your code, and the door of your box opens a little by itself and lights up, while the screen shows on a map where it is. Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door too hard. It bounces back and locks before she can take the parcel out.
 
 ```pulse
 system ParcelLocker {
   knowledge Lockers {
-    enum DoorState { Locked, Unlocked, Open }
+    enum DoorState { Locked, Ajar, Open }
+    enum Light { Off, On }
+    // One for the whole locker.
+    device Screen {
+      state map: id Box? = none;
+      action scan(parcel: Parcel) { emit ParcelScanned(parcel: parcel); }
+      action enterCode(code: Number) { emit CodeEntered(code: code); }
+      action showOnMap(box: id Box) { map = box; }
+      action sayWrongCode() { map = none; }
+    }
     device Box {
       state inside: id Parcel? = none;
       state door: DoorState = Locked;
-      action unlock() { door = Unlocked; }
+      state light: Light = Off;
+      // The door opens a little by itself.
+      action popOpen() { door = Ajar; light = On; }
       action open() { door = Open; }
       // The door bounces back and locks.
-      action openTooHard() { door = Open; wait 1s; door = Locked; emit DoorClosed(box: self); }
+      action openTooHard() {
+        door = Open;
+        wait 1s;
+        door = Locked;
+        light = Off;
+        emit DoorClosed(box: self);
+      }
       action putIn(parcel: Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
-      action close() { door = Locked; emit DoorClosed(box: self); }
+      action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
     message DoorClosed { box: id Box; }
   }
@@ -228,14 +245,13 @@ system ParcelLocker {
       OnItsWay -> Waiting on ParcelIsHere;
       Waiting -> PickedUp on ThanksForPickingUp;
     }
-    message BringParcel { parcel: Parcel; }
+    message ParcelScanned { parcel: Parcel; }
     message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
-    message EnterCode { code: Number; }
+    message CodeEntered { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
-    message CodeNotValid { code: Number; }
   }
 
-  // Finds a box for each parcel, unlocks it for the right code, and keeps track of which parcels are waiting.
+  // Finds a free box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
   module LockerService { knows: Lockers, Parcels; writes: Parcel; }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -252,11 +268,16 @@ scenario DoorBouncesBack {
   Courier Carl;
   Customer Ann;
   Parcel AnnParcel { customer: Ann; }
+  Screen Screen1;
+  Box Box6;
   Box Box7;
+  Box Box8;
 
   story Deliver at 5min {
-    Carl -> BringParcel(AnnParcel) -> LockerService
-    LockerService -> unlock() -> Box7
+    Carl -> scan(AnnParcel) -> Screen1
+    Screen1 -> ParcelScanned(AnnParcel) -> LockerService
+    LockerService -> popOpen() -> Box7
+    LockerService -> showOnMap(Box7) -> Screen1
     Carl -> open() -> Box7
     Carl -> putIn(AnnParcel) -> Box7
     Carl -> close() -> Box7
@@ -264,15 +285,18 @@ scenario DoorBouncesBack {
     LockerService -> ParcelIsHere(AnnParcel, Box7, 4821) -> Ann
   }
   story PickUp at 2h {
-    Ann -> EnterCode(4821) -> LockerService
-    LockerService -> unlock() -> Box7
+    Ann -> enterCode(4821) -> Screen1
+    Screen1 -> CodeEntered(4821) -> LockerService
+    LockerService -> popOpen() -> Box7
+    LockerService -> showOnMap(Box7) -> Screen1
     Ann -> openTooHard() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ThanksForPickingUp(AnnParcel) -> Ann
   }
   story TryAgain after PickUp {
-    Ann -> EnterCode(4821) -> LockerService
-    LockerService -> CodeNotValid(4821) -> Ann
+    Ann -> enterCode(4821) -> Screen1
+    Screen1 -> CodeEntered(4821) -> LockerService
+    LockerService -> sayWrongCode() -> Screen1
   }
 }
 ```
@@ -281,8 +305,8 @@ scenario DoorBouncesBack {
 
 **The question for the designer:** how does Ann get it back?
 
-- Ask her "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.
-- Let the code work for some minutes more. The box cannot be used for another parcel until then.
+- Ask on the screen "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.
+- Let the code work for some minutes more, and show "open again" on the screen. The box cannot be used for another parcel until then.
 - Put a sensor in the box. It knows, but every box needs one.
 - Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.
 
@@ -303,9 +327,11 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 
 **The designer said:** people do not forget the one parcel they came for. The LLM had let Ann forget it. What really happens: you open such a door too hard, and it bounces back and locks.
 
+**The designer said:** there are many boxes in a locker, and a step is missing. Some lockers have a keypad on every box, others one large screen. Ours has the screen: the door opens a little by itself and lights up, and a map shows where it is. The LLM had one box, and no word on how Ann gives her code or finds the door.
+
 **Now:** the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.
 
-**Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. And ask of everything that is there at the start how it got there.
+**Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. Walk through it as the person who stands there: what do I see, what do I touch, how do I know which door? And ask of everything that is there at the start how it got there.
 
 </details>
 
