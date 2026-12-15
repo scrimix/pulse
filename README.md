@@ -194,30 +194,42 @@ forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 
 ### A parcel locker: closed is not picked up
 
-Ann opens the box with her code. Her phone rings, and she closes the door with the parcel still inside.
+Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she opens the box, her phone rings, and she closes the door with the parcel still inside.
 
 ```pulse
 system ParcelLocker {
   knowledge Lockers {
     device Box {
-      state inside: id Parcel?;
+      state inside: id Parcel? = none;
       state open: Bool = false;
       action unlock() { open = true; }
+      action putIn(parcel: Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
       action close() { open = false; emit DoorClosed(box: self); }
     }
     message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
+    entity Courier;
     entity Customer;
-    entity Parcel { customer: id Customer; box: id Box; code: Number; status: lifecycle; }
-    lifecycle Parcel { Waiting -> PickedUp on ThanksForPickingUp; }
+    entity Parcel {
+      customer: id Customer;
+      box: id Box from ParcelIsHere;
+      code: Number from ParcelIsHere;
+      status: lifecycle;
+    }
+    lifecycle Parcel {
+      OnItsWay -> Waiting on ParcelIsHere;
+      Waiting -> PickedUp on ThanksForPickingUp;
+    }
+    message BringParcel { parcel: Parcel; }
+    message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
     message EnterCode { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
     message CodeNotValid { code: Number; }
   }
 
-  // Opens boxes for the right code, and keeps track of which parcels are waiting.
+  // Finds a box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
   module LockerService { knows: Lockers, Parcels; writes: Parcel; }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -230,12 +242,21 @@ system ParcelLocker {
 
 ```pulse
 scenario AnnForgetsHerParcel {
-  run until 1h;
+  run until 3h;
+  Courier Carl;
   Customer Ann;
-  Box Box7 { inside: AnnParcel; }
-  Parcel AnnParcel { customer: Ann; box: Box7; code: 4821; }
+  Parcel AnnParcel { customer: Ann; }
+  Box Box7;
 
-  story PickUp at 5min {
+  story Deliver at 5min {
+    Carl -> BringParcel(AnnParcel) -> LockerService
+    LockerService -> unlock() -> Box7
+    Carl -> putIn(AnnParcel) -> Box7
+    Carl -> close() -> Box7
+    Box7 -> DoorClosed(Box7) -> LockerService
+    LockerService -> ParcelIsHere(AnnParcel, Box7, 4821) -> Ann
+  }
+  story PickUp at 2h {
     Ann -> EnterCode(4821) -> LockerService
     LockerService -> unlock() -> Box7
     wait 30s;
@@ -243,7 +264,7 @@ scenario AnnForgetsHerParcel {
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ThanksForPickingUp(AnnParcel) -> Ann
   }
-  story TryAgain at 10min {
+  story TryAgain after PickUp {
     Ann -> EnterCode(4821) -> LockerService
     LockerService -> CodeNotValid(4821) -> Ann
   }
@@ -269,9 +290,11 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 
 **The designer said:** a courier who leaves the door open is not the interesting accident. Closing the door without taking the parcel is more realistic, and then how do you get it back?
 
-**Now:** the parcel is a thing that is in the box or not, whatever the locker believes.
+**The designer asked:** where is the parcel put in? In the next version it was in the box from the start, as if by magic.
 
-**Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. And pick the accident that really happens to people, then ask what they do next.
+**Now:** the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.
+
+**Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Pick the accident that really happens to people. And ask of everything that is there at the start how it got there.
 
 </details>
 

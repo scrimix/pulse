@@ -130,28 +130,40 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>Take from it:</b> a rule needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
 <h3>A parcel locker: closed is not picked up</h3>
-<p>Ann opens the box with her code. Her phone rings, and she closes the door with the parcel still inside.</p>
+<p>Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she opens the box, her phone rings, and she closes the door with the parcel still inside.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
     device Box {
-      state inside: id Parcel?;
+      state inside: id Parcel? = none;
       state open: Bool = false;
       action unlock() { open = true; }
+      action putIn(parcel: Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
       action close() { open = false; emit DoorClosed(box: self); }
     }
     message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
+    entity Courier;
     entity Customer;
-    entity Parcel { customer: id Customer; box: id Box; code: Number; status: lifecycle; }
-    lifecycle Parcel { Waiting -&gt; PickedUp on ThanksForPickingUp; }
+    entity Parcel {
+      customer: id Customer;
+      box: id Box from ParcelIsHere;
+      code: Number from ParcelIsHere;
+      status: lifecycle;
+    }
+    lifecycle Parcel {
+      OnItsWay -&gt; Waiting on ParcelIsHere;
+      Waiting -&gt; PickedUp on ThanksForPickingUp;
+    }
+    message BringParcel { parcel: Parcel; }
+    message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
     message EnterCode { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
     message CodeNotValid { code: Number; }
   }
 
-  // Opens boxes for the right code, and keeps track of which parcels are waiting.
+  // Finds a box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
   module LockerService { knows: Lockers, Parcels; writes: Parcel; }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -161,12 +173,21 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   }
 }</pre>
 <pre>scenario AnnForgetsHerParcel {
-  run until 1h;
+  run until 3h;
+  Courier Carl;
   Customer Ann;
-  Box Box7 { inside: AnnParcel; }
-  Parcel AnnParcel { customer: Ann; box: Box7; code: 4821; }
+  Parcel AnnParcel { customer: Ann; }
+  Box Box7;
 
-  story PickUp at 5min {
+  story Deliver at 5min {
+    Carl -&gt; BringParcel(AnnParcel) -&gt; LockerService
+    LockerService -&gt; unlock() -&gt; Box7
+    Carl -&gt; putIn(AnnParcel) -&gt; Box7
+    Carl -&gt; close() -&gt; Box7
+    Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
+    LockerService -&gt; ParcelIsHere(AnnParcel, Box7, 4821) -&gt; Ann
+  }
+  story PickUp at 2h {
     Ann -&gt; EnterCode(4821) -&gt; LockerService
     LockerService -&gt; unlock() -&gt; Box7
     wait 30s;
@@ -174,7 +195,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ThanksForPickingUp(AnnParcel) -&gt; Ann
   }
-  story TryAgain at 10min {
+  story TryAgain after PickUp {
     Ann -&gt; EnterCode(4821) -&gt; LockerService
     LockerService -&gt; CodeNotValid(4821) -&gt; Ann
   }
@@ -187,8 +208,9 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
 <p><b>The designer asked:</b> are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.</p>
 <p><b>The designer said:</b> a courier who leaves the door open is not the interesting accident. Closing the door without taking the parcel is more realistic, and then how do you get it back?</p>
-<p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes.</p>
-<p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. And pick the accident that really happens to people, then ask what they do next.</p>
+<p><b>The designer asked:</b> where is the parcel put in? In the next version it was in the box from the start, as if by magic.</p>
+<p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.</p>
+<p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Pick the accident that really happens to people. And ask of everything that is there at the start how it got there.</p>
 </details>`,
   },
   {
