@@ -44,8 +44,6 @@ People were running systems long before software: a shop, a post office, a resta
 
 **Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
 
-**A word that moved may mean something else now.** What you put in a cart in a shop is gone from the shelf, and nobody else can take it. In most online shops it is still there for everybody. Ask what is true of the thing in your system, not only what it is called.
-
 ### The iteration
 
 **Start with an LLM, but don't trust its first design.** LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.
