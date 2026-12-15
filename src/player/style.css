@@ -150,7 +150,11 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #help summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
 #help summary::-webkit-details-marker { display: none; }
 #help summary:hover { color: var(--amber); }
-#help details[open] summary { margin-bottom: 8px; }
+/* Open, the notes are a box of their own: they are about the example, not part of it. */
+#help details[open] { margin: 14px 0 26px; padding: 12px 16px 4px; background: #262013; border: 1px solid #5c4a20; border-radius: 8px; font-size: 13px; color: #d8d2c4; }
+#help details[open] summary { margin-bottom: 10px; color: var(--amber); font-weight: 600; text-decoration: none; }
+#help details pre { background: #17140d; }
+#help details i { background: #3a311d; }
 #help samp { color: var(--amber); font: 12.5px ui-monospace, monospace; }
 /* VS Code's default dark colours. */
 .pulse-comment { color: #6a9955; }
