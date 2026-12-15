@@ -75,6 +75,7 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
+<p><b>The designer asked:</b> why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now it follows the message from the story back to the definition.</p>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
 <p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
 </details>
@@ -211,6 +212,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
 <p><b>The designer asked:</b> are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.</p>
+<p><b>The designer said:</b> the door closes itself, instead of Carl closing it. Carl's part was missing from the story.</p>
 <p><b>The designer said:</b> a courier who leaves the door open is not the interesting accident. Closing the door by accident, with the parcel still inside, is more realistic, and then how do you get it back?</p>
 <p><b>The designer asked:</b> where is the parcel put in? In the next version it was in the box from the start, as if by magic.</p>
 <p><b>The designer said:</b> people do not forget the one parcel they came for. The LLM had let Ann forget it. What really happens: you open such a door too hard, and it bounces back and locks.</p>

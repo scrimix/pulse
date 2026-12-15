@@ -117,6 +117,8 @@ Till -> MakeOrder(AnnOrder) -> Barista
 
 **The designer asked:** is `Buy` a request from the customer? Is `MakeOrder` a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.
 
+**The designer asked:** why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now it follows the message from the story back to the definition.
+
 **Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
 
 **Take from it:** notice vague names. If you have to ask what a message means, the design does not say it yet.
@@ -292,6 +294,8 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 ```
 
 **The designer asked:** are you using Ann as a parcel? The first version was about a courier, and there was no parcel in it at all.
+
+**The designer said:** the door closes itself, instead of Carl closing it. Carl's part was missing from the story.
 
 **The designer said:** a courier who leaves the door open is not the interesting accident. Closing the door by accident, with the parcel still inside, is more realistic, and then how do you get it back?
 
