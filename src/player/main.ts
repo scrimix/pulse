@@ -363,8 +363,15 @@ function openHelp() {
   help.showModal();
 }
 $('help-open').addEventListener('click', openHelp);
-// A click beside the text closes it too.
-help.addEventListener('click', (e) => { if (e.target === help) help.close(); });
+// A click beside the window closes it too. Its own empty space is also `help`, so look where the click was;
+// and it must have started outside, so that selecting text past the edge does not close it.
+const besideHelp = (e: MouseEvent) => {
+  const box = help.getBoundingClientRect();
+  return e.target === help && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+};
+let pressedBeside = false;
+help.addEventListener('mousedown', (e) => { pressedBeside = besideHelp(e); });
+help.addEventListener('click', (e) => { if (pressedBeside && besideHelp(e)) help.close(); });
 // Arrows step, space plays or pauses; lists and buttons keep their own keys.
 document.addEventListener('keydown', (e) => {
   const on = e.target as HTMLElement;
