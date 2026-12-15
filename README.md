@@ -54,7 +54,7 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 
 ## Simple examples
 
-Three small systems, each complete enough to run. Each shows one thing that a run can tell you.
+Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
 
 ### A café: who has to know what
 
@@ -107,6 +107,21 @@ Cashier -> MakeDrink(AnnOrder.drink) -> Barista
 ```
 
 Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.
+
+<details><summary>How this example changed</summary>
+
+```pulse
+Ann -> Buy(Latte, card) -> Till
+Till -> MakeOrder(AnnOrder) -> Barista
+```
+
+**The designer asked:** is `Buy` a request from the customer? Is `MakeOrder` a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.
+
+**Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
+
+**Take from it:** a message name should say whether somebody asks for something or tells what happened. When a name is hard to understand, look at what is really being said.
+
+</details>
 
 ### A restaurant: two good decisions, one broken rule
 
@@ -163,6 +178,20 @@ scenario BothWantTheWindow {
 
 **Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.
 
+<details><summary>How this example changed</summary>
+
+```pulse
+forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
+```
+
+**The designer said:** you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. The run had looked right, because it reported exactly the problem that the example was meant to show.
+
+**Now:** bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.
+
+**Take from it:** also try a case that the rule must allow. A rule that only ever sees the bad case can be wrong without anybody noticing.
+
+</details>
+
 ### A parcel locker: waiting for the world
 
 A courier brings Ann's parcel. She gets her message only after the door says that it is closed.
@@ -211,6 +240,20 @@ scenario CarlClosesTheDoor {
 **What the run says:** all is well. Now remove the story `CloseDoor`, because couriers forget. The run says that `Deliver` is still waiting for `DoorClosed`. The parcel is there, the door is open, and Ann hears nothing.
 
 **The question for the designer:** who notices an open door, and after how long?
+
+<details><summary>How this example changed</summary>
+
+```pulse
+Carl -> OpenDoor(Door7) -> LockerService
+```
+
+**What was wrong:** the courier picked the door, as if couriers knew which one is empty.
+
+**Now:** the courier only says whose parcel it is, and the service picks the door.
+
+**Still open:** how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.
+
+</details>
 
 ## Data flow
 

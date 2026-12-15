@@ -99,6 +99,7 @@ The data flow defines the system. The same modules with another flow are another
 - State the outcome that must hold, not the procedure that should ensure it.
 - Do not invent numbers or deadlines. If one is needed, mark it as an assumption.
 - It must be possible to break it. A value worked out from its limit can never exceed it, so nothing is checked. Write the decision as a value and the limit as a constraint.
+- Also play a case the rule must allow. "No table is booked twice" without the times reported the double booking it was written for, and would have forbidden Monday and Friday too.
 - Check a promise twice: when it is made (is it backed by anything, counting what is already promised?) and when it is due (was it kept?). The first finds the bad decision, the second only its result.
 - Slow or expensive is not broken. Keep optimization apart from what must hold.
 - Make things wait for each other only where one really needs the other. "Prepare it beforehand" does not mean "as early as possible", and work that can go on side by side should.

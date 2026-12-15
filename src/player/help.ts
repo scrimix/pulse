@@ -33,7 +33,7 @@ export const HELP: { title: string; page: string }[] = [
   },
   {
     title: 'Examples',
-    page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you.</p>
+    page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
 <h3>A café: who has to know what</h3>
 <p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
@@ -71,6 +71,13 @@ export const HELP: { title: string; page: string }[] = [
 
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
+<details><summary>How this example changed</summary>
+<pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
+Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
+<p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
+<p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
+<p><b>Take from it:</b> a message name should say whether somebody asks for something or tells what happened. When a name is hard to understand, look at what is really being said.</p>
+</details>
 <h3>A restaurant: two good decisions, one broken rule</h3>
 <p>Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.</p>
 <pre>system Restaurant {
@@ -116,6 +123,12 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 }</pre>
 <p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
+<details><summary>How this example changed</summary>
+<pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
+<p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. The run had looked right, because it reported exactly the problem that the example was meant to show.</p>
+<p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
+<p><b>Take from it:</b> also try a case that the rule must allow. A rule that only ever sees the bad case can be wrong without anybody noticing.</p>
+</details>
 <h3>A parcel locker: waiting for the world</h3>
 <p>A courier brings Ann's parcel. She gets her message only after the door says that it is closed.</p>
 <pre>system ParcelLocker {
@@ -154,7 +167,13 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
   }
 }</pre>
 <p><b>What the run says:</b> all is well. Now remove the story <i>CloseDoor</i>, because couriers forget. The run says that <i>Deliver</i> is still waiting for <i>DoorClosed</i>. The parcel is there, the door is open, and Ann hears nothing.</p>
-<p><b>The question for the designer:</b> who notices an open door, and after how long?</p>`,
+<p><b>The question for the designer:</b> who notices an open door, and after how long?</p>
+<details><summary>How this example changed</summary>
+<pre class="change">Carl -&gt; OpenDoor(Door7) -&gt; LockerService</pre>
+<p><b>What was wrong:</b> the courier picked the door, as if couriers knew which one is empty.</p>
+<p><b>Now:</b> the courier only says whose parcel it is, and the service picks the door.</p>
+<p><b>Still open:</b> how does the service know that door 7 is empty? Nothing in the example says so. Asking how somebody knows something is the quickest way to find what is missing.</p>
+</details>`,
   },
   {
     title: 'Data flow',

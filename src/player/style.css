@@ -146,6 +146,10 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #help th { color: var(--teal); font: 600 13px/1.6 ui-monospace, monospace; }
 #help code { display: block; color: var(--muted); font: 12px/1.5 ui-monospace, monospace; }
 #help a { color: var(--teal); }
+#help details { margin: 0 0 18px; padding: 6px 12px; border-left: 3px solid var(--line); }
+#help details[open] { border-color: var(--amber); }
+#help summary { cursor: pointer; color: var(--muted); }
+#help details[open] summary { margin-bottom: 8px; color: var(--amber); }
 #help em { color: var(--amber); font-style: normal; }
 #help i { font-style: normal; }
 #help i { font: 13px ui-monospace, monospace; color: var(--teal); }
