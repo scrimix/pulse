@@ -2,7 +2,7 @@
 
 **A place to design systems: a whiteboard whose sketches can run.**
 
-Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
+Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
 
 You sketch with a few elements, and without databases, protocols or code:
 
@@ -28,7 +28,9 @@ It works for a new system and for rethinking one that exists. The result is a de
 
 **Pulse is a language for that level**, between the wish and the code. The important decisions are written down where people can discuss them: the modules and the knowledge each one works with, the messages they send each other in scenarios, and the constraints. It isn't a complete specification, and many decisions are still made in the code. Pulse does not check the code against the design yet. How the language should do that is an open design problem.
 
-**It is also where you make the architecture better.** Play a scenario and look at the design: one module needs too much knowledge, a message carries more than it should, a constraint breaks. Split the module, move the knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite, so you can compare several before you build one.
+**The language is formal, and that changes the discussion.** On a whiteboard, an arrow between two boxes can mean anything, and everybody can agree to it and mean something else. In Pulse it is a message with a sender, a receiver and data, and the receiving module has to know the concepts in it. So you have to settle what would otherwise stay vague. Because it is formal it can also run: the same scenario always plays the same way, everybody discusses the same thing, and the constraints are checked for you. What you find out goes back into the sketch, so it grows more precise, where meeting notes only pile up.
+
+**Pulse is also where you make the architecture better.** Play a scenario and look at the design: one module needs too much knowledge, a message carries more than it should, a constraint breaks. Split the module, move the knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite, so you can compare several before you build one.
 
 **Reality is the true teacher.** A design is made of what people know and what they assume. A run plays only the scenarios somebody thought of, and everybody in them behaves as somebody imagined. Real customers, machines and companies don't. A parcel locker looks fine on paper until a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Nobody writes that scenario before it has happened to someone. Once it has, you can add it, and change the design until it copes.
 
@@ -38,7 +40,7 @@ It works for a new system and for rethinking one that exists. The result is a de
 
 Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.
 
-A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
+A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. To find the right size, look at the messages. If the messages between two modules don't matter to the design, make them one module. If something important happens inside a module and no message shows it, split the module.
 
 ### The level of detail
 

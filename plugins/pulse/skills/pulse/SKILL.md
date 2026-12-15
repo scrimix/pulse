@@ -24,7 +24,7 @@ The designer's own points about what makes a design good. They come before every
 
 Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.
 
-A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.
+A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. To find the right size, look at the messages. If the messages between two modules don't matter to the design, make them one module. If something important happens inside a module and no message shows it, split the module.
 
 ### The level of detail
 

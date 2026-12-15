@@ -5,7 +5,7 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'What is Pulse?',
     page: `<p><b>A place to design systems: a whiteboard whose sketches can run.</b></p>
-<p>Pulse is for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.</p>
+<p>Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.</p>
 <p>You sketch with a few elements, and without databases, protocols or code:</p>
 <ul><li>A <b>module</b> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <b>scenario</b> plays one situation with real values. Its stories are the <b>data flow</b>: each <i>message</i> that modules, people and devices send each other, in order. That is what defines a system.</li><li>A <b>constraint</b> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
 <p>While you play with them, watch the <b>knowledge asymmetry</b>: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.</p>
@@ -15,14 +15,15 @@ export const HELP: { title: string; page: string }[] = [
 <p><b>Software development turns vague wishes into precise code.</b> On the way, many people, from clients and domain experts to developers, make hundreds of decisions about the business logic and the design. They can't all be written up front: once the requirements leave no questions open, they are the code.</p>
 <p><b>With LLMs the process is the same, but the level of detail changes.</b> People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody.</p>
 <p><b>Pulse is a language for that level</b>, between the wish and the code. The important decisions are written down where people can discuss them: the modules and their knowledge, the messages in scenarios, and the constraints. It does not check the code against the design yet.</p>
-<p><b>It is also where you make the architecture better.</b> Split a module, move knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite.</p>
+<p><b>The language is formal, and that changes the discussion.</b> On a whiteboard, an arrow can mean anything. In Pulse it is a message with a sender, a receiver and data, so you have to settle what would otherwise stay vague. And the same scenario always plays the same way, so everybody discusses the same thing.</p>
+<p><b>Pulse is also where you make the architecture better.</b> Split a module, move knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite.</p>
 <p><b>Reality is the true teacher.</b> A run plays only the scenarios somebody thought of. Real customers and machines do things nobody imagined, such as pulling a locker's door so hard that it bounces back and locks. Once it has happened, you can add that scenario and change the design.</p>`,
   },
   {
     title: 'Design guidelines',
     page: `<h3>The shape</h3>
 <p>Any system can be drawn as one black box with an input and an output, or as thousands of pieces. A useful design has just the right amount of complexity: something like 5-10 modules exchanging meaningful information.</p>
-<p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. If joining two modules hides nothing you care about, join them. If an important exchange happens inside one module, split it.</p>
+<p>A module can be a user, a service, a file, or a part that isn't a separate entity but is necessary semantically. To find the right size, look at the messages. If the messages between two modules don't matter to the design, make them one module. If something important happens inside a module and no message shows it, split the module.</p>
 <h3>The level of detail</h3>
 <p>Write down the essential meaning of the system and leave out the implementation. Algorithms, protocols and data formats are abstracted away. What stays is the complexity that belongs to the business itself, and would be there with any technology.</p>
 <p>A module is described by what it takes care of, the knowledge it works with and the messages it exchanges. A scenario says what the module decided, not how it got there.</p>
