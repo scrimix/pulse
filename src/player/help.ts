@@ -24,6 +24,10 @@ export const HELP: { title: string; page: string }[] = [
 <p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design.</p>
 <h3>The noise</h3>
 <p>Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.</p>
+<h3>Before software</h3>
+<p>People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.</p>
+<p><b>Could people do it with paper?</b> Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.</p>
+<p><b>A word that moved may mean something else now.</b> What you put in a cart in a shop is gone from the shelf, and nobody else can take it. In most online shops it is still there for everybody. Ask what is true of the thing in your system, not only what it is called.</p>
 <h3>The iteration</h3>
 <p><b>Start with an LLM, but don't trust its first design.</b> LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.</p>
 <p><b>Complexify.</b> Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.</p>
@@ -34,6 +38,7 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'Examples',
     page: `<p>Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
+<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with what it understands (<i>knows</i>) and which data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one case, and each line in it says who tells whom what: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
 <h3>A café: who has to know what</h3>
 <p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
@@ -71,6 +76,7 @@ export const HELP: { title: string; page: string }[] = [
 
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
+<p><b>What it shows about design:</b> what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is <i>MakeDrink</i>, and many cafés work this way.</p>
 <details><summary>How this example changed</summary>
 <pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
@@ -124,6 +130,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 }</pre>
 <p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
+<p><b>What it shows about design:</b> two parts give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.</p>
 <details><summary>How this example changed</summary>
 <pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
 <p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.</p>
@@ -232,6 +239,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>What the run says:</b> <i>PickedUpIsGone</i> is broken. The locker only notices that the door was closed, and takes that for "picked up". Ann's code no longer works, and her parcel is behind the door. The next courier may even get that box for another parcel.</p>
 <p><b>The question for the designer:</b> how does Ann get it back?</p>
 <ul><li>Ask on the screen "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.</li><li>Let the code work for some minutes more, and show "open again" on the screen. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li><li>Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.</li></ul>
+<p><b>What it shows about design:</b> the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.</p>
 <details><summary>How this example changed</summary>
 <pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>

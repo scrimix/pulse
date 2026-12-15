@@ -38,6 +38,14 @@ Constraints state precisely what must hold, without saying how to maintain it. O
 
 Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.
 
+### Before software
+
+People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.
+
+**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
+
+**A word that moved may mean something else now.** What you put in a cart in a shop is gone from the shelf, and nobody else can take it. In most online shops it is still there for everybody. Ask what is true of the thing in your system, not only what it is called.
+
 ### The iteration
 
 **Start with an LLM, but don't trust its first design.** LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.
@@ -55,6 +63,8 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 ## Simple examples
 
 Three small systems, each complete enough to run. Each shows one thing that a run can tell you. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
+
+How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with what it understands (`knows`) and which data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one case, and each line in it says who tells whom what: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
 
 ### A café: who has to know what
 
@@ -107,6 +117,8 @@ Cashier -> MakeDrink(AnnOrder.drink) -> Barista
 ```
 
 Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.
+
+**What it shows about design:** what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is `MakeDrink`, and many cafés work this way.
 
 <details><summary>How this example changed</summary>
 
@@ -179,6 +191,8 @@ scenario BothWantTheWindow {
 **What the run says:** `NotBookedTwice` is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.
 
 **Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.
+
+**What it shows about design:** two parts give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.
 
 <details><summary>How this example changed</summary>
 
@@ -309,6 +323,8 @@ scenario DoorBouncesBack {
 - Let the code work for some minutes more, and show "open again" on the screen. The box cannot be used for another parcel until then.
 - Put a sensor in the box. It knows, but every box needs one.
 - Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.
+
+**What it shows about design:** the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.
 
 <details><summary>How this example changed</summary>
 

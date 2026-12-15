@@ -46,6 +46,14 @@ Constraints state precisely what must hold, without saying how to maintain it. O
 
 Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.
 
+### Before software
+
+People were running systems long before software: a shop, a post office, a restaurant. Somebody takes the order, somebody keeps the book, and notes go from hand to hand. Those are architectures too, with modules, messages and records. Software took over many of their words: cart, order, receipt, queue, inbox, file.
+
+**Could people do it with paper?** Play the design with people, notes and notebooks. If the problem is still there, it is in the design, and other technology won't remove it. If a part has nothing to do in the paper version, ask what it is for.
+
+**A word that moved may mean something else now.** What you put in a cart in a shop is gone from the shelf, and nobody else can take it. In most online shops it is still there for everybody. Ask what is true of the thing in your system, not only what it is called.
+
 ### The iteration
 
 **Distrust your first design.** LLMs fail in typical ways: a lot of plausible words that mean nothing for the system, and missing things the designer has already said. The commonest is a split by technology, such as "browser" and "server". It describes 90% of all systems, so it says nothing about this one. Before you show a design, go back through what the designer told you and check each point against it.
