@@ -3,6 +3,7 @@
 import { fmt } from './time.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { HELP } from './help.ts';
+import { highlight } from './highlight.ts';
 import { knowledgeTable } from './knowledge.ts';
 import { isTold, simulate, type Run } from '../core/runtime.ts';
 import { show } from '../core/values.ts';
@@ -350,6 +351,7 @@ function showHelp(page: number) {
   $('help-pages').innerHTML = HELP.map(({ title }, k) => `<button type="button" data-page="${k}"${k === page ? ' class="on"' : ''}>${title}</button>`).join('')
     + '<button type="button" id="help-close">Close</button>';
   $('help-text').innerHTML = HELP[page].page;
+  for (const code of $('help-text').querySelectorAll('pre, code, i')) code.innerHTML = highlight(code.textContent!);
   $('help-text').scrollTop = 0;
 }
 $('help-pages').addEventListener('click', (e) => {

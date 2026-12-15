@@ -65,7 +65,7 @@ export const HELP: { title: string; page: string }[] = [
   }
 }</pre>
 <p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the cashier sends it <i>OrderPaid(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
-<p><b>What the run says:</b> <i>Barista must know Sales: OrderPaid</i>.</p>
+<p><b>What the run says:</b> <samp>Barista must know Sales: OrderPaid</samp></p>
 <p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>OrderPaid</i>:</p>
 <pre class="change">message MakeDrink { drink: Drink; }
 

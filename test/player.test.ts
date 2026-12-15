@@ -4,6 +4,7 @@ import { simulate } from '../src/core/runtime';
 import { parseScenarios, parseSystem } from '../src/language/parser';
 import readme from '../README.md?raw';
 import { HELP } from '../src/player/help';
+import { highlight } from '../src/player/highlight';
 import { knowledgeTable } from '../src/player/knowledge';
 import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
@@ -294,4 +295,9 @@ test('the simple examples in the help run as it says, and the README has the sam
 
   expect(play(locker, parcel).stuck).toEqual([]);
   expect(play(locker, parcel.replace(/story CloseDoor[^}]*}/, '')).stuck.map((x) => x.story)).toEqual(['Deliver']);
+});
+
+test('colouring code leaves its text as it was', () => {
+  for (const source of Object.values(modelFiles)) expect(plain(highlight(source).replace(/<\/?span[^>]*>/g, ''))).toBe(source);
+  expect(highlight('module Till { knows: Sales; }')).toContain('<span class="pulse-declare">module</span> <span class="pulse-type">Till</span>');
 });

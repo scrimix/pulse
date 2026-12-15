@@ -138,18 +138,28 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #help p { margin: 0 0 10px; }
 #help ul { margin: 0 0 10px; padding-left: 20px; }
 #help h3 { font-size: 14px; margin: 12px 0 2px; color: var(--amber); }
-#help pre { margin: 0 0 10px; padding: 8px 12px; background: #16181c; border-radius: 6px; color: var(--teal); font: 12.5px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+#help pre { margin: 0 0 10px; padding: 8px 12px; background: #16181c; border-radius: 6px; color: #d4d4d4; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
 #help ol { margin: 0 0 10px; padding-left: 20px; }
 #help li { margin: 4px 0; }
 #help table { border-collapse: collapse; width: 100%; }
 #help th, #help td { border-bottom: 1px solid var(--line); padding: 7px 12px 7px 0; text-align: left; vertical-align: top; }
 #help th { color: var(--teal); font: 600 13px/1.6 ui-monospace, monospace; }
-#help code { display: block; color: var(--muted); font: 12px/1.5 ui-monospace, monospace; }
+#help code { display: block; color: #d4d4d4; font: 12px/1.5 ui-monospace, monospace; }
 #help a { color: var(--teal); }
-#help details { margin: 0 0 18px; padding: 6px 12px; border-left: 3px solid var(--line); }
-#help details[open] { border-color: var(--amber); }
-#help summary { cursor: pointer; color: var(--muted); }
-#help details[open] summary { margin-bottom: 8px; color: var(--amber); }
+#help details { margin: 0 0 18px; }
+#help summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
+#help summary::-webkit-details-marker { display: none; }
+#help summary:hover { color: var(--amber); }
+#help details[open] summary { margin-bottom: 8px; }
+#help samp { color: var(--amber); font: 12.5px ui-monospace, monospace; }
+/* VS Code's default dark colours. */
+.pulse-comment { color: #6a9955; }
+.pulse-string { color: #ce9178; }
+.pulse-number { color: #b5cea8; }
+.pulse-declare { color: #569cd6; }
+.pulse-control { color: #c586c0; }
+.pulse-type { color: #4ec9b0; }
+.pulse-name { color: #dcdcaa; }
+.pulse-field { color: #9cdcfe; }
 #help em { color: var(--amber); font-style: normal; }
-#help i { font-style: normal; }
-#help i { font: 13px ui-monospace, monospace; color: var(--teal); }
+#help i { padding: 1px 4px; border-radius: 4px; background: #26282e; color: #d4d4d4; font: 12.5px ui-monospace, monospace; }
