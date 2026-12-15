@@ -290,6 +290,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   expect(better.model.findings).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking']);
+  expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);
 
   expect(play(locker, parcel).stuck).toEqual([]);
   expect(play(locker, parcel.replace(/story CloseDoor[^}]*}/, '')).stuck.map((x) => x.story)).toEqual(['Deliver']);

@@ -72,15 +72,14 @@ export const HELP: { title: string; page: string }[] = [
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
 <h3>A restaurant: two good decisions, one broken rule</h3>
-<p>Ann books the window table by phone. Two minutes later Ben books the same table online.</p>
+<p>Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.</p>
 <pre>system Restaurant {
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity PhoneBooking { table: id Table; }
-    entity OnlineBooking { table: id Table; }
-    message TableIsFree { table: id Table; }
-    message BookTable { table: id Table; }
+    entity PhoneBooking { table: id Table; begins: Number; ends: Number; }
+    entity OnlineBooking { table: id Table; begins: Number; ends: Number; }
+    message AskForTable { begins: Number; ends: Number; }
     message Booked { table: id Table; }
   }
 
@@ -89,9 +88,13 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
   // Takes bookings online.
   module Website { knows: Bookings; writes: OnlineBooking; reads: Table; }
 
+  // At the same table, one booking ends before the other begins.
   constraint NotBookedTwice {
     kind: resource;
-    formula { forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table) }
+    formula {
+      forall p in PhoneBooking:
+        forall o in OnlineBooking where o.table == p.table: p.ends &lt;= o.begins or o.ends &lt;= p.begins
+    }
   }
 }</pre>
 <pre>scenario BothWantTheWindow {
@@ -101,19 +104,17 @@ Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
   Guest Ben;
 
   story AnnCalls at 10min {
-    FrontDesk -&gt; TableIsFree(Window) -&gt; Ann
-    Ann -&gt; BookTable(Window) -&gt; FrontDesk
-    PhoneBooking AnnBooking { table: Window; }
+    Ann -&gt; AskForTable(19h, 21h) -&gt; FrontDesk
+    PhoneBooking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -&gt; Booked(Window) -&gt; Ann
   }
   story BenClicks at 12min {
-    Website -&gt; TableIsFree(Window) -&gt; Ben
-    Ben -&gt; BookTable(Window) -&gt; Website
-    OnlineBooking BenBooking { table: Window; }
+    Ben -&gt; AskForTable(20h, 22h) -&gt; Website
+    OnlineBooking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -&gt; Booked(Window) -&gt; Ben
   }
 }</pre>
-<p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking.</p>
+<p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.</p>
 <h3>A parcel locker: waiting for the world</h3>
 <p>A courier brings Ann's parcel. She gets her message only after the door says that it is closed.</p>

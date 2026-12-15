@@ -110,17 +110,16 @@ Now Drinks is enough, as the definition says. The cashier can change how people 
 
 ### A restaurant: two good decisions, one broken rule
 
-Ann books the window table by phone. Two minutes later Ben books the same table online.
+Ann books the window table by phone, from 19:00 to 21:00. Two minutes later Ben books the same table online, from 20:00 to 22:00.
 
 ```pulse
 system Restaurant {
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity PhoneBooking { table: id Table; }
-    entity OnlineBooking { table: id Table; }
-    message TableIsFree { table: id Table; }
-    message BookTable { table: id Table; }
+    entity PhoneBooking { table: id Table; begins: Number; ends: Number; }
+    entity OnlineBooking { table: id Table; begins: Number; ends: Number; }
+    message AskForTable { begins: Number; ends: Number; }
     message Booked { table: id Table; }
   }
 
@@ -129,9 +128,13 @@ system Restaurant {
   // Takes bookings online.
   module Website { knows: Bookings; writes: OnlineBooking; reads: Table; }
 
+  // At the same table, one booking ends before the other begins.
   constraint NotBookedTwice {
     kind: resource;
-    formula { forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table) }
+    formula {
+      forall p in PhoneBooking:
+        forall o in OnlineBooking where o.table == p.table: p.ends <= o.begins or o.ends <= p.begins
+    }
   }
 }
 ```
@@ -144,21 +147,19 @@ scenario BothWantTheWindow {
   Guest Ben;
 
   story AnnCalls at 10min {
-    FrontDesk -> TableIsFree(Window) -> Ann
-    Ann -> BookTable(Window) -> FrontDesk
-    PhoneBooking AnnBooking { table: Window; }
+    Ann -> AskForTable(19h, 21h) -> FrontDesk
+    PhoneBooking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -> Booked(Window) -> Ann
   }
   story BenClicks at 12min {
-    Website -> TableIsFree(Window) -> Ben
-    Ben -> BookTable(Window) -> Website
-    OnlineBooking BenBooking { table: Window; }
+    Ben -> AskForTable(20h, 22h) -> Website
+    OnlineBooking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -> Booked(Window) -> Ben
   }
 }
 ```
 
-**What the run says:** `NotBookedTwice` is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking.
+**What the run says:** `NotBookedTwice` is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.
 
 **Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The rule stays the same, and the design decides how to keep it.
 
