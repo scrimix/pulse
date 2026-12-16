@@ -1,6 +1,6 @@
 # Online shop: how the design evolved
 
-Only the current sketch is kept as files; sketches 1 and 2 are in git, at commit `75cd392`.
+Only the current sketch, the third, is kept as files; sketches 1 and 2 are in git, at commit `75cd392`.
 
 ## Sketch 1: one shop, everything inside
 
@@ -45,7 +45,7 @@ Six variations of a clean run, each with its own policy, did not add up to one s
 
 Dropped: the goodwill credit (it needs refunds on receipt, which conflicts with refunds on the first scan) and live availability at checkout (a fix, for a later sketch).
 
-## Sketch 3: who tells whom
+## Sketch 3: the data flow in stories
 
 Reading sketch 2 back, before writing sketch 3. What was wrong with it:
 - **One order was one product, so one parcel.** Real orders hold several items and ship in several parcels: part is out of stock, or an item needs its own box. Money is taken per parcel, and a lost parcel concerns only its own items.
@@ -53,7 +53,7 @@ Reading sketch 2 back, before writing sketch 3. What was wrong with it:
 - **The payment had no lifecycle.** Its state was spread over `captured`, `refunded`, `voided` and `declined`, and nearly every payment step was a message of its own. The states belong in a lifecycle owned by the provider: requested, held or refused, taken or released, returned.
 - **The same news was sent twice.** Checkout sent `OrderPlaced` to Stock and `Authorize` to Payments; customer service sent `CancelOrder` and `VoidPayment`. One message says what happened, and each receiver decides what it means for them.
 - **The names were jargon.** "Authorize" (hold the money on the customer's card), "capture", "void" and "order lines" became hold, take, release and items.
-- **Who talks to whom was hidden.** Messages were declared without their sender and receiver.
+- **The data flow was hidden.** Messages were declared without their sender and receiver.
 
 Agreed while going through example messages:
 - A flow is written sender, message, receiver, on one line without padding: `Checkout -> OrderPlaced(Order1) -> Stock, Payments`.
@@ -94,7 +94,7 @@ What is left: Jan's order still ships after eight days instead of two. Open: wha
 Changed while building: orders, carts and parcels are named after the customer (`AnnOrder`), because thirteen numbered orders are unreadable; `AddToCart` names the cart; the provider confirms with `MoneyTaken`, so that a refusal and a success are both answers.
 
 Revised after reading it back (the designer's calls):
-- **The system file listed all 46 messages**, and the scenario then played them again. The list is gone; who tells whom is only in the scenarios.
+- **The system file listed all 46 messages**, and the scenario then played them again. The list is gone; the data flow is only in the scenarios.
 - **Facts, lifecycles and constraints were then put inside the modules.** That hid the knowledge. Now knowledge is described on its own, modules say which they write and read (`writes`, `reads`; before: `owns`, `needs`), and lifecycles and constraints stand beside them.
 - **One file held thirteen customers**, one per problem, each repeating the same order. Now there are five small files in `scenarios/`: one where everything goes right and four of failures, named after who or what goes wrong. Variations extend a shared beginning. Rejected: files by stage (ordering, paying, packing, delivery), which hid that most of them are failures.
 - **A name says what a person is like**: Mia supplies, Ann is the ordinary buyer, Ben always acts at the last moment, Cara changes their mind, Dan has trouble with cards.
@@ -131,11 +131,26 @@ Revised after the Knowledge tab listed fields by name, which made the bad names 
 - `ShippedIsPaid` now looks at the parcel, which is what leaves the warehouse.
 - Ben gets a lamp after a second delivery (`MoreLampsArrive`).
 
-Reviewed by the designer so far: `ann-buys` reads fine. The four failure files are not reviewed yet.
+The modules list their messages (2026-12-16). `Payments` was defined as `knows: CardPayment;` and nothing else: what it can be told and can tell was spread over five scenario files. The designer noticed that the definition did not mention messages at all. The lists were collected from the stories, so they show what was played, not what should exist.
+
+With its messages listed, OrderDesk turned out to have 24 kinds, in two groups that share none: until the order is shipped (16), and after (8). Only `Order.status` held them together, which went on from placed to refunded. The designer agreed to split it: `ReturnsDesk` takes goods back and returns money, and a `Return` has its own status. An order now ends at `Shipped`, also when it was refunded later. A lost parcel is a `Return` too, although nothing comes back. Its scenarios were spread over `cara-cancels` and `shop-fails`, where the designer could not find them; they are now in `returns`, which starts with the parcel on its way instead of playing the purchase first. That showed that Payments quoted the amount of a payment from days ago without saying where it got it; it now looks the payment up at the provider.
+
+The refund had no answer: Payments called the money returned right after asking for it. The provider now answers with `MoneyReturned`, which is also what moves the payment to `GivenBack`. `RefundPayment` still names no amount. Saying it was tried and dropped: only whole orders come back, so ReturnsDesk would repeat a number that Payments looks up. It needs one as soon as a single item can be sent back.
+
+Many small scenarios in six files became three, one per file (2026-12-16). The designer could not find the returns among them, and a file called `returns` opened on a purchase. The rule now: start with a few common situations, with what usually goes wrong inside them, and add the edge cases after the designer has gone through these. Ann buys; Ann sends it back; Dan, Ben and Cara want the last two lamps. Buying and returning were first put into one file, which the designer rejected: a return is a situation of its own. What none of them plays was taken out of `shop.pulse`, and is listed below as not modelled yet. That list first stood at the top of `shop.pulse` as "Holes", where the designer took it for a description of the shop. The old set is in `test/models/shop-cases`.
+
+The three scenarios are not reviewed by the designer yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
-Not modelled: an order in several parcels (one parcel per order again, which sketch 3 set out to fix), what happens to a returned lamp, tax and discounts on the invoice, paying Mia.
+Not modelled yet:
+- a return that is refused, and sending back one item of several
+- a parcel that is lost or cannot be delivered
+- items missing on the shelf
+- a payment hold that runs out before the order ships
+- an order in several parcels
+- what happens to a returned item
+- tax and discounts, and paying Mia
 
 Open:
 - An order stays `Shipped` after it arrives: only the parcel knows `Delivered`. Adding it means OrderDesk has to know Delivery.

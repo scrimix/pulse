@@ -1,5 +1,4 @@
 // A family doctor, prescriptions and sick leave, as they work in Estonia (sources in history.md).
-// Who tells whom is in the scenarios.
 // Left out: care leave for a sick child, work accidents, lighter work while recovering, several employers,
 // and that a longer sick leave is on paper a second certificate following the first.
 
@@ -162,36 +161,49 @@ system FamilyDoctor {
     knows: Medicines, Patients, Referrals, Visits, Prescriptions, SickLeaves;
     writes: PatientRecord, DoctorVisit, Diagnosis;
     reads: Referral;
+    receives: JoinList, AskForVisit, ComeToDoctor, InteractionWarning;
+    sends: Joined, ConfirmVisit, TellSuspicion, WriteReferral, GiveReferral, OpenSickLeave,
+      StayHome, ExtendSickLeave, Prescribe, WithdrawPrescription, TakeThis, ConfirmDiagnosis,
+      RuleOut, CloseSickLeave;
   }
 
   // Whichever specialist the patient booked: opens the referral, prescribes, and answers the referral later.
   module Specialist {
     knows: Medicines, Patients, Referrals, Visits, Prescriptions;
     reads: Referral, Visit;
+    receives: ComeToSpecialist;
+    sends: Prescribe, TakeThis, AnswerReferral;
   }
 
   // Keeps referrals and their answers for the whole country; a doctor has to look there.
   module HealthInformationSystem {
     knows: Patients, Referrals, Visits;
     writes: Referral;
+    receives: WriteReferral, AnswerReferral;
   }
 
   // Shows the free times of clinics, and books them; sees no illness.
   module DigitalRegistry {
     knows: Visits;
     writes: Visit;
+    receives: LookForVisit, BookVisit, CancelVisit;
+    sends: OfferVisit;
   }
 
   // Keeps every digital prescription in the country, and warns about drugs that are dangerous together.
   module PrescriptionCentre {
     knows: Medicines, Prescriptions;
     writes: Drug, Prescription;
+    receives: Prescribe, PrescriptionUsed, WithdrawPrescription;
+    sends: InteractionWarning;
   }
 
   // The national health insurer: keeps every sick leave, and pays from the ninth day.
   module HealthInsuranceFund {
     knows: SickLeaves;
     writes: SickLeave, Benefit;
+    receives: OpenSickLeave, ExtendSickLeave, CloseSickLeave, AddWage;
+    sends: SickLeaveOpened, SickLeaveClosed, PayBenefit;
   }
 
   // Finds the prescription by the patient's id card, and sells the drug.
@@ -199,6 +211,8 @@ system FamilyDoctor {
     knows: Medicines, Prescriptions;
     writes: Purchase;
     reads: Prescription;
+    receives: AskForDrug;
+    sends: SellDrug, PrescriptionUsed;
   }
 
   // Has a list of absences of its own, and sees its employees' sick leaves at the fund, without the illness.
@@ -206,6 +220,8 @@ system FamilyDoctor {
     knows: SickLeaves;
     writes: Absence;
     reads: SickLeave;
+    receives: RegisterAbsence, SickLeaveOpened, ChangeAbsence, SickLeaveClosed;
+    sends: PaySickDays, AddWage;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first

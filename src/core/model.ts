@@ -42,6 +42,8 @@ export interface ModuleDef {
   /** The messages it hears and sends in this scenario. */
   receives: string[];
   sends: string[];
+  /** The messages its definition lists, in any scenario. An empty list says nothing: listing them is optional. */
+  declared: { receives: string[]; sends: string[] };
 }
 
 /** The states of an entity (`Cargo.status`) and the allowed moves between them. The first state is initial. */
@@ -49,7 +51,7 @@ export interface LifecycleDef { kind: string; field: string; states: string[]; t
 
 /** A message. `actor`: an action of that kind of device, told to it or done by itself in a story. */
 export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] }
-/** Who tells whom, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
+/** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; story: string }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
@@ -129,7 +131,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, receives: [], sends: [] }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
     }
@@ -224,7 +226,7 @@ export function isWaitedFor(model: Model, line: { from: string; message: string 
   return Boolean(kind && says(kind).has(line.message));
 }
 
-/** Who tells whom, read from the stories. */
+/** The data flow, read from the stories. */
 function playedFlows(model: Model): void {
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     const from = partyOf(model, line.from);
@@ -250,7 +252,7 @@ function contents(model: Model, type: TypeRef, into = new Set<string>()): Set<st
 }
 
 /**
- * What each module has to understand, and why: the domain of every message it sends or hears, the
+ * What each module has to understand, and why: the domain of every message it sends or hears, here or by its definition, the
  * domain of everything such a message carries in full, and the domain of the data it reads or writes.
  */
 export function mustKnow(model: Model, module: string): Map<string, Set<string>> {
@@ -259,7 +261,7 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
     if (domain) needed.set(domain, (needed.get(domain) ?? new Set()).add(why));
   };
   const def = model.modules.get(module)!;
-  for (const name of new Set([...def.sends, ...def.receives])) {
+  for (const name of new Set([...def.sends, ...def.receives, ...def.declared.sends, ...def.declared.receives])) {
     const own = domainOf(model, name, 'messages');
     because(own, name);
     for (const field of model.messages.get(name)?.fields ?? []) for (const type of contents(model, field.type)) {
@@ -496,6 +498,12 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
       };
       check(field.type, line.values[k]);
     });
+  }
+  // A module that lists its messages lists all of them.
+  for (const module of model.modules.values()) for (const verb of ['receives', 'sends'] as const) {
+    const listed = module.declared[verb];
+    for (const name of listed) if (!model.messages.has(name)) finding(module.name, `${verb} ${name}, which is not defined`);
+    if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) finding(module.name, `${verb} ${name}, which its definition does not list`);
   }
   for (const module of model.modules.values()) {
     for (const name of module.knows) if (!model.domains.has(name)) finding(module.name, `knows ${name}, which is not described`);

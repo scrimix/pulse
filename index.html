@@ -50,6 +50,7 @@
       <svg id="world" role="img" aria-label="Floor"></svg>
       <svg id="dataflow" role="img" aria-label="Data flow diagram"></svg>
       <div id="state" class="state"></div>
+      <div id="code" class="code"><nav id="code-files"></nav><pre id="code-text"></pre></div>
     </div>
     <div class="split split-h" id="split-h" title="Drag to resize · double-click to reset"></div>
     <section class="pane tabs">
@@ -62,7 +63,7 @@
       <div id="tab-trace" class="tab"></div>
       <button id="follow" type="button" hidden>↓ Follow now</button>
       <div id="tab-knowledge" class="tab" hidden>
-        <p class="muted"><span class="key knows">shaded</span> understands the topic · → sends · ← hears · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
+        <p class="muted">each <i>knowledge</i> block of the system file, and under it the things it defines · <span class="key knows">shaded</span> the module knows it · → sends · ← hears (faded: in other scenarios) · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
         <div id="knowledge-table"></div>
       </div>
       <div id="tab-alerts" class="tab" hidden></div>

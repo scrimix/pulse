@@ -259,41 +259,42 @@ describe('family doctor: one case, told by two national registers and an employe
   });
 });
 
-describe('online shop sketch 3: stories of who tells whom', () => {
-  // Scenario → the buyer's order at the end: its items in the warehouse, its payment, its own status.
-  const expected: Record<string, Record<string, string>> = {
-    'ann-buys': { AnnBuysThreeThings: 'Ann Sold Taken Shipped', ProductChanges: 'Ann Sold Held Accepted' },
-    'ben-is-late': { LastLamp: 'Ben NotAvailable NotAsked Refused', MoreLampsArrive: 'BenNew Sold Held Accepted', PaysTooLate: 'Ben Expired Released Refused' },
-    'cara-cancels': {
-      OrderAccepted: 'Cara Sold Held Accepted', CancelsInTime: 'Cara PutBack Released Cancelled', ParcelOnTheWay: 'Cara Sold Taken Shipped',
-      CancelsTooLate: 'Cara Sold GivenBack Refunded', ReturnsItBroken: 'Cara Sold Taken NotRefunded',
-    },
-    'dan-cannot-pay': { CardRefused: 'Dan Reserved Refused Placed', PaysWithAnotherCard: 'Dan Sold Taken Shipped', GivesUp: 'Dan Expired Refused Refused' },
-    'shop-fails': {
-      OrderAccepted: 'Ann Sold Held Accepted', LampIsMissing: 'Ann Missing Released Cancelled', ShipsLate: 'Ann Sold Taken Shipped',
-      ParcelOnTheWay: 'Ann Sold Taken Shipped', ParcelIsLost: 'Ann Sold GivenBack Refunded', NobodyIsHome: 'Ann Sold GivenBack Refunded',
-    },
+describe('online shop', () => {
+  const play = (file: string) => {
+    const r = runFile(`shop/scenarios/${file}.pulse`);
+    expect(r.model.findings).toEqual([]);
+    expect(knowledge(r)).toEqual([]);
+    expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
+    expect(violated(r)).toEqual([]);
+    const end = r.views.at(-1)!.state;
+    return { r, end, status: (...things: string[]) => things.map((thing) => end.get(thing)!.fields.status).join(' ') };
   };
-  const played = new Set<string>();
-  const moving = new Set<string>();
 
-  for (const [file, scenarios] of Object.entries(expected)) for (const [name, outcome] of Object.entries(scenarios)) {
-    test(`${file} ${name}`, () => {
-      const r = runFile(`shop/sketch3/scenarios/${file}.pulse`, name);
-      const who = outcome.split(' ')[0];
-      const end = r.views.at(-1)!.state;
-      const status = (what: string) => end.get(`${who}${what}`)?.fields.status ?? 'NotAsked';
-      expect([who, status('StockShare'), status('Payment'), status('Order')].join(' ')).toBe(outcome);
-      expect(r.model.findings).toEqual([]);
-      expect(knowledge(r)).toEqual([]);
-      expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
-      expect(violated(r)).toEqual([]);
-      for (const message of r.messages) played.add(message.type);
-      for (const l of r.model.lifecycles.values()) for (const t of l.transitions) moving.add(t.on);
-    });
-  }
+  test('Ann buys a lamp and a chair, and everything goes right', () => {
+    const { status } = play('ann-buys');
+    expect(status('AnnStockShare', 'AnnPayment', 'AnnOrder', 'AnnParcel')).toBe('Sold Taken Shipped Delivered');
+  });
 
-  test('every message a status waits for is played by some scenario', () => {
-    expect([...moving].filter((message) => !played.has(message))).toEqual([]);
+  test('Ann sends everything back and gets the money', () => {
+    const { r, status } = play('returns');
+    expect(status('AnnStockShare', 'AnnPayment', 'AnnOrder', 'AnnParcel', 'AnnReturn')).toBe('Sold GivenBack Shipped CameBack Refunded');
+    expect(r.messages[0].type).toBe('ReturnItem'); // it starts at the return
+    expect(r.messages.find((m) => m.type === 'ReturnMoney')!.payload.amount).toBe(180);
+  });
+
+  test('a refund that the provider never confirms is found by a constraint', () => {
+    const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace(/ +PaymentProvider -> MoneyReturned.*\n/, ''));
+    expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnParcel']);
+  });
+
+  test('three people want two lamps: one pays, one never does, one gets that lamp and cancels', () => {
+    const { end, status } = play('last-two-lamps');
+    expect(status('DanStockShare', 'DanPayment', 'DanOrder', 'DanParcel')).toBe('Sold Taken Shipped Delivered');
+    expect(status('BenStockShare', 'BenOrder')).toBe('Expired Refused');
+    expect(status('CaraStockShare', 'CaraOrder')).toBe('NotAvailable Refused');
+    expect(status('CaraNewStockShare', 'CaraNewPayment', 'CaraNewOrder')).toBe('PutBack Released Cancelled');
+    expect(end.get('LampStock')!.fields.left).toBe(1);
+    // The page says 95 by then, and the cart still has the lamp for 80.
+    expect([end.get('Lamp')!.fields.price, end.get('CaraNewOrder')!.fields.total]).toEqual([95, 80]);
   });
 });

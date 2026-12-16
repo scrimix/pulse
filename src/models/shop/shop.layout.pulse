@@ -1,0 +1,19 @@
+layout Shop {
+  // Where each module and person stands in the player: percent across, percent down.
+  // People on the left, outside companies on the right, the order's way through the shop in the middle.
+  diagram {
+    Customer at (7, 58);
+    Supplier at (7, 8);
+
+    Catalog at (25, 75);
+
+    Payments at (58, 18);
+    Checkout at (29, 8);
+    OrderDesk at (55, 49);
+    ReturnsDesk at (83, 53);
+    Warehouse at (55, 78);
+
+    PaymentProvider at (90, 39);
+    DeliveryCompany at (82, 72);
+  }
+}

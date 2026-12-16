@@ -4,8 +4,8 @@ A model is a folder:
 
 | File | Holds |
 |---|---|
-| `x.pulse` | `system X { … }`: what there is to know (things, states, messages, devices), the modules, and what must hold. No instances, no coordinates, and not who tells whom. |
-| `scenarios/*.pulse` | `scenarios for "../x.pulse" { scenario … }`: who and what is there, and stories of who tells whom what, with real values. |
+| `x.pulse` | `system X { … }`: what there is to know (things, states, messages, devices), the modules, and what must hold. No instances, no coordinates, no data flow. |
+| `scenarios/*.pulse` | `scenarios for "../x.pulse" { scenario … }`: who and what is there, and the data flow as stories, with real values. |
 | `x.layout.pulse` (optional) | `layout X { … }`: the `diagram` (where the player draws each module), and for a system with a floor the equipment, its timing and the logical `map`. Found beside `x.pulse`. |
 
 `//` comments. A comment right above a declaration is its doc: one short sentence. Above a module, it says what the module takes care of. Format with the formatter, not by hand.
@@ -27,7 +27,13 @@ system Shop {
   }
 
   // Takes orders and decides when they are final.
-  module Checkout { knows: Orders, CardPayment; writes: Order; reads: Product.price; }
+  module Checkout {
+    knows: Orders, CardPayment;
+    writes: Order;
+    reads: Product.price;
+    receives: PlaceOrder;                                       // optional: all it can be told, and can tell
+    sends: HoldMoney, OrderConfirmed;                           // to whom, and when, is in the stories
+  }
   module PaymentProvider { knows: CardPayment; writes: Payment; }   // never needs to know Orders
 
   constraint ShippedIsPaid { kind: obligation; formula { … } }
@@ -36,6 +42,7 @@ system Shop {
 
 - **Types**: `Number`, `Length`, `Duration`, `Bool`, `Point`, `Path`, `Text`, `Node`, `Location`, `Entity`, `Device`, `symbol` (any bare name), `T?` (optional, `none`), `list T`, tuples `(Length, Length)`. `type Name = symbol;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
 - **`knows`** is understanding built into a module. **`writes`** and **`reads`** are access to data, by thing (`Order`) or field (`Order.status`). One writer per thing; a field named on its own can have another writer. What a story gives a new thing (`Sale ExtraSun { power: Available.power; }`) is read by the module that works it out, so it has to declare that or have been told in a message.
+- **`receives`** and **`sends`** (optional) list every message the module can be told or can tell, in any scenario, without who is at the other end. Actions of devices count as messages to them. Findings: a message a story plays that the module does not list, and a listed one that no scenario of the system plays (add the scenario, or drop the message). Listed messages count for `must-know`, so it can be checked before anything is played.
 - **`order: Order` or `order: id Order`**: the thing, or only which one. Sending or hearing a message requires the knowledge it is defined in; a whole thing also requires knowing what it is; an id does not. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
 - **Statuses**: `status: lifecycle;`, at most one per entity, with the moves in `lifecycle Kind { A -> B on Message; }`. It starts in the first state. A message in the wrong state still moves it, and is reported.
 - **`from Message`** keeps the value of that name, else of that type, that a message carries; `list` collects one per message, or keeps a list the message carries whole (a price for each quarter of an hour). Without `id` it is a copy of the thing as it was at that moment (`items: list Product from AddToCart;`), so later changes do not reach it. Several modules can keep a copy of what one message says; each keeps it only if it sent or heard it.

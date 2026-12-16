@@ -34,6 +34,8 @@ It works for a new system and for rethinking one that exists. The result is a de
 
 **Reality is the true teacher.** A design is made of what people know and what they assume. A run plays only the scenarios somebody thought of, and everybody in them behaves as somebody imagined. Real customers, machines and companies don't. A parcel locker looks fine on paper until a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Nobody writes that scenario before it has happened to someone. Once it has, you can add it, and change the design until it copes.
 
+**The design has to be in somebody's head.** The goal is not to have a design in files, but to have one that the people who build and run the system understand. An LLM writes a whole model in minutes, and a model nobody has gone through is worth as little as code nobody has read. So go through it in small steps: read it, ask about it, correct it, and only then add to it.
+
 ## Design guidelines
 
 ### The shape
@@ -68,7 +70,7 @@ Pulse does not guarantee correctness. It gives you a formal, constrained way to 
 
 Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.
 
-A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.
+A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong. Start with one or two common situations. Once people have gone through them and corrected them, add more, down to the rare ones. Seven scenarios of which one was read bring less than one that everybody understood.
 
 ### The noise
 
@@ -100,7 +102,7 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 
 Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
 
-How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with the knowledge it works with (`knows`) and the data it is responsible for (`writes`). A `constraint` is a rule that must always hold. A `scenario` plays one situation, and each line in it is a message from a sender to a receiver: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
+How to read them: `knowledge` is a subject with its things and messages. A `module` is a part of the system, with the knowledge it works with (`knows`), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). A `constraint` is a rule that must always hold. A `scenario` plays one situation, and each line in it is a message from a sender to a receiver: `Ann -> PlaceOrder(Latte, card) -> Cashier`. Lines starting with `//` are comments.
 
 ### A café: what the barista has to know
 
@@ -120,9 +122,18 @@ system Cafe {
   }
 
   // Takes the order and the money.
-  module Cashier { knows: Sales, Drinks; writes: Order; }
+  module Cashier {
+    knows: Sales, Drinks;
+    writes: Order;
+    receives: PlaceOrder;
+    sends: OrderPaid;
+  }
   // Makes the drinks.
-  module Barista { knows: Drinks; }
+  module Barista {
+    knows: Drinks;
+    receives: OrderPaid;
+    sends: DrinkReady;
+  }
 }
 ```
 
@@ -140,7 +151,7 @@ scenario AnnBuysALatte {
 }
 ```
 
-The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the cashier sends it `OrderPaid(AnnOrder)`. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.
+The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But it receives `OrderPaid`, and in the story the cashier sends it. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition contradicts itself.
 
 **What the run says:** `Barista must know Sales: OrderPaid`.
 
@@ -156,7 +167,7 @@ Now Drinks is enough, as the definition says. The cashier can change how people 
 
 **What it shows about design:** what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is `MakeDrink`, and many cafés work this way.
 
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 
 ```pulse
 Ann -> Buy(Latte, card) -> Till
@@ -165,7 +176,7 @@ Till -> MakeOrder(AnnOrder) -> Barista
 
 **The designer asked:** is `Buy` a request from the customer? Is `MakeOrder` a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.
 
-**The designer asked:** why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now it follows the message from the story back to the definition.
+**The designer asked:** why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.
 
 **Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
 
@@ -189,9 +200,20 @@ system Restaurant {
   }
 
   // Answers the phone and writes bookings in a paper book.
-  module FrontDesk { knows: Bookings; writes: Table, PhoneBooking; }
+  module FrontDesk {
+    knows: Bookings;
+    writes: Table, PhoneBooking;
+    receives: AskForTable;
+    sends: Booked;
+  }
   // Takes bookings online.
-  module Website { knows: Bookings; writes: OnlineBooking; reads: Table; }
+  module Website {
+    knows: Bookings;
+    writes: OnlineBooking;
+    reads: Table;
+    receives: AskForTable;
+    sends: Booked;
+  }
 
   // At the same table, one booking ends before the other begins.
   constraint NotBookedTwice {
@@ -230,7 +252,7 @@ scenario BothWantTheWindow {
 
 **What it shows about design:** two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.
 
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 
 ```pulse
 forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
@@ -302,7 +324,12 @@ system ParcelLocker {
   }
 
   // Finds a free box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
-  module LockerService { knows: Lockers, Parcels; writes: Parcel; }
+  module LockerService {
+    knows: Lockers, Parcels;
+    writes: Parcel;
+    receives: ParcelScanned, CodeEntered, DoorClosed;
+    sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
+  }
 
   // A parcel that counts as picked up is no longer in its box.
   constraint PickedUpIsGone {
@@ -429,13 +456,13 @@ Each element makes you answer a question about the real system. An answer you do
 | `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: Number; status: lifecycle; }` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `module` | A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes) and the data of others it looks up (reads). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; }` |
+| `module` | A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: Number; state charge: Number; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
 
-A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop/sketch3`](src/models/shop/sketch3).
+A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. `receives` and `sends` list the messages it can be told and can tell. Both are optional. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 
 **Is the model true?**
 

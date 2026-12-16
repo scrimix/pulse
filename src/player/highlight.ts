@@ -1,6 +1,6 @@
 // Pulse code in the help, in the colours VS Code gives it (editors/vscode-pulse, with its default dark theme).
 
-const DECLARE = new Set('system layout module device node entity type enum message knowledge constraint lifecycle scenarios scenario action state list symbol none true false formula kind knows writes reads forall exists let in where is and or not first if then else'.split(' '));
+const DECLARE = new Set('system layout module device node entity type enum message knowledge constraint lifecycle scenarios scenario action state list symbol none true false formula kind knows writes reads receives sends forall exists let in where is and or not first if then else'.split(' '));
 const CONTROL = new Set('for story when on at after run until from every emit move to along over wait abort extends id mirrors holds many by located carries map diagram'.split(' '));
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -12,7 +12,7 @@ export function highlight(code: string): string {
       : /\b(scenario|extends|story|action)\s+$/.test(before) ? 'name'
       : /\.$/.test(before) ? 'field'
       // A field can have the name of a keyword.
-      : /^[a-z]/.test(word) && /^\??:/.test(after) && !/^(knows|writes|reads|kind)$/.test(word) ? 'field'
+      : /^[a-z]/.test(word) && /^\??:/.test(after) && !/^(knows|writes|reads|receives|sends|kind)$/.test(word) ? 'field'
       : DECLARE.has(word) ? 'declare'
       : CONTROL.has(word) ? 'control'
       : /^[A-Z]/.test(word) ? 'type'

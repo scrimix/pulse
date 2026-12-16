@@ -1,0 +1,35 @@
+// Ann sends back what they bought.
+scenarios for "../shop.pulse" {
+  // The lamp and the chair came yesterday, and neither fits the room.
+  scenario AnnSendsItBack {
+    run until 5d;
+
+    // The ordinary buyer.
+    Customer Ann;
+    Product Lamp { description: "a desk lamp"; price: 80; }
+    Product Chair { description: "a wooden chair"; price: 100; }
+    Cart AnnCart { customer: Ann; items: [Lamp, Chair]; }
+    Order AnnOrder { cart: AnnCart; address: annHome; status: Shipped; }
+    Stock LampStock { product: Lamp; supplied: [10]; }
+    Stock ChairStock { product: Chair; supplied: [3]; }
+    StockShare AnnStockShare { order: AnnOrder; status: Sold; }
+    Payment AnnPayment { order: AnnOrder; amount: 180; status: Taken; }
+    Parcel AnnParcel { order: AnnOrder; status: Delivered; }
+
+    story SendBack at 10h {
+      Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
+
+      Return AnnReturn { order: AnnOrder; }
+      ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
+      Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      wait 3d;
+      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "returned") -> ReturnsDesk
+      ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyReturned(AnnOrder) -> Payments
+      Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "returned") -> Ann
+    }
+  }
+}

@@ -2,6 +2,7 @@
 
 import { fmt } from './time.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
+import { codeFiles, codeLines, type CodeFile } from './code.ts';
 import { HELP } from './help.ts';
 import { highlight } from './highlight.ts';
 import { knowledgeTable } from './knowledge.ts';
@@ -16,14 +17,15 @@ import { hasFloor, renderLive, renderStatic } from './world.ts';
 const served: { folder: string; files: Record<string, string> } = await (await fetch('/models.json')).json();
 const models = modelEntries(served.files);
 let sources: Sources;
-type View = 'dataflow' | 'floor' | 'state';
+type View = 'dataflow' | 'floor' | 'state' | 'code';
 /** The open views, left to right: one, or two side by side. */
 let open: View[] = ['dataflow'];
-const VIEW_NAME: Record<View, string> = { dataflow: 'Data flow', floor: 'Floor', state: 'State' };
+const VIEW_NAME: Record<View, string> = { dataflow: 'Data flow', floor: 'Floor', state: 'State', code: 'Code' };
 const VIEW_DOC: Record<View, string> = {
   dataflow: 'solid: messages · grey in a message: only the id is sent · dashed: looks up another module\'s data',
   floor: 'recorded state, motion interpolated between transitions',
   state: 'what each module writes, right now · purple: just changed',
+  code: 'the model as it is written · in the scenario, the line being played is marked',
 };
 
 /** How long a read outside declared knowledge stays up as an alert (simulated seconds). */
@@ -75,8 +77,9 @@ function load(name: string) {
   // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
   ($('time') as HTMLInputElement).max = String(steps.length - 1);
   speedOptions();
+  renderCode();
   const floor = hasFloor(run);
-  openViews(savedViews() ?? ['dataflow', floor ? 'floor' : 'state']);
+  openViews(savedViews() ?? ['dataflow', 'code']);
   if (floor) renderStatic(run, $<SVGSVGElement>('world'));
   $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
   renderMarkers();
@@ -186,6 +189,7 @@ function frame() {
   if (open.includes('floor')) renderLive(run, $<SVGSVGElement>('world'), t);
   if (open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus);
   if (open.includes('state')) showState();
+  if (open.includes('code')) showPlayedLine();
   renderAlerts();
   let now = t < 0 ? 0 : -1; // the start itself
   for (const e of run.events) if (e.time <= t) now = e.index;
@@ -266,10 +270,39 @@ function showState() {
   el.querySelector('td.recent')?.closest('tr')?.scrollIntoView({ block: 'nearest' });
 }
 
+/** The file the code view shows; the same one for the next model. */
+let codeFile: CodeFile = 'system';
+let shownLine: number | undefined;
+function renderCode() {
+  const files = codeFiles(sources);
+  const file = files.find((f) => f.what === codeFile) ?? files[0];
+  $('code-files').innerHTML = files.map((f) => `<button type="button" data-file="${f.what}"${f === file ? ' class="on"' : ''}>${esc(f.name)}</button>`).join('');
+  $('code-text').innerHTML = codeLines(file.text);
+  $('code').scrollTop = 0;
+  shownLine = undefined;
+}
+$('code-files').addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest('button');
+  if (!button) return;
+  codeFile = button.dataset.file as CodeFile;
+  renderCode();
+  frame();
+});
+/** Marks the line of the scenario that was said last, and brings it into sight when it changes. */
+function showPlayedLine() {
+  const line = codeFile === 'scenarios' ? run.events.filter((e) => e.time <= t && isTold(e)).at(-1)?.line : undefined;
+  if (line === shownLine) return;
+  shownLine = line;
+  $('code-text').querySelector('.now')?.classList.remove('now');
+  const el = $('code-text').querySelector(`[data-line="${line}"]`);
+  el?.classList.add('now');
+  el?.scrollIntoView({ block: 'nearest' });
+}
+
 const panes = [...document.querySelectorAll<HTMLElement>('.view-pane')];
-const viewsThere = (): View[] => (hasFloor(run) ? ['dataflow', 'floor', 'state'] : ['dataflow', 'state']);
+const viewsThere = (): View[] => (hasFloor(run) ? ['dataflow', 'floor', 'state', 'code'] : ['dataflow', 'state', 'code']);
 /** Runs with and without a floor are watched differently, so each remembers its own views. */
-const viewsKey = () => `pulse.views.${hasFloor(run) ? 'floor' : 'stories'}`;
+const viewsKey = () => `pulse.open.${hasFloor(run) ? 'floor' : 'stories'}`;
 function savedViews(): View[] | undefined {
   const there = viewsThere();
   const saved = (localStorage.getItem(viewsKey()) ?? '').split(',').filter((v): v is View => there.includes(v as View));
@@ -278,7 +311,7 @@ function savedViews(): View[] | undefined {
 
 function openViews(next: View[]) {
   open = next;
-  const el = { dataflow: $('dataflow'), floor: $('world'), state: $('state') };
+  const el = { dataflow: $('dataflow'), floor: $('world'), state: $('state'), code: $('code') };
   for (const v of Object.keys(el) as View[]) if (!open.includes(v) && el[v].parentElement !== $('closed')) $('closed').append(el[v]);
   if (!open.includes('floor')) $('closed').append($('floor-options'));
   panes.forEach((pane, k) => {
@@ -304,7 +337,7 @@ panes.forEach((pane, k) => pane.querySelector('.views')!.addEventListener('click
   const button = (e.target as HTMLElement).closest('button');
   if (!button) return;
   if (button.dataset.pane === 'close') chooseViews(open.filter((_, n) => n !== k));
-  else if (button.dataset.pane === 'split') chooseViews([open[0], viewsThere().reverse().find((v) => v !== open[0])!]);
+  else if (button.dataset.pane === 'split') chooseViews([open[0], open[0] === 'code' ? 'dataflow' : 'code']);
   else {
     // A view is open once: picking the one on the other side swaps them.
     const view = button.dataset.view as View;

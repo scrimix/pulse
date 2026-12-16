@@ -17,6 +17,7 @@ export const HELP: { title: string; page: string }[] = [
 <p><b>Pulse is a language for that level</b>, between the wish and the code. The important decisions are written down where people can discuss them: the modules and their knowledge, the messages in scenarios, and the constraints. It does not check the code against the design yet.</p>
 <p><b>The language is formal, and that changes the discussion.</b> On a whiteboard, an arrow can mean anything. In Pulse it is a message with a sender, a receiver and data, so you have to settle what would otherwise stay vague. And the same scenario always plays the same way, so everybody discusses the same thing.</p>
 <p><b>Pulse is also where you make the architecture better.</b> Split a module, move knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite.</p>
+<p><b>The design has to be in somebody's head.</b> The goal is not a design in files, but one that the designer understands. An LLM writes a whole model in minutes, and one that nobody has gone through is worth little. Go in small steps: read it, ask about it, correct it, and only then add to it.</p>
 <p><b>Reality is the true teacher.</b> A run plays only the scenarios somebody thought of. Real customers and machines do things nobody imagined, such as pulling a locker's door so hard that it bounces back and locks. Once it has happened, you can add that scenario and change the design.</p>`,
   },
   {
@@ -37,7 +38,7 @@ export const HELP: { title: string; page: string }[] = [
 <h3>The correctness</h3>
 <p>Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.</p>
 <p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.</p>
-<p>A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.</p>
+<p>A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong. Start with one or two common situations. Once people have gone through them and corrected them, add more, down to the rare ones. Seven scenarios of which one was read bring less than one that everybody understood.</p>
 <h3>The noise</h3>
 <p>Architecture is not the technology stack. The database, programming language and protocol can all be swapped, so leave them out. Retrying an HTTP request is noise. Retrying a payment without starting the checkout again is a system requirement.</p>
 <h3>Before software</h3>
@@ -54,7 +55,7 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'Examples',
     page: `<p>Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
-<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with the knowledge it works with (<i>knows</i>) and the data it is responsible for (<i>writes</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it is a message from a sender to a receiver: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
+<p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with the knowledge it works with (<i>knows</i>), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it is a message from a sender to a receiver: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
 <h3>A café: what the barista has to know</h3>
 <p>Ann buys a latte. The cashier takes the order and the money, and the barista makes the drink.</p>
 <pre>system Cafe {
@@ -70,9 +71,18 @@ export const HELP: { title: string; page: string }[] = [
   }
 
   // Takes the order and the money.
-  module Cashier { knows: Sales, Drinks; writes: Order; }
+  module Cashier {
+    knows: Sales, Drinks;
+    writes: Order;
+    receives: PlaceOrder;
+    sends: OrderPaid;
+  }
   // Makes the drinks.
-  module Barista { knows: Drinks; }
+  module Barista {
+    knows: Drinks;
+    receives: OrderPaid;
+    sends: DrinkReady;
+  }
 }</pre>
 <pre>scenario AnnBuysALatte {
   run until 10min;
@@ -85,7 +95,7 @@ export const HELP: { title: string; page: string }[] = [
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
 }</pre>
-<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But in the story the cashier sends it <i>OrderPaid(AnnOrder)</i>. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition and the story contradict each other.</p>
+<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But it receives <i>OrderPaid</i>, and in the story the cashier sends it. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition contradicts itself.</p>
 <p><b>What the run says:</b> <samp>Barista must know Sales: OrderPaid</samp></p>
 <p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>OrderPaid</i>:</p>
 <pre class="change">message MakeDrink { drink: Drink; }
@@ -93,11 +103,11 @@ export const HELP: { title: string; page: string }[] = [
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
 <p><b>What it shows about design:</b> what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is <i>MakeDrink</i>, and many cafés work this way.</p>
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 <pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
-<p><b>The designer asked:</b> why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now it follows the message from the story back to the definition.</p>
+<p><b>The designer asked:</b> why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.</p>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
 <p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
 </details>
@@ -114,9 +124,20 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   }
 
   // Answers the phone and writes bookings in a paper book.
-  module FrontDesk { knows: Bookings; writes: Table, PhoneBooking; }
+  module FrontDesk {
+    knows: Bookings;
+    writes: Table, PhoneBooking;
+    receives: AskForTable;
+    sends: Booked;
+  }
   // Takes bookings online.
-  module Website { knows: Bookings; writes: OnlineBooking; reads: Table; }
+  module Website {
+    knows: Bookings;
+    writes: OnlineBooking;
+    reads: Table;
+    receives: AskForTable;
+    sends: Booked;
+  }
 
   // At the same table, one booking ends before the other begins.
   constraint NotBookedTwice {
@@ -147,7 +168,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The constraint stays the same, and the design decides how to keep it.</p>
 <p><b>What it shows about design:</b> two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.</p>
-<details><summary>How this example changed</summary>
+<details open><summary>How this example changed</summary>
 <pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
 <p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.</p>
 <p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
@@ -208,7 +229,12 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   }
 
   // Finds a free box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
-  module LockerService { knows: Lockers, Parcels; writes: Parcel; }
+  module LockerService {
+    knows: Lockers, Parcels;
+    writes: Parcel;
+    receives: ParcelScanned, CodeEntered, DoorClosed;
+    sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
+  }
 
   // A parcel that counts as picked up is no longer in its box.
   constraint PickedUpIsGone {
@@ -298,7 +324,7 @@ story CheckStock at 8h every 1h {
 <tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: Number; status: lifecycle; }</code></td></tr>
 <tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
 <tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes) and the data of others it looks up (reads). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; }</code></td></tr>
+<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: Number; state charge: Number; }</code></td></tr>
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>

@@ -1,0 +1,66 @@
+// Ann buys a lamp and a chair.
+scenarios for "../shop.pulse" {
+  // Everything goes right, from the shop window to the door.
+  scenario AnnBuys {
+    run until 2d;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // The ordinary buyer.
+    Customer Ann;
+
+    story Supply at 8h {
+      Product Lamp;
+      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      Stock LampStock { product: Lamp; }
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+
+      Product Chair;
+      Mia -> AddProduct(Chair, 100, "a wooden chair") -> Catalog
+      Stock ChairStock { product: Chair; }
+      Mia -> SupplyDelivered(3 Chair) -> Warehouse
+    }
+
+    story Order at 10h {
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
+
+      Cart AnnCart { customer: Ann; }
+      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      Catalog -> ShowProduct(Chair, Chair.price, Chair.description) -> Ann
+      Warehouse -> ShowStock(Chair, ChairStock.availability) -> Ann
+      Ann -> AddToCart(AnnCart, Chair) -> Checkout
+      wait 1min;
+      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+
+      Order AnnOrder { cart: AnnCart; address: annHome; }
+      StockShare AnnStockShare { order: AnnOrder; }
+      Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+
+      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
+      OrderDesk -> PackOrder(AnnOrder) -> Warehouse
+    }
+
+    story Ship at 14h {
+      Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
+      OrderDesk -> TakePayment(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
+      Payments -> PaymentTaken(AnnOrder) -> OrderDesk
+      OrderDesk -> SendInvoice(AnnOrder) -> Ann
+      OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
+
+      Parcel AnnParcel { order: AnnOrder; }
+      Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      Warehouse -> ParcelShipped(AnnParcel) -> Ann
+      wait 1d;
+      DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+    }
+  }
+}

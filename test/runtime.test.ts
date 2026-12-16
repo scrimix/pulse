@@ -214,7 +214,7 @@ describe('stories that wait for a device', () => {
 
   test('what a device does unasked needs no receiver; a message does', () => {
     const findings = (from: string, to: string) => byHand('PartIsGone', (s) => s.replace(from, to)).model.findings.map((f) => f.detail);
-    expect(findings('Olaf -> takeAway(R2S1)', 'Warehouse -> takeAway(R2S1)')).toEqual(['takeAway is an action of Operator; Warehouse is not one']);
+    expect(findings('Olaf -> takeAway(R2S1)', 'Warehouse -> takeAway(R2S1)')).toEqual(['takeAway is an action of Operator; Warehouse is not one', 'sends takeAway, which its definition does not list']);
     expect(() => byHand('PartIsGone', (s) => s.replace('device Operator', 'entity Operator'))).toThrow('only a device has actions');
     expect(findings('Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization', 'Shipping -> ShieldInPlace(CabinetCargo, Stack01)')).toContain('nobody is told ShieldInPlace');
     expect(formatPulse('story X at 0s {\nOlaf   ->takeAway( R2S1 )\nA -> Told(x) -> B\n}')).toBe('story X at 0s {\n  Olaf -> takeAway(R2S1)\n  A -> Told(x) -> B\n}\n');

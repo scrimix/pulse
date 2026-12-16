@@ -76,48 +76,15 @@ scenarios for "../shop.pulse" {
     }
   }
 
-  // Cara cancels too late, so the lamp is sent back.
+  // Cara cancels too late: the parcel is gone, and they can only send it back.
   scenario CancelsTooLate extends ParcelOnTheWay {
-    run until 7d;
+    run until 1d;
 
     story TooLate at 6h {
       Cara -> CancelOrder(CaraOrder) -> OrderDesk
       OrderDesk -> StopOrder(CaraOrder) -> Warehouse
       Warehouse -> AlreadyShipped(CaraOrder) -> OrderDesk
       OrderDesk -> CancelRefused(CaraOrder, "already shipped") -> Cara
-
-      wait 1d;
-      DeliveryCompany -> ParcelDelivered(CaraParcel) -> Warehouse, Cara
-
-      wait 2d;
-      Cara -> ReturnItem(CaraOrder) -> OrderDesk
-      OrderDesk -> ReturnExpected(CaraOrder) -> Warehouse
-      Warehouse -> BookReturn(CaraParcel, CaraOrder.address) -> DeliveryCompany
-      wait 2d;
-      DeliveryCompany -> ParcelReturned(CaraParcel) -> Warehouse
-      Warehouse -> RefundDue(CaraOrder, "returned") -> OrderDesk
-      OrderDesk -> RefundPayment(CaraOrder) -> Payments
-      Payments -> ReturnMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
-      Payments -> PaymentReturned(CaraOrder) -> OrderDesk
-      OrderDesk -> Refunded(CaraOrder, CaraOrder.total, "returned") -> Cara
-    }
-  }
-
-  // Cara sends back a broken lamp.
-  scenario ReturnsItBroken extends ParcelOnTheWay {
-    run until 7d;
-
-    story Broken at 1d {
-      DeliveryCompany -> ParcelDelivered(CaraParcel) -> Warehouse, Cara
-
-      wait 2d;
-      Cara -> ReturnItem(CaraOrder) -> OrderDesk
-      OrderDesk -> ReturnExpected(CaraOrder) -> Warehouse
-      Warehouse -> BookReturn(CaraParcel, CaraOrder.address) -> DeliveryCompany
-      wait 2d;
-      DeliveryCompany -> ParcelReturned(CaraParcel) -> Warehouse
-      Warehouse -> ReturnRejected(CaraOrder, "broken") -> OrderDesk
-      OrderDesk -> RefundRefused(CaraOrder, "broken") -> Cara
     }
   }
 }

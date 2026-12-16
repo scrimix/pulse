@@ -7,13 +7,22 @@ export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v
 /** Every `.pulse` file under src/models, by path (`../src/models/energy/battery-trading.pulse`). */
 export const modelFiles = import.meta.glob<string>('../src/models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
 
-/** Run one scenario of a model under src/models (`energy/scenarios/summer-day-goes-wrong.pulse`). */
-export function runModel(scenarioPath: string, scenario?: string, patch: (source: string) => string = String): Run {
+/** The shop as it was with many small scenarios, kept for the tests of the language: the shop itself can then change freely. */
+const caseFiles = import.meta.glob<string>('./models/**/*.pulse', { query: '?raw', import: 'default', eager: true });
+export const allFiles: Record<string, string> = { ...modelFiles, ...Object.fromEntries(Object.entries(caseFiles).map(([path, text]) => [path.replace('./models/', '../src/models/'), text])) };
+
+/**
+ * Run one scenario of a model under src/models (`energy/scenarios/summer-day-goes-wrong.pulse`). A patch
+ * that takes lines out of a story leaves listed messages unplayed; that is not what such a test is about.
+ */
+export function runModel(scenarioPath: string, scenario?: string, patch?: (source: string) => string): Run {
   const path = `../src/models/${scenarioPath}`;
   const folder = path.slice(0, path.lastIndexOf('/') + 1);
   const scenarioFile = path.slice(folder.length);
-  const files = Object.fromEntries(Object.entries(besides(modelFiles, folder)).map(([name, source]) => [name, patch(source)]));
-  return simulate(compile({ scenarioFile, files }, scenario));
+  const files = Object.fromEntries(Object.entries(besides(allFiles, folder)).map(([name, source]) => [name, patch ? patch(source) : source]));
+  const model = compile({ scenarioFile, files }, scenario);
+  if (patch) model.findings = model.findings.filter((f) => !f.detail.endsWith('which no scenario plays'));
+  return simulate(model);
 }
 
 /** Runs a scenario of the furniture line (`part-is-on-the-other-side`), after changing any of its three files. */

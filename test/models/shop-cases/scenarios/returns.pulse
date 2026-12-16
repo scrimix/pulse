@@ -1,0 +1,94 @@
+// Returns: goods that come back, or never arrive, and the money for them.
+scenarios for "../shop.pulse" {
+  // Ann does not want it after all and sends the lamp back.
+  scenario SendsItBack extends ParcelOnTheWay {
+    run until 7d;
+
+    story SentBack at 1d {
+      DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+
+      wait 2d;
+      Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
+
+      Return AnnReturn { order: AnnOrder; }
+      ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
+      Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      wait 2d;
+      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "returned") -> ReturnsDesk
+      ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "returned") -> Ann
+    }
+  }
+
+  // Ann sends back a broken lamp.
+  scenario SendsItBackBroken extends ParcelOnTheWay {
+    run until 7d;
+
+    story Broken at 1d {
+      DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+
+      wait 2d;
+      Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
+
+      Return AnnReturn { order: AnnOrder; }
+      ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
+      Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      wait 2d;
+      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
+      Warehouse -> ReturnRejected(AnnOrder, "broken") -> ReturnsDesk
+      ReturnsDesk -> RefundRefused(AnnOrder, "broken") -> Ann
+    }
+  }
+
+  // The delivery company loses the parcel.
+  scenario ParcelIsLost extends ParcelOnTheWay {
+    run until 5d;
+
+    story Lost at 3d {
+      DeliveryCompany -> ParcelLost(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "lost") -> ReturnsDesk
+
+      Return AnnReturn { order: AnnOrder; }
+      ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "lost") -> Ann
+    }
+  }
+
+  // Nobody is home, and the parcel comes back.
+  scenario NobodyIsHome extends ParcelOnTheWay {
+    run until 8d;
+
+    story NotDelivered at 1d {
+      DeliveryCompany -> DeliveryFailed(AnnParcel) -> Ann, Warehouse
+      wait 5d;
+      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
+      Warehouse -> RefundDue(AnnOrder, "not delivered") -> ReturnsDesk
+
+      Return AnnReturn { order: AnnOrder; }
+      ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
+      Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "not delivered") -> Ann
+    }
+  }
+
+  // Where each of these starts: the lamp is paid and shipped.
+  scenario ParcelOnTheWay {
+    run until 1h;
+
+    // The ordinary buyer.
+    Customer Ann;
+    Product Lamp { description: "a desk lamp"; price: 80; }
+    Cart AnnCart { customer: Ann; items: [Lamp]; }
+    Order AnnOrder { cart: AnnCart; address: annHome; status: Shipped; }
+    Stock LampStock { product: Lamp; supplied: [10]; }
+    StockShare AnnStockShare { order: AnnOrder; status: Sold; }
+    Payment AnnPayment { order: AnnOrder; amount: 80; status: Taken; }
+    Parcel AnnParcel { order: AnnOrder; status: OnTheWay; }
+  }
+}

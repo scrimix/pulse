@@ -60,6 +60,7 @@ A module is worth having when it takes care of something, so that the others do 
 - Follow stages of the work or kinds of responsibility, not the organisation chart, screens or technical layers.
 - Where a part runs (browser, server, device) says little about what it is for. If the modules are named after places to run and all the complexity is in the messages between them, you have drawn the transport. Ask what each side takes care of.
 - Who gets to see or hear what is a decision too, often with rules about privacy and roles. Give it an owner instead of hiding it in the delivery.
+- Look at the messages a module receives and sends. If they fall into groups that share nothing, it does several jobs. What holds the groups together is often one status that goes on too long.
 - Look at what each module has to know. One that has to know every topic does several jobs. A topic that every module has to know is cut in the wrong place, or its messages carry too much.
 - Check that a split really moves knowledge. A central planner divided into a planner and a helper still knows everything: the same problem under another name. Giving each stage its own decisions usually works better.
 - Choices that depend on each other belong in one module, and that module must be told what the choice rests on.
@@ -116,8 +117,10 @@ The data flow defines the system. The same modules with another flow are another
 ## 8. Scenarios
 
 - A story is one continuous piece of behaviour, with one thing that starts it. A larger system is many stories side by side, joined by what starts them: a moment, the end of other stories, or a message from the world. For each, ask what starts it in reality.
-- One rich, normal case first, through every module, from how things come into being to how they end.
-- Then failures, each changing one thing: a decision, its timing, somebody who is not told, something done by hand, a partner who says no.
+- Start with one or two that are realistic and common. Ask what happens here in an ordinary week, and play that, through every module, from how things come into being to how they end.
+- Put what usually goes wrong inside them: a card is refused, somebody never pays, the last one is wanted twice, a parcel is sent back. People meet in one situation, so their problems touch each other. One scenario per failure hides that, and nobody reads them all.
+- Add more once the designer has gone through these and corrected them, one at a time, down to the rare and nasty cases. Until then, list those in `history.md` as not modelled yet. The top of the system file says what the system is. The scenarios are there to bring the system into the designer's head, and ten unread ones do not. To try out one change (a decision, its timing, somebody who is not told), change a line and run again; it does not have to be kept.
+- Name a scenario file after its situation, and let it open on that situation, not on a long lead-up.
 - Pick the accident that really happens, not the one that is easy to show in a run. Before blaming a person, ask what the thing itself does: nobody forgets the one parcel they came for, but a locker's door that is pulled open too hard bounces back and locks, and the code is used up. Then play what they do next: how do they get it back?
 - Look where two decisions meet: the last one wanted twice, cancelling while the work is under way, the same capacity promised to two parties, a reservation that runs out.
 - When two things race, play both orders. If the result is bad either way, the order is not the problem. If it depends on the order, ask what decides it in reality, and do not let the scenario choose silently.

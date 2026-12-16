@@ -1,5 +1,5 @@
 // A solar park and a battery behind one grid connection, and the company that trades with them (sources in history.md).
-// Power is traded and metered in delivery periods of 15 minutes; a list has one number for each. Who tells whom is in the scenarios.
+// Power is traded and metered in delivery periods of 15 minutes; a list has one number for each.
 // Left out: the faster reserves, reserve that takes power in, losses, wear, and the European platform that picks whom to call.
 
 // Energy in MWh, power in MW, money in euros.
@@ -247,12 +247,15 @@ system BatteryTrading {
     knows: Park;
     writes: Connection;
     reads: Battery, Schedule, Charging;
+    receives: FollowSchedule, SunReading, StoreSun;
+    sends: ChargeReading, run, PowerIsLimited;
   }
 
   // Expects more or less sun, and says so to whoever pays for it.
   module Forecaster {
     knows: Sun;
     writes: Forecast;
+    sends: SolarForecast;
   }
 
   // Decides what to sell, where, and how much to offer as reserve; sees the park only as what is available.
@@ -260,6 +263,8 @@ system BatteryTrading {
     knows: Planning, Trading, Reserves, Delivering, Settling;
     writes: Position, Sale;
     reads: Availability, Reserve;
+    receives: ParkIsAvailable, ReserveOrdered, SaleMade, SettleEvening;
+    sends: OfferReserve, KeepReserve, OfferSale, EnergyIsSold;
   }
 
   // Decides what the park sends out and when the battery charges, and says what can still be sold.
@@ -267,11 +272,15 @@ system BatteryTrading {
     knows: Park, Sun, Planning, Reserves, Delivering;
     writes: Availability, Schedule, Charging, KnownBattery;
     reads: Forecast, Position, Activation, Connection.limit;
+    receives: ChargeReading, SolarForecast, KeepReserve, EnergyIsSold, CallReserve, PowerIsLimited;
+    sends: ParkIsAvailable, FollowSchedule, StoreSun, ReserveUnavailable;
   }
 
   // Matches buyers and sellers, and sets the price; does not know what stands behind an offer.
   module PowerExchange {
     knows: Trading;
+    receives: OfferSale;
+    sends: SaleMade, PricesPublished;
   }
 
   // Keeps production and use in the whole country equal: orders reserve, calls it, and checks what arrives.
@@ -279,6 +288,8 @@ system BatteryTrading {
     knows: Reserves, Delivering;
     writes: Reserve, Activation, MeterLog, Delivery;
     reads: Position;
+    receives: OfferReserve, MeterReading, ReserveUnavailable;
+    sends: ReserveOrdered, CallReserve;
   }
 
   // Puts a price on what was missing; the same company as the balancer, but another job.
@@ -286,6 +297,8 @@ system BatteryTrading {
     knows: Trading, Reserves, Delivering, Settling;
     writes: Settlement;
     reads: Reserve, Delivery, Position.number;
+    receives: PricesPublished;
+    sends: SettleEvening;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first

@@ -3,6 +3,7 @@ import { compile, scenarioNames } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
 import { parseScenarios, parseSystem } from '../src/language/parser';
 import readme from '../README.md?raw';
+import { codeFiles, codeLines } from '../src/player/code';
 import { HELP } from '../src/player/help';
 import { highlight } from '../src/player/highlight';
 import { knowledgeTable } from '../src/player/knowledge';
@@ -10,7 +11,7 @@ import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { furniture, modelFiles, unnoticed, runModel, violated } from './helpers';
+import { allFiles, furniture, modelFiles, unnoticed, runModel, violated } from './helpers';
 
 const models = modelEntries(Object.fromEntries(Object.entries(modelFiles).map(([path, text]) => [path.replace('../src/models/', ''), text])));
 
@@ -48,7 +49,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', ...['ann-buys', 'ben-is-late', 'cara-cancels', 'dan-cannot-pay', 'shop-fails'].map((f) => `shop/sketch3/${f}`)]);
+    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'shop/ann-buys', 'shop/last-two-lamps', 'shop/returns']);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -99,7 +100,7 @@ describe('views for any model', () => {
   });
 
   describe('a system with stories', () => {
-    const run = simulate(compile(models.find((x) => x.label === 'shop/sketch3/ann-buys')!.sources, 'AnnBuysThreeThings'));
+    const run = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings');
     const draw = (time: number) => {
       const svg = element();
       renderStories(run, svg as unknown as SVGSVGElement, time);
@@ -144,7 +145,7 @@ describe('views for any model', () => {
     });
 
     test('a copy says what was different, once the thing it was copied from changes', () => {
-      const changed = runModel('shop/sketch3/scenarios/ann-buys.pulse', 'ProductChanges');
+      const changed = runModel('shop-cases/scenarios/ann-buys.pulse', 'ProductChanges');
       const el = { innerHTML: '' };
       renderState(changed, el as HTMLElement, changed.until);
       expect(cells(el.innerHTML, 'Chair')).toEqual(['a steel chair', '120']);
@@ -162,7 +163,7 @@ describe('views for any model', () => {
     });
 
     test('the state view turns a thing red while it breaks a constraint', () => {
-      const sold = runModel('shop/sketch3/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace('SupplyDelivered(10 Lamp)', 'SupplyDelivered(1 Lamp)'));
+      const sold = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace('SupplyDelivered(10 Lamp)', 'SupplyDelivered(1 Lamp)'));
       const el = { innerHTML: '' };
       renderState(sold, el as HTMLElement, sold.messages.find((m) => m.type === 'ItemsReserved')!.time);
       expect(row(el.innerHTML, 'LampStock')[1]).toBe('broken');
@@ -170,7 +171,7 @@ describe('views for any model', () => {
 
     test('the knowledge table says how much each module has to know', () => {
       const html = knowledgeTable(runModel('furniture/scenarios/cabinet-is-shipped.pulse'));
-      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 8 topics/g)];
+      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 8<br>/g)];
       expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 5], ['Warehouse', 4], ['Machining', 6], ['Shipping', 3]]);
       expect(loads.every((m) => m[2].split('class="on"').length - 1 === Number(m[3]))).toBe(true);
     });
@@ -178,15 +179,16 @@ describe('views for any model', () => {
     describe('the knowledge table: topics and their things by module, with field names', () => {
       const modules = [...run.model.modules.keys()];
       const cell = (html: string, row: string, module: string) => {
-        const cells = [...html.match(new RegExp(`<tr[^>]*><th class="row[^"]*"[^>]*>${row}</th>(.*?)</tr>`, 's'))![1].matchAll(/<td.*?<\/td>/gs)].map((m) => m[0]);
+        const cells = [...html.match(new RegExp(`<tr[^>]*><th class="row[^"]*"[^>]*><small>\\w+</small> ${row}</th>(.*?)</tr>`, 's'))![1].matchAll(/<td.*?<\/td>/gs)].map((m) => m[0]);
         return cells[modules.indexOf(module)];
       };
-      const broken = (from: string, to: string) => knowledgeTable(runModel('shop/sketch3/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace(from, to)));
+      const broken = (from: string, to: string) => knowledgeTable(runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace(from, to)));
 
       test('who knows a topic and why, who writes, who reads', () => {
         const html = knowledgeTable(run);
         expect(cell(html, 'CardPayment', 'Payments')).toContain('class="knows"');
-        expect(text(cell(html, 'CardPayment', 'Checkout'))).toBe('→ AskForPayment← PaymentSecured');
+        expect(text(cell(html, 'CardPayment', 'Checkout'))).toBe('→ AskForPayment← PaymentSecured→ StopPayment'); // the last one is listed, and played in other scenarios
+        expect(cell(html, 'CardPayment', 'Checkout')).toContain('<span class="unused">→ StopPayment</span>');
         expect(cell(html, 'Orders', 'Payments')).toBe('<td></td>'); // only ever gets an order's id
         expect(cell(html, 'Product', 'Catalog')).toContain('<span class="writes">writes: description, price</span>');
         expect(cell(html, 'Product', 'Checkout')).toContain('<span class="reads">reads: description, price</span>');
@@ -235,7 +237,7 @@ describe('views for any model', () => {
     });
 
     // Cards differ in size with what a scenario puts in them, so every scenario is checked, in wide and narrow panes.
-    const all = models.filter((m) => m.label.startsWith('shop/sketch3/')).flatMap((m) => scenarioNames(m.sources).map((name) => ({ label: `${m.label} ${name}`, sources: m.sources, name })));
+    const all = models.filter((m) => m.label.startsWith('shop/')).flatMap((m) => scenarioNames(m.sources).map((name) => ({ label: `${m.label} ${name}`, sources: m.sources, name })));
     test.each(all)('$label: no line and no message box over a module', ({ sources, name }) => {
       const played = simulate(compile(sources, name));
       const wrong = new Set<string>();
@@ -287,7 +289,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   const [cafe, latte, restaurant, window, locker, parcel] = code;
 
   expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
-  const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
+  const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replaceAll('OrderPaid', 'MakeDrink').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
   expect(better.model.findings).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking']);
@@ -297,6 +299,18 @@ test('the simple examples in the help run as it says, and the README has the sam
   // The service never looks into a box: that is the point of the example.
   expect(play(locker, parcel).knowledgeViolations).toEqual([]);
   expect(violated(play(locker, parcel.replace('Ann -> openTooHard() -> Box7', 'Ann -> open() -> Box7\n    Ann -> takeOut() -> Box7\n    Ann -> close() -> Box7')))).toEqual([]);
+});
+
+test('the code view shows the files of a model, line by line', () => {
+  for (const m of models) {
+    const files = codeFiles(m.sources);
+    expect(files.map((f) => f.what)).toEqual(['system', 'scenarios', 'layout']);
+    for (const { text } of files) expect(plain(codeLines(text).replace(/<[^>]*>/g, ''))).toBe(text);
+  }
+  // Each message knows the line that says it.
+  const source = allFiles['../src/models/shop-cases/scenarios/ann-buys.pulse'].split('\n');
+  const run = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings');
+  for (const e of run.events) if (e.kind === 'message') expect(source[e.line! - 1]).toContain(run.messages[e.message!].type);
 });
 
 test('colouring code leaves its text as it was', () => {

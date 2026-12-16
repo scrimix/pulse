@@ -70,9 +70,10 @@ export function knowledgeTable(run: Run): string {
   const topics = [...model.domains.keys()];
   const load = (m: (typeof modules)[number]) => {
     const known = topics.filter((name) => m.knows.includes(name)).length;
-    const messages = new Set([...m.sends, ...m.receives]).size;
+    const here = new Set([...m.sends, ...m.receives]);
+    const all = new Set([...here, ...m.declared.sends, ...m.declared.receives]);
     return `<div class="load">${topics.map((_, i) => `<i${i < known ? ' class="on"' : ''}></i>`).join('')}</div>`
-      + `<small>knows ${known} of ${topics.length} topics<br>${messages} kinds of message</small>`;
+      + `<small>knows ${known} of ${topics.length}<br>${all.size} kinds of message${here.size < all.size ? `<br>${here.size} in this scenario` : ''}</small>`;
   };
 
   const rows = [...model.domains.values()].map((topic) => {
@@ -81,7 +82,9 @@ export function knowledgeTable(run: Run): string {
       const reasons = [...(why.get(m.name)!.get(topic.name) ?? [])];
       if (!knows(m) && !reasons.length) return '<td></td>';
       const said = (names: string[], arrow: string) => names.filter((name) => topic.messages.has(name)).map((name) => `${arrow} ${esc(name)}`);
-      const messages = [...said(m.sends, '→'), ...said(m.receives, '←')];
+      // What its definition lists but this scenario does not play is faded.
+      const elsewhere = (verb: 'sends' | 'receives', arrow: string) => said(m.declared[verb].filter((name) => !m[verb].includes(name)), arrow).map((line) => `<span class="unused">${line}</span>`);
+      const messages = [...said(m.sends, '→'), ...said(m.receives, '←'), ...elsewhere('sends', '→'), ...elsewhere('receives', '←')];
       const lines = [...(knows(m) ? [] : ['<span class="outside">must know</span>']), ...messages];
       if (!reasons.length) lines.push('<span class="unused">not needed here</span>');
       return `<td class="${knows(m) ? 'knows' : 'outside'}" title="${esc(reasons.length ? `must understand ${topic.name} for: ${reasons.join(', ')}` : 'nothing in this scenario needs it')}">${lines.join('<br>')}</td>`;
@@ -114,9 +117,9 @@ export function knowledgeTable(run: Run): string {
         ].filter(Boolean);
         return `<td class="${knows(m) ? 'knows' : ''}">${parts.join('<br>')}</td>`;
       }).join('');
-      return `<tr><th class="row thing">${esc(kind)}</th>${cells}</tr>`;
+      return `<tr><th class="row thing"><small>${model.kinds.get(kind)!.tag}</small> ${esc(kind)}</th>${cells}</tr>`;
     }).join('');
-    return `<tbody><tr class="topic"><th class="row" title="${esc(topic.doc)}">${esc(topic.name)}</th>${head}</tr>${things}</tbody>`;
+    return `<tbody><tr class="topic"><th class="row" title="${esc(topic.doc)}"><small>knowledge</small> ${esc(topic.name)}</th>${head}</tr>${things}</tbody>`;
   }).join('');
   return `<table class="know"><thead><tr><th class="row"></th>${modules.map((m) => `<th title="${esc(m.doc)}">${esc(m.name)}${load(m)}</th>`).join('')}</tr></thead>${rows}</table>`;
 }

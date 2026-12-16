@@ -1,7 +1,4 @@
 // Furniture line: parts are stored as they arrive, milled one by one, stacked in order on a shield, and shipped.
-// Who tells whom is in the scenarios; where everything stands is in the layout.
-// Holes: who orders a cargo and is told that it left, several sets in one cargo, how the empty stack base gets into its zone, what happens to a set that cannot be finished,
-// what becomes of a move that a failing machine left half done, what else stops by itself when one machine fails, several cargos at once, how the two warehouse robots share the work.
 
 system FurnitureLine {
   // ------------------------------------------------------------------ what there is to know
@@ -304,30 +301,43 @@ system FurnitureLine {
   module SetCatalog {
     knows: Parts, FurnitureSets;
     writes: Article, FurnitureSet;
+    receives: GetSet;
+    sends: SetContents;
   }
 
   // Works out each cargo, its part sequence, side and zone, stacks the parts one by one, and splits a cargo that cannot go on.
   module Palletization {
     knows: Parts, FurnitureSets, Moving, Packing, PlantStop;
     writes: Cargo;
+    receives: SetContents, PartsAreIn, ShieldInPlace, PartMilled, TransferDone, Ready, PartFailed,
+      DeviceFailed, PlantRestarted;
+    sends: GetSet, MillParts, ShipCargo, StartMilling, transfer, CargoStacked, CargoSplit;
   }
 
   // Chooses a slot and a robot for each part, reserves parts and brings them out.
   module Warehouse {
     knows: Parts, Moving, Storage, PlantStop;
     writes: StoredPart;
+    receives: RequestPart, PartIn, Arrived, TransferDone, Ready, Deliver, PartLifted, PartPut,
+      PartComesBack, DeviceFailed, PlantRestarted;
+    sends: transfer, PartReserved, release;
   }
 
   // Gets the parts of a cargo from the warehouse, and keeps the CNC lines fed and loaded.
   module Machining {
     knows: Parts, Moving, Storage, Milling, Packing, PlantStop;
     writes: PartRequest;
+    receives: MillParts, PartReserved, StartMilling, TakenIn, Milled, JobFailed, CargoSplit,
+      DeviceFailed, PlantRestarted;
+    sends: RequestPart, PartsAreIn, Deliver, load, PartMilled, PartFailed, PartComesBack;
   }
 
   // Lays a shield for each cargo when its stacking starts, and drives it out.
   module Shipping {
     knows: Packing, Dispatch, PlantStop;
     writes: Shipment;
+    receives: ShipCargo, Carried, StoppedAt, Shifted, CargoStacked, DeviceFailed, PlantRestarted;
+    sends: carry, drive, shift, ShieldInPlace;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first

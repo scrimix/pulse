@@ -98,7 +98,7 @@ function through(a: P, b: P, [x, y]: P, w: number, h: number): boolean {
 
 interface Layout { boxes: Map<string, Box>; width: number; height: number; links: [string, string][] }
 
-/** Who talks to whom, each pair once. */
+/** The pairs that send each other messages, each once. */
 function linksOf(run: Run): [string, string][] {
   const pairs = new Map<string, [string, string]>();
   for (const m of run.messages) {
@@ -163,7 +163,7 @@ const mix = (a: P, b: P, f: number): P => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1
 
 function tooltip(model: Model, module: string): string {
   const def = model.modules.get(module)!;
-  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.reads.join(', ') || 'nothing'}`].filter(Boolean).join('\n');
+  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.reads.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
 }
 
 export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: string[] = []): void {

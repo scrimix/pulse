@@ -24,7 +24,7 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Who removes it | delete handlers, cascading deletes in the database, clean-up jobs | `writes` in another's data, easy to miss because no code calls it |
 | Who looks at it | queries, calls to other parts, joins into others' tables | `reads` |
 | Copies | caches, duplicated columns, synced tables, search indexes | a field `from` a message, or `mirrors` |
-| Who tells whom | calls, events, queues, webhooks, emails | story lines |
+| The data flow | calls, events, queues, webhooks, emails | story lines |
 | Decisions | conditions on business values, not on technical ones | the module's comment |
 | Rules | validations, database constraints, tests, error messages | constraints |
 | Trouble they have had | retries, reconciliation jobs, "fix" scripts, comments, the git history | scenarios |

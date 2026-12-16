@@ -2,9 +2,11 @@
 import { describe, expect, test } from 'vitest';
 import { knowledgeMatrix } from '../src/core/report';
 import { formatPulse } from '../src/language/format';
-import { runModel, violated } from './helpers';
+import { compile } from '../src/core/compile';
+import { besides } from '../src/player/models';
+import { allFiles, runModel, violated } from './helpers';
 
-const play = (file: string, scenario: string) => (from: string | RegExp, to: string) => runModel(`shop/sketch3/scenarios/${file}.pulse`, scenario, (s) => s.replace(from, to));
+const play = (file: string, scenario: string) => (from: string | RegExp, to: string) => runModel(`shop-cases/scenarios/${file}.pulse`, scenario, (s) => s.replace(from, to));
 const ann = play('ann-buys', 'AnnBuysThreeThings');
 const findings = (r: ReturnType<typeof ann>) => r.model.findings.map((f) => f.detail);
 
@@ -50,7 +52,21 @@ describe('stories', () => {
   });
 
   test('a message requires the knowledge it belongs to', () => {
-    expect(findings(ann('PaymentSecured(AnnOrder) -> Checkout', 'PaymentSecured(AnnOrder) -> Checkout, Warehouse'))).toEqual(['must know CardPayment: PaymentSecured']);
+    expect(findings(ann('PaymentSecured(AnnOrder) -> Checkout', 'PaymentSecured(AnnOrder) -> Checkout, Warehouse'))).toEqual(['receives PaymentSecured, which its definition does not list', 'must know CardPayment: PaymentSecured']);
+  });
+
+  test('a module that lists its messages lists all of them, and each is played in some scenario', () => {
+    const all = (patch: (s: string) => string) => {
+      const files = Object.fromEntries(Object.entries(besides(allFiles, '../src/models/shop-cases/scenarios/')).map(([name, text]) => [name, patch(text)]));
+      return compile({ scenarioFile: 'ann-buys.pulse', files }, 'AnnBuysThreeThings').findings.map((f) => `${f.subject} ${f.detail}`);
+    };
+    expect(all(String)).toEqual([]); // ReleaseHold is listed, and played in other files only
+    expect(all((s) => s.replace('sends: HoldMoney, PaymentSecured,', 'sends: PaymentSecured,'))).toEqual(['Payments sends HoldMoney, which its definition does not list']);
+    expect(all((s) => s.replace('sends: HoldMoney,', 'sends: HoldMony, HoldMoney,'))).toEqual(['Payments sends HoldMony, which is not defined']);
+    expect(all((s) => s.replace('receives: HoldMoney, TakeMoney,', 'receives: HoldMoney, MoneyTaken, TakeMoney,'))).toEqual(['PaymentProvider receives MoneyTaken, which no scenario plays']);
+    // Listing is optional, and a listed message is something to know even when this scenario does not play it.
+    expect(all((s) => s.replace(/ +(receives|sends): [^;]*;\n/g, ''))).toEqual([]);
+    expect(all((s) => s.replace(/(module Catalog \{[^}]*receives: )/, '$1CancelOrder, '))).toEqual(['Catalog must know Orders: CancelOrder', 'Catalog receives CancelOrder, which no scenario plays']);
   });
 
   test('an id requires nothing more; the whole thing requires knowing what is in it', () => {
@@ -59,7 +75,7 @@ describe('stories', () => {
   });
 
   test('looking inside by reading data requires the knowledge too', () => {
-    expect(findings(ann('module Payments { knows: CardPayment; }', 'module Payments { knows: CardPayment; reads: Order; }'))).toEqual(['must know Orders: reads Order']);
+    expect(findings(ann('reads: Payment;', 'reads: Payment, Order;'))).toEqual(['must know Orders: reads Order']);
   });
 
   test('the writer of a thing must take part in the message that changes it', () => {
@@ -144,7 +160,7 @@ describe('stories', () => {
   });
 
   test('a forgotten refund is found by a constraint', () => {
-    expect(violated(play('shop-fails', 'ParcelIsLost')('      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider\n', ''))).toEqual(['NoGoodsNoMoney/AnnParcel']);
+    expect(violated(play('returns', 'ParcelIsLost')(/ +Payments -> ReturnMoney\(.*\n/g, ''))).toEqual(['NoGoodsNoMoney/AnnParcel']);
   });
 
   test('charging something else than the order costs is found by a constraint', () => {
@@ -204,7 +220,7 @@ describe('stories', () => {
     test('an expired reservation and a stopped order are for sale again; what came back is not', () => {
       expect(stock(play('ben-is-late', 'PaysTooLate')('', ''))).toEqual([0, 0, 10, 'InStock']);
       expect(stock(play('cara-cancels', 'CancelsInTime')('', '')).slice(0, 2)).toEqual([0, 0]);
-      expect(stock(play('cara-cancels', 'ReturnsItBroken')('', '')).slice(0, 2)).toEqual([0, 1]);
+      expect(stock(play('returns', 'SendsItBackBroken')('', '')).slice(0, 2)).toEqual([0, 1]);
     });
 
     test('NotOversold: two lamps ordered, one supplied', () => {
@@ -225,15 +241,15 @@ describe('stories', () => {
     });
 
     test('NotOversold: a broken lamp that came back is not sold again', () => {
-      const again = `OrderDesk -> RefundRefused(CaraOrder, "broken") -> Cara
-      Cart NewCart { customer: Cara; }
-      Cara -> AddToCart(NewCart, Lamp) -> Checkout
-      Order NewOrder { cart: NewCart; address: caraHome; }
+      const again = `ReturnsDesk -> RefundRefused(AnnOrder, "broken") -> Ann
+      Cart NewCart { customer: Ann; }
+      Ann -> AddToCart(NewCart, Lamp) -> Checkout
+      Order NewOrder { cart: NewCart; address: annHome; }
       StockShare NewStockShare { order: NewOrder; }
       Checkout -> ReserveItems(NewOrder) -> Warehouse
       Warehouse -> ItemsReserved(NewOrder) -> Checkout`;
-      const r = runModel('shop/sketch3/scenarios/cara-cancels.pulse', 'ReturnsItBroken', (s) =>
-        s.replace(/SupplyDelivered\(\d+ Lamp\)/, 'SupplyDelivered(1 Lamp)').replace('OrderDesk -> RefundRefused(CaraOrder, "broken") -> Cara', again));
+      const r = runModel('shop-cases/scenarios/returns.pulse', 'SendsItBackBroken', (s) =>
+        s.replace('supplied: [10]', 'supplied: [1]').replace('ReturnsDesk -> RefundRefused(AnnOrder, "broken") -> Ann', again));
       expect(violated(r)).toEqual(['NotOversold/LampStock']);
     });
 

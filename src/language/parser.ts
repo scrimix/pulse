@@ -176,11 +176,13 @@ class Parser {
         return { ...base, d: 'domain', body };
       }
       case 'module': {
-        const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[] };
+        const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[] };
         this.entries({
           knows: () => { module.knows = this.names(); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
           reads: () => { module.reads = this.list(() => this.fact().src); },
+          receives: () => { module.receives = this.names(); },
+          sends: () => { module.sends = this.names(); },
         });
         return { ...base, d: 'module', ...module };
       }

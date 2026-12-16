@@ -6,9 +6,10 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 
 | File | Read it for |
 |---|---|
-| `sketch3/shop.pulse` | the grain to aim for: five topics, seven thin modules, five constraints |
-| `sketch3/scenarios/ann-buys.pulse` | one case through every module, where everything goes right |
-| `sketch3/scenarios/cara-cancels.pulse`, `shop-fails.pulse`, `ben-is-late.pulse`, `dan-cannot-pay.pulse` | failures that branch off a shared beginning (`extends`) |
+| `shop.pulse` | the grain to aim for: six knowledge blocks, eight thin modules, five constraints |
+| `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
+| `scenarios/returns.pulse` | goods sent back; it states that they were delivered, and starts at the return |
+| `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, a price change, one cancellation in time and one too late |
 | `history.md` | how the design got there: wrong versions, the designer's corrections, rejected options |
 
 Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own. Without the repository, the excerpts here show the same grain. The shop also has known gaps (its header and the end of `history.md` list them), so copy its form, not its policies.
@@ -32,7 +33,12 @@ knowledge CardPayment {
 }
 
 // Another company: holds, takes and returns money on customers' cards.
-module PaymentProvider { knows: CardPayment; writes: Payment; }
+module PaymentProvider {
+  knows: CardPayment;
+  writes: Payment;
+  receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
+  sends: MoneyHeld, HoldRefused, MoneyTaken, MoneyReturned;
+}
 ```
 
 ```pulse
@@ -54,6 +60,7 @@ Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 | Payments and Warehouse talking to each other | Each had to know the other's domain | The module that handles the order passes it on, and has to know both |
 | A `Website` module | It only showed others' data; without it nobody has to know more | Catalog and Warehouse show their own data |
 | Checkout did everything until the last refund | Two jobs | `Checkout` until the order is accepted, `OrderDesk` after |
+| `OrderDesk` had 24 kinds of message | They fell into two groups that shared none: until the order is shipped, and after | `ReturnsDesk`, with a `Return` that has a status of its own |
 | The order kept only its total | It could not be explained after a price change | The cart keeps each product as it was |
 | "Shipped within two days" | An invented deadline nobody needs | Gone |
 

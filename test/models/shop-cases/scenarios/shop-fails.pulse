@@ -1,4 +1,4 @@
-// Failures: the shop or the delivery company lets Ann down.
+// Failures: the shop lets Ann down.
 scenarios for "../shop.pulse" {
   // Ann's order is accepted. The scenarios below start here.
   scenario OrderAccepted {
@@ -81,56 +81,6 @@ scenarios for "../shop.pulse" {
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;
       DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
-    }
-  }
-
-  // Ann's parcel is on its way.
-  scenario ParcelOnTheWay extends OrderAccepted {
-    run until 5h;
-
-    story Shipped at 4h {
-      Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
-      OrderDesk -> TakePayment(AnnOrder) -> Payments
-      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
-      Payments -> PaymentTaken(AnnOrder) -> OrderDesk
-
-      OrderDesk -> SendInvoice(AnnOrder) -> Ann
-      OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
-
-      Parcel AnnParcel { order: AnnOrder; }
-      Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
-      Warehouse -> ParcelShipped(AnnParcel) -> Ann
-    }
-  }
-
-  // The delivery company loses the parcel.
-  scenario ParcelIsLost extends ParcelOnTheWay {
-    run until 5d;
-
-    story Lost at 3d {
-      DeliveryCompany -> ParcelLost(AnnParcel) -> Warehouse
-      Warehouse -> RefundDue(AnnOrder, "lost") -> OrderDesk
-      OrderDesk -> RefundPayment(AnnOrder) -> Payments
-      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      Payments -> PaymentReturned(AnnOrder) -> OrderDesk
-      OrderDesk -> Refunded(AnnOrder, AnnOrder.total, "lost") -> Ann
-    }
-  }
-
-  // Nobody is home, and the parcel comes back.
-  scenario NobodyIsHome extends ParcelOnTheWay {
-    run until 8d;
-
-    story NotDelivered at 1d {
-      DeliveryCompany -> DeliveryFailed(AnnParcel) -> Ann, Warehouse
-      wait 5d;
-      DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
-      Warehouse -> RefundDue(AnnOrder, "not delivered") -> OrderDesk
-      OrderDesk -> RefundPayment(AnnOrder) -> Payments
-      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      Payments -> PaymentReturned(AnnOrder) -> OrderDesk
-      OrderDesk -> Refunded(AnnOrder, AnnOrder.total, "not delivered") -> Ann
     }
   }
 }

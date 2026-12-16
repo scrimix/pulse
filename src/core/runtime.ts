@@ -30,6 +30,8 @@ export interface TraceEvent {
   message?: number;
   /** Everyone a story's message goes to. */
   to?: string[];
+  /** Where the scenario file says it. */
+  line?: number;
   /** Data a module read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
   reads?: EventRead[];
 }
@@ -521,7 +523,7 @@ class Runtime {
     const alone = !line.to.length;
     const to = alone ? [from] : line.to;
     const meta: Omit<TraceEvent, 'index' | 'time' | 'writes'> = {
-      kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to],
+      kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to], line: line.at.line,
     };
     this.schedule(time, meta, () => {
       const problems: string[] = [];

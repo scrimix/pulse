@@ -78,7 +78,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; body: Decl[] }
-  | { d: 'module'; knows: string[]; writes: string[]; reads: string[] }
+  | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[] }
   /** `lifecycle Order { Placed -> Accepted on Message; … }`: what the `status` of an entity goes through. */
   | { d: 'lifecycle'; transitions: Transition[] }
   | { d: 'message'; fields: FieldDecl[] }

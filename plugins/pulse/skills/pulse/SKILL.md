@@ -12,6 +12,8 @@ Pulse is a system design language used as a **process**: maximum semantic expres
 
 **What it cannot give you.** A run plays the designer's current understanding. It does not judge the design: it cannot prove the design correct or find what nobody knows was left out; a consistent model can still be wrong, and the "world" in a model is the designer's assumption. Say so when you report. Production is the final test.
 
+**The goal is a design the designer understands**, not a design in files. You can write in minutes what takes them an hour to take in, so the pace is theirs. Give them one piece at a time, small enough to read in full: go through it, let them correct it, and only then build on it. Do not generate seven scenarios of which they read one. What they have not gone through is your draft, not their design: keep track of which parts those are, and say so.
+
 **The designer decides.** You draft, run, report and propose alternatives. Domain policy (how the real system works), constraints and fixes are the designer's choices: when the domain is not clear, ask, with options and their trade-offs, and say which ones you assumed.
 
 It is not a framework, a simulator of the whole world, or a documentation generator. Detail goes only where the complexity is.
@@ -52,7 +54,7 @@ Pulse does not guarantee correctness. It gives you a formal, constrained way to 
 
 Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.
 
-A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong.
+A scenario is a claim about the system: "this is what happens when two guests want the same table". Play it, and let the people who do the work say where it is wrong. Start with one or two common situations. Once people have gone through them and corrected them, add more, down to the rare ones. Seven scenarios of which one was read bring less than one that everybody understood.
 
 ### The noise
 
@@ -92,12 +94,13 @@ Trying to write a system down brings up what you know about it and what you assu
 ## Process
 
 1. **Find out how it really works.** Look up what can be looked up: the user's code and documents, and how real systems of this kind work. If the system already exists in code, the code is a source, not the design to copy: follow [references/existing-system.md](references/existing-system.md). Then **ask the designer** what no source says: a few questions about their domain and business rules that would change the design, each with your best guess. Start with the decision they are least sure about. Agree on the boundary, the modules and the few constraints that matter, and sketch as soon as one normal case can be told; findings and assumptions raise the next questions. A full interview ([references/grilling.md](references/grilling.md)) is for when they ask for one, or agree to your offer because the rules are unclear and costly to get wrong. If they would rather have you decide, assume, mark it, and go on.
-2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads`, constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it takes care of.
-3. **Write one clean scenario**, one rich case through every module, then **a few failures**: the same beginning (`extends`) and then one thing that goes wrong.
+2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows`, `writes` and `reads` (and `receives` and `sends`, once the stories have shown which messages there are), constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it takes care of.
+3. **Start with one or two common scenarios.** Each is a whole situation that somebody in this business would recognise, from how it begins to how it ends, with the things that usually go wrong in it: a card is refused, somebody never pays, somebody cancels too late. List the rarer cases in `history.md` as not modelled yet.
 4. **Check, run, talk it through and revise.** Show the designer the lines of the story and ask about them, also when the run is clean: most real corrections come from that, not from a finding. For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
 6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
-7. **Save the edits that shaped the design, not only the final version** (see below).
+7. **Then extend, a scenario at a time.** Once the designer has gone through what is there and it is corrected, suggest which case to add next and why: one that puts a decision under pressure, or that has really happened. Edge cases belong in the model; they come when the common ones are understood.
+8. **Save the edits that shaped the design, not only the final version** (see below).
 
 Put a model where the user keeps design documents, or in `design/<name>/` if there is no such place: `x.pulse`, `scenarios/*.pulse`, `history.md`, and the note for other readers (below).
 
@@ -184,7 +187,7 @@ If nothing is found, the marketplace may have been added from a local folder: it
 
 ## Looking at a run in the player
 
-The player draws who talks to whom, plays a run message by message, and shows what each module knows. It opens any folder of models and follows changes to the files, so never copy or link models into the Pulse repository for it.
+The player draws the data flow, plays a run message by message, and shows what each module knows. Its Code view shows the `.pulse` files themselves. It opens any folder of models and follows changes to the files, so never copy or link models into the Pulse repository for it.
 
 The user runs it in their own terminal, so that they can start and stop it. Give them the command with the real path filled in, and do not start it yourself unless they ask:
 

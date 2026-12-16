@@ -1,5 +1,4 @@
 // Sketch 3 of the online shop: what there is to know, which module knows it, and what must hold.
-// Who tells whom is in the scenarios.
 // Holes: orders that ship in several parcels, what happens to a returned item, tax, discounts, paying the supplier.
 
 system Shop {
@@ -41,10 +40,6 @@ system Shop {
       Accepted -> Packed on ReadyToShip;
       Packed -> Cancelled on OrderCancelled;
       Packed -> Shipped on ShipOrder;
-      Shipped -> Returning on ReturnExpected;
-      Shipped -> Refunded on Refunded;
-      Returning -> Refunded on Refunded;
-      Returning -> NotRefunded on RefundRefused;
     }
 
     message AddToCart { cart: id Cart; product: id Product; }
@@ -55,9 +50,21 @@ system Shop {
 
     message CancelOrder { order: id Order; }
     message CancelRefused { order: id Order; reason: Text; }
-    message ReturnItem { order: id Order; }
     // The whole order: what was bought, for how much.
     message SendInvoice { order: Order; }
+  }
+
+  // Goods that come back or never arrived, and the money for them.
+  knowledge Returns {
+    entity Return { order: id Order; status: lifecycle; }
+    lifecycle Return {
+      Open -> Expected on ReturnExpected;
+      Open -> Refunded on Refunded;
+      Expected -> Refunded on Refunded;
+      Expected -> Refused on RefundRefused;
+    }
+
+    message ReturnItem { order: id Order; }
     message Refunded { order: id Order; amount: Number; reason: Text; }
     message RefundRefused { order: id Order; reason: Text; }
   }
@@ -188,6 +195,8 @@ system Shop {
   module Catalog {
     knows: Products;
     writes: Product;
+    receives: AddProduct, ChangeProduct;
+    sends: ShowProduct;
   }
 
   // The moment of buying: turns a cart into an accepted order.
@@ -195,35 +204,66 @@ system Shop {
     knows: Products, Orders, Warehousing, CardPayment;
     writes: Cart, Order;
     reads: Product;
+    receives: AddToCart, PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
+    sends: ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
   }
 
-  // Everything after buying: packing, invoice, cancelling, returns, refunds.
+  // Gets an accepted order packed, paid and shipped, or cancels it.
   module OrderDesk {
     knows: Products, Orders, Warehousing, CardPayment;
     writes: Order.status;
     reads: Order;
+    receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
+      AlreadyShipped, ItemsMissing;
+    sends: PackOrder, TakePayment, SendInvoice, ShipOrder, StopOrder, StopPayment, OrderCancelled,
+      CancelRefused;
+  }
+
+  // After shipping: takes goods back and returns the money, also for a parcel that never arrived.
+  module ReturnsDesk {
+    knows: Orders, Returns, Warehousing, CardPayment;
+    writes: Return;
+    reads: Order;
+    receives: ReturnItem, RefundDue, ReturnRejected, PaymentReturned;
+    sends: ReturnExpected, RefundPayment, Refunded, RefundRefused;
   }
 
   // The shop's side of the payment provider.
-  module Payments { knows: CardPayment; }
+  module Payments {
+    knows: CardPayment;
+    reads: Payment;
+    receives: AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused, TryAgain, StopPayment,
+      RefundPayment, TakeRefused;
+    sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
+      ReturnMoney, PaymentReturned;
+  }
 
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
     knows: Orders, Warehousing, Delivery;
     writes: Stock, StockShare, Parcel.order;
     reads: Order;
+    receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
+      ReturnExpected, ParcelReturned, ParcelLost, DeliveryFailed;
+    sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
+      ReservationExpired, OrderStopped, AlreadyShipped, BookReturn, RefundDue, ReturnRejected,
+      ItemsMissing;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
   module PaymentProvider {
     knows: CardPayment;
     writes: Payment;
+    receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
+    sends: MoneyHeld, MoneyTaken, HoldRefused, TakeRefused;
   }
 
   // Another company: carries the parcels.
   module DeliveryCompany {
     knows: Delivery;
     writes: Parcel.status;
+    receives: BookDelivery, BookReturn;
+    sends: ParcelDelivered, ParcelReturned, ParcelLost, DeliveryFailed;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first
@@ -261,7 +301,7 @@ system Shop {
         forall s in [Lost, CameBack]:
           x.status == s and now() >= (first time (x.status == s)).time + 1d
           => (exists p in Payment where p.order == x.order: p.status == GivenBack)
-            or x.order.status == NotRefunded
+            or (exists r in Return where r.order == x.order: r.status == Refused)
     }
   }
 
