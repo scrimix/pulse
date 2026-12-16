@@ -80,6 +80,54 @@ People were running systems long before software: a shop, a post office, a resta
 
 Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in `history.md`: what was assumed, how it really is, and what changed.
 
+## Common design mistakes
+
+Short names for what often goes wrong in a design, the same as in Pulse's README. Go through them before you show a design, and when a run or the designer finds something, say which one it is, with the place in this model. A name alone explains nothing, and not every match is wrong: ask the designer. What LLMs get wrong when they write the model is in [references/mistakes.md](references/mistakes.md).
+
+### Who knows and who decides
+
+- **Duplication**: the same data, knowledge, decision or module in two places.
+- **God module**: one module knows everything.
+- **Flat knowledge**: every module knows everything.
+- **Deciding without knowing**: nobody told the module what it needs.
+- **Old copy**: the world changed, and the module wasn't told.
+- **Module with nothing to do**: nothing would go differently without it.
+- **Wrong size**: modules so small that their messages don't matter, or so big that they hide what matters.
+- **Split by technology**: "browser" and "server" say nothing about this system.
+
+### What things are
+
+- **Missing thing**: something real is not in the model, like a parcel locker without a parcel.
+- **Invented thing**: it is in the model, but not in reality, or nobody can say where it came from.
+- **One thing standing for several**: different modules write different parts of it.
+- **One word, different rules**: a lost parcel isn't a returned one.
+- **Unclear identity**: is it still the same thing after it changed?
+- **Missing time or place**: a table is booked, but not until when.
+- **Vague name**: you have to ask what it means.
+- **Foreign word**: the people who do the work don't say it.
+- **Noise**: technical detail that isn't part of the business.
+
+### What really happens
+
+- **Sign taken for the fact**: the door closed, so the parcel must be gone.
+- **Assumed behavior**: people don't always do the next step.
+- **Right action, wrong moment**: too early, too late, or in the wrong situation.
+- **Waiting forever**: the answer never comes.
+- **No feedback**: whoever acted never learns how it went.
+- **No way back**: a wrong state can't be corrected.
+- **Rule without the domain**: precise, but wrong in real life.
+
+### Fixing it
+
+- **Symptom fix**: the problem is hidden, not solved.
+- **The fix brings new problems**: look at what it added, and play it again.
+
+### Less common, or harder to see in a small model
+
+Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.
+
+In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?
+
 ## The rules that make it work
 
 **The data flow defines the system.** It is the messages that modules, people and devices send each other, and the data that modules read from others, in order. Each module can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
