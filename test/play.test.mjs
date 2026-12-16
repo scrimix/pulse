@@ -1,8 +1,9 @@
 // The player is served for any folder of models, also one outside this repository.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { readSources } from '../scripts/load.mjs';
 import { player } from '../scripts/play.mjs';
 import { modelEntries } from '../src/player/models';
 
@@ -41,4 +42,18 @@ test('the page and its code come as a browser can read them, and nothing else is
   expect(main.headers.get('content-type')).toContain('text/javascript');
   expect(await main.text()).not.toContain('type Sources');
   for (const path of ['/package.json', '/src/player/..%2f..%2fpackage.json', '/src/models/shop/history.md', '/secret.pulse']) expect((await get(path)).status, path).toBe(404);
+});
+
+test('the command line reads the files a scenario starts from, in another folder too', () => {
+  const dir = join(project, 'design', 'greeting');
+  const files = {
+    'x.pulse': 'system X { knowledge All { entity Person; message Hello { to: id Person; } } module A { knows: All; } }',
+    'common/set-up.pulse': 'scenarios for "../x.pulse" { scenario SetUp { run until 1h; Person Ann; } }',
+    'scenarios/s.pulse': 'scenarios for "../x.pulse" { scenario Greet extends SetUp from "../common/set-up.pulse" { story S at 1s { A -> Hello(Ann) -> Ann } } }',
+  };
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  expect(Object.keys(readSources(join(dir, 'scenarios', 's.pulse')).files)).toContain('../common/set-up.pulse');
 });

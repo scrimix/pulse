@@ -3,11 +3,11 @@
 
 import type { Sources } from '../core/compile.ts';
 
-/** The files a scenario file can name: those in its folder, and those above a `scenarios` folder as `../name`. */
+/** The files a scenario file can name, as seen from its folder: those of its model, which is the folder above a `scenarios` folder. */
 export function besides(all: Record<string, string>, folder: string): Record<string, string> {
-  const within = (dir: string, prefix: string) => Object.entries(all)
-    .filter(([p]) => p.startsWith(dir) && !p.slice(dir.length).includes('/')).map(([p, text]) => [prefix + p.slice(dir.length), text]);
-  return Object.fromEntries([...within(folder, ''), ...(folder.endsWith('/scenarios/') ? within(folder.slice(0, -'scenarios/'.length), '../') : [])]);
+  const model = folder.endsWith('/scenarios/') ? folder.slice(0, -'scenarios/'.length) : folder;
+  return Object.fromEntries(Object.entries(all).filter(([path]) => path.startsWith(model))
+    .map(([path, text]) => [path.startsWith(folder) ? path.slice(folder.length) : `../${path.slice(model.length)}`, text]));
 }
 
 export interface ModelEntry { id: string; label: string; sources: Sources }

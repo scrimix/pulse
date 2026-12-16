@@ -1,9 +1,10 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
+import type { SourceLocation } from '../language/lexer.ts';
 import { checkUnits, measureKey, splitCounts, type Known } from './units.ts';
 
 export type KindTag = 'node' | 'device' | 'entity';
@@ -53,7 +54,7 @@ export interface LifecycleDef { kind: string; field: string; states: string[]; t
 /** A message. `actor`: an action of that kind of device, told to it or done by itself in a story. */
 export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] }
 /** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
-export interface FlowDef { from: string; message: string; to: string[]; line: number; story: string }
+export interface FlowDef { from: string; message: string; to: string[]; line: number; file?: string; story: string }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
@@ -98,8 +99,8 @@ export interface Model {
 export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Time', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
 const supertypes: Record<KindTag, string> = { node: 'Node', device: 'Device', entity: 'Entity' };
 
-export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string): Model {
-  const scenario = resolveScenario(scenarios, scenarioName);
+export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string, open: OpenScenarios = () => { throw new Error('there are no other files'); }): Model {
+  const scenario = resolveScenario(scenarios, scenarioName, open);
   const model: Model = {
     name: system.name,
     kinds: new Map(),
@@ -241,7 +242,7 @@ function playedFlows(model: Model): void {
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     const from = partyOf(model, line.from);
     const to = line.to.map((party) => partyOf(model, party));
-    model.flows.push({ from, message: line.message, to, line: line.at.line, story: story.name });
+    model.flows.push({ from, message: line.message, to, line: line.at.line, file: story.file, story: story.name });
     const add = (list: string[] | undefined) => { if (list && !list.includes(line.message)) list.push(line.message); };
     add(model.modules.get(from)?.sends);
     to.forEach((party) => add(model.modules.get(party)?.receives));
@@ -317,16 +318,25 @@ export function carries(model: Model, message: MessageDef, field: FieldDecl): st
   return fits.includes(field.name) ? [field.name] : fits;
 }
 
-function resolveScenario(file: ScenarioFile, name?: string): Scenario {
-  const byName = new Map(file.scenarios.map((scenario) => [scenario.name, scenario]));
-  const chosen = name ? byName.get(name) : file.scenarios[0];
-  if (!chosen) throw new Error(`unknown scenario ${name}; known: ${[...byName.keys()].join(', ')}`);
-  const resolve = (scenario: Scenario, seen: Set<string>): Scenario => {
+/** Where a story line is, for findings: in which file too, when it is not the one that is played. */
+export const lineOf = (story: Story, at: SourceLocation = story.at): string => `${story.name}, ${story.file ? `${story.file} ` : ''}line ${at.line}`;
+
+/** Opens the scenario file that `from` names, seen from the file `by`, and says what it is called seen from the one that is played. */
+export type OpenScenarios = (from: string, by: string | undefined) => { file: ScenarioFile; path: string | undefined };
+
+function resolveScenario(played: ScenarioFile, name: string | undefined, open: OpenScenarios): Scenario {
+  const chosen = name ? played.scenarios.find((scenario) => scenario.name === name) : played.scenarios[0];
+  if (!chosen) throw new Error(`unknown scenario ${name}; known: ${played.scenarios.map((scenario) => scenario.name).join(', ')}`);
+  // `path`: the file the scenario is in, when it is not the one that is played.
+  const resolve = (written: Scenario, file: ScenarioFile, path: string | undefined, seen: Set<string>): Scenario => {
+    const scenario = path ? { ...written, stories: written.stories.map((story) => ({ ...story, file: path, lines: story.lines.map((line) => (line.l === 'message' ? { ...line, file: path } : line)) })) } : written;
     if (!scenario.extends) return scenario;
-    if (seen.has(scenario.name)) throw new Error(`scenario ${scenario.name} extends itself`);
-    const base = byName.get(scenario.extends);
-    if (!base) throw new Error(`scenario ${scenario.name} extends unknown ${scenario.extends}`);
-    const parent = resolve(base, new Set([...seen, scenario.name]));
+    const key = `${path ?? ''} ${scenario.name}`;
+    if (seen.has(key)) throw new Error(`scenario ${scenario.name} extends itself`);
+    const other = scenario.from === undefined ? { file, path } : open(scenario.from, path);
+    const base = other.file.scenarios.find((s) => s.name === scenario.extends);
+    if (!base) throw new Error(`scenario ${scenario.name} extends unknown ${scenario.extends}${scenario.from ? ` from ${scenario.from}` : ''}`);
+    const parent = resolve(base, other.file, other.path, new Set([...seen, key]));
     // A variation can start from another state: an instance it declares under a name the base
     // already has replaces the base's (same kind), in the base's place.
     const own = new Map(scenario.instances.map((instance) => [instance.name, instance]));
@@ -345,7 +355,7 @@ function resolveScenario(file: ScenarioFile, name?: string): Scenario {
       stories: [...parent.stories, ...scenario.stories],
     };
   };
-  return resolve(chosen, new Set());
+  return resolve(chosen, played, undefined, new Set());
 }
 
 // ------------------------------------------------------------------ types and knowledge coverage
@@ -474,19 +484,19 @@ function checkCalculated(model: Model, finding: (subject: string, detail: string
 /** Stories: who takes part, and whether the owner of a fact takes part in the messages that change it. */
 function checkFlows(model: Model, finding: (subject: string, detail: string) => void): void {
   for (const flow of model.flows) for (const end of [flow.from, ...flow.to]) {
-    if (!model.modules.has(end) && !model.kinds.has(end)) finding(`${flow.story}, line ${flow.line}`, `${end} is not a module or a person`);
+    if (!model.modules.has(end) && !model.kinds.has(end)) finding(`${flow.story}, ${flow.file ? `${flow.file} ` : ''}line ${flow.line}`, `${end} is not a module or a person`);
   }
   for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new') {
-    finding(`${story.name}, line ${line.instance.loc.line}`, `${line.instance.name} would come into being again each time the story repeats`);
+    finding(lineOf(story, line.instance.loc), `${line.instance.name} would come into being again each time the story repeats`);
   }
   for (const story of model.scenario.stories) for (const other of story.after) {
-    if (!model.scenario.stories.some((s) => s.name === other)) finding(`${story.name}, line ${story.at.line}`, `starts after ${other}, which is not a story`);
+    if (!model.scenario.stories.some((s) => s.name === other)) finding(lineOf(story), `starts after ${other}, which is not a story`);
   }
   // What devices and nodes say by themselves.
   for (const kind of model.kinds.values()) for (const message of says(kind)) if (!model.messages.has(message)) finding(kind.name, `emits ${message}, which is not defined`);
   // The lines against the message types.
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
-    const where = `${story.name}, line ${line.at.line}`;
+    const where = lineOf(story, line.at);
     const fields = model.messages.get(line.message)?.fields;
     if (!fields) { finding(where, `message ${line.message} is not defined`); continue; }
     const { actor } = model.messages.get(line.message)!;

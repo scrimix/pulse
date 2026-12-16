@@ -122,7 +122,7 @@ export interface LayoutFile {
  * something new coming into being. A message without receivers is an action the device does unasked.
  */
 export type StoryLine =
-  | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation }
+  | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation; /** As for its story. */ file?: string }
   | { l: 'wait'; over: Expr }
   | { l: 'new'; instance: Instance };
 
@@ -130,11 +130,13 @@ export type StoryLine =
  * `story Name at t [every p [until u]] { … }`: messages in order, on the story's own clock, again after each p, the last time at u.
  * `story Name after A, B { … }`: once those stories are over. Stories run side by side.
  */
-export interface Story { name: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation }
+export interface Story { name: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
 
 export interface Scenario {
   name: string;
   extends?: string;
+  /** `extends SetUp from "set-up.pulse"`: the file it is in, seen from this one. */
+  from?: string;
   doc: string;
   until?: Expr;
   instances: Instance[];

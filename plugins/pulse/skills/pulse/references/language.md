@@ -99,6 +99,7 @@ scenarios for "../shop.pulse" {
   }
   // The same beginning, then Ann cancels.
   scenario AnnCancels extends AnnBuysALamp { story Cancel at 2h { … } }
+  // scenario AnnReturns extends AnnBuysALamp from "ann-buys.pulse" { … }   when it is in another file: never copy a beginning
 }
 ```
 

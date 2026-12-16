@@ -4,7 +4,7 @@
 
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, type Model } from './model.ts';
+import { fieldType, lineOf, type Model } from './model.ts';
 import { isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -214,14 +214,14 @@ class UnitCheck {
     this.where = model.scenario.name;
     if (model.scenario.until) this.give(model.scenario.until, { quantity: moment }, nothing());
     for (const story of model.scenario.stories) {
-      this.where = `${story.name}, line ${story.at.line}`;
+      this.where = lineOf(story);
       if (story.start) this.give(story.start, { quantity: moment }, nothing());
       if (story.every) this.give(story.every, { quantity: duration }, nothing());
       if (story.until) this.give(story.until, { quantity: moment }, nothing());
       for (const line of story.lines) {
         if (line.l === 'new') { instance(line.instance); continue; }
         if (line.l === 'wait') { this.where = story.name; this.give(line.over, { quantity: duration }, nothing()); continue; }
-        this.where = `${story.name}, line ${line.at.line}`;
+        this.where = lineOf(story, line.at);
         const fields = model.messages.get(line.message)?.fields;
         const fits = fields?.length === line.values.length;
         line.values.forEach((value, k) => this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined));

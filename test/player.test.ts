@@ -49,7 +49,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'shop/ann-buys', 'shop/last-two-lamps', 'shop/returns']);
+    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-are-stored', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'shop/ann-buys', 'shop/last-two-lamps', 'shop/returns']);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -307,7 +307,8 @@ test('the simple examples in the help run as it says, and the README has the sam
 test('the code view shows the files of a model, line by line', () => {
   for (const m of models) {
     const files = codeFiles(m.sources);
-    expect(files.map((f) => f.what)).toEqual(['system', 'scenarios', 'layout']);
+    const starts = ['furniture/cabinet-is-shipped', 'furniture/parts-go-wrong'].includes(m.label) ? ['start'] : [];
+    expect(files.map((f) => f.what)).toEqual(['system', 'scenarios', ...starts, 'layout']);
     for (const { text } of files) expect(plain(codeLines(text).replace(/<[^>]*>/g, ''))).toBe(text);
   }
   // Each message knows the line that says it.

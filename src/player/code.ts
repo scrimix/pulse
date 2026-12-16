@@ -1,16 +1,18 @@
 // Code view: the model as it is written, beside what it does.
 
-import { layoutBeside, type Sources } from '../core/compile.ts';
+import { layoutBeside, startedFrom, type Sources } from '../core/compile.ts';
 import { parseScenarios } from '../language/parser.ts';
 import { highlight } from './highlight.ts';
 
-export type CodeFile = 'system' | 'scenarios' | 'layout';
+/** `start`: a file the scenarios start from; the second one is `start2`. */
+export type CodeFile = 'system' | 'scenarios' | 'layout' | `start${number | ''}`;
 
-/** The files a run is made of: the system first, then who plays it, then where things are drawn. */
-export function codeFiles({ files, scenarioFile }: Sources): { what: CodeFile; name: string; text: string }[] {
+/** The files a run is made of: the system first, then who plays it and what that starts from, then where things are drawn. `path`: as the run names it. */
+export function codeFiles({ files, scenarioFile }: Sources): { what: CodeFile; name: string; path: string; text: string }[] {
   const { system } = parseScenarios(files[scenarioFile], scenarioFile);
-  const all = [['system', system], ['scenarios', scenarioFile], ['layout', layoutBeside(system)]] as const;
-  return all.filter(([, name]) => files[name] !== undefined).map(([what, name]) => ({ what, name: name.replace(/^.*\//, ''), text: files[name] }));
+  const starts = startedFrom(scenarioFile, (name) => files[name]).map((name, k): [CodeFile, string] => [`start${k ? k + 1 : ''}`, name]);
+  const all: [CodeFile, string][] = [['system', system], ['scenarios', scenarioFile], ...starts, ['layout', layoutBeside(system)]];
+  return all.filter(([, name]) => files[name] !== undefined).map(([what, name]) => ({ what, name: name.replace(/^.*\//, ''), path: name, text: files[name] }));
 }
 
 /** A numbered line each. Coloured line by line: nothing in Pulse goes over the end of one. A long line goes on below, further in than it began. */

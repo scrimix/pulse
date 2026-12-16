@@ -31,7 +31,6 @@ Only if design sessions show a need; each adds constructs, and constructs are ma
 - Entity supertypes ("an access by any app").
 - Copies of numbers compared with a tolerance or a declared staleness.
 - "Layout" is a floor word; without geometry it is the installed base and its partitions.
-- A shared beginning for scenarios in several files (`extends` works inside one file).
 - A story that waits for whichever comes first, or gives up after a time.
 
 ## Code

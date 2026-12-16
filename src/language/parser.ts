@@ -568,7 +568,10 @@ class Parser {
     const doc = this.doc();
     this.word('scenario');
     const scenario: Scenario = { name: this.ident(), doc, instances: [], stories: [] };
-    if (this.optW('extends')) scenario.extends = this.ident();
+    if (this.optW('extends')) {
+      scenario.extends = this.ident();
+      if (this.optW('from')) scenario.from = this.string();
+    }
     this.punct('{');
     while (!this.isP('}')) {
       if (this.isW('run') && this.isW('until', 1)) {

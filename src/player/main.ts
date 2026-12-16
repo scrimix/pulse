@@ -259,11 +259,14 @@ function showState() {
 /** The file the code view shows; the same one for the next model. */
 let codeFile: CodeFile = 'system';
 let shownLine: number | undefined;
+/** The file, as an event names it: none for the scenario file itself, and no event is in the others. */
+let shownPath: string | undefined | false = false;
 function renderCode() {
   const files = codeFiles(sources);
   const file = files.find((f) => f.what === codeFile) ?? files[0];
   $('code-files').innerHTML = files.map((f) => `<button type="button" data-file="${f.what}"${f === file ? ' class="on"' : ''}>${esc(f.name)}</button>`).join('');
   $('code-text').innerHTML = codeLines(file.text);
+  shownPath = file.what === 'scenarios' ? undefined : file.what.startsWith('start') && file.path;
   $('code').scrollTop = 0;
   shownLine = undefined;
 }
@@ -276,7 +279,8 @@ $('code-files').addEventListener('click', (e) => {
 });
 /** Marks the line of the scenario that was said last, and brings it into sight when it changes. */
 function showPlayedLine() {
-  const line = codeFile === 'scenarios' ? run.events.slice(0, now + 1).filter(isTold).at(-1)?.line : undefined;
+  const event = run.events.slice(0, now + 1).filter(isTold).at(-1);
+  const line = shownPath !== false && event?.file === shownPath ? event?.line : undefined;
   if (line === shownLine) return;
   shownLine = line;
   $('code-text').querySelector('.now')?.classList.remove('now');
