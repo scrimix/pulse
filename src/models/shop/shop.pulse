@@ -2,6 +2,8 @@
 // The payment provider and the delivery company are companies of their own.
 
 system Shop {
+  unit EUR;
+
   // ------------------------------------------------------------------ what there is to know
 
   // What is sold, and for how much.
@@ -9,12 +11,12 @@ system Shop {
     entity Supplier;
     entity Product {
       description: Text from AddProduct, ChangeProduct;
-      price: Number from AddProduct, ChangeProduct;
+      price: EUR from AddProduct, ChangeProduct;
     }
 
-    message AddProduct { product: id Product; price: Number; description: Text; }
-    message ChangeProduct { product: id Product; price: Number; description: Text; }
-    message ShowProduct { product: id Product; price: Number; description: Text; }
+    message AddProduct { product: id Product; price: EUR; description: Text; }
+    message ChangeProduct { product: id Product; price: EUR; description: Text; }
+    message ShowProduct { product: id Product; price: EUR; description: Text; }
   }
 
   // What a customer picks and orders, and what the shop answers.
@@ -30,7 +32,7 @@ system Shop {
       // Where this order goes.
       address: symbol;
       items: list Product = cart.items;
-      total: Number = sum(x in items: x.price);
+      total: EUR = sum(x in items: x.price);
       status: lifecycle;
     }
     lifecycle Order {
@@ -63,7 +65,7 @@ system Shop {
     }
 
     message ReturnItem { order: id Order; }
-    message Refunded { order: id Order; amount: Number; reason: Text; }
+    message Refunded { order: id Order; amount: EUR; reason: Text; }
   }
 
   // What was supplied, and how much of it is reserved, sold and left.
@@ -120,7 +122,7 @@ system Shop {
   knowledge CardPayment {
     entity Payment {
       order: id Order;
-      amount: Number;
+      amount: EUR;
       status: lifecycle;
     }
     lifecycle Payment {
@@ -134,7 +136,7 @@ system Shop {
     }
 
     // Between the shop and its customer.
-    message AskForPayment { order: id Order; amount: Number; }
+    message AskForPayment { order: id Order; amount: EUR; }
     message PaymentFailed { order: id Order; }
     message TryAgain { order: id Order; card: symbol; }
     message PaymentSecured { order: id Order; }
@@ -146,13 +148,13 @@ system Shop {
     message PaymentReturned { order: id Order; }
 
     // Between the shop and the payment provider.
-    message HoldMoney { order: id Order; amount: Number; }
+    message HoldMoney { order: id Order; amount: EUR; }
     message MoneyHeld { order: id Order; }
     message HoldRefused { order: id Order; reason: Text; }
     message ReleaseHold { order: id Order; }
-    message TakeMoney { order: id Order; amount: Number; }
+    message TakeMoney { order: id Order; amount: EUR; }
     message MoneyTaken { order: id Order; }
-    message ReturnMoney { order: id Order; amount: Number; }
+    message ReturnMoney { order: id Order; amount: EUR; }
     message MoneyReturned { order: id Order; }
   }
 

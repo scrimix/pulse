@@ -4,7 +4,9 @@
 
 import { itemFor } from '../core/model.ts';
 import { fieldAt, isTold, viewAt, type Run, type State, type Violation } from '../core/runtime.ts';
-import { isRef, show, type Value } from '../core/values.ts';
+import { driftValue } from '../core/report.ts';
+import { knownField, type Known } from '../core/units.ts';
+import { isRef, type Value } from '../core/values.ts';
 import { showList } from './stories.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -12,8 +14,8 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 interface Table { kind: string; fields: string[]; ids: string[]; widths: number[] }
 const sections = new WeakMap<Run, Map<string, Table[]>>();
 
-const valueText = (run: Run, value: Value | undefined, state: State) => (value === null || value === undefined ? '–' : showList(value, run.model.keyFields, state));
-const changeText = (run: Run, before: Value, after: Value, state: State) => (before === null || Array.isArray(after) ? valueText(run, after, state) : `${valueText(run, before, state)} → ${valueText(run, after, state)}`);
+const valueText = (run: Run, value: Value | undefined, as: Known, state: State) => (value === null || value === undefined ? '–' : showList(run.model, value, as, state));
+const changeText = (run: Run, before: Value, after: Value, as: Known, state: State) => (before === null || Array.isArray(after) ? valueText(run, after, as, state) : `${valueText(run, before, as, state)} → ${valueText(run, after, as, state)}`);
 
 /** The tables of each owner, for the whole run. Columns are as wide as they ever get, so values stay put. */
 function sectionsOf(run: Run): Map<string, Table[]> {
@@ -30,8 +32,12 @@ function sectionsOf(run: Run): Map<string, Table[]> {
   }
   const widest = new Map<string, number>();
   const grow = (key: string, text: string) => widest.set(key, Math.max(widest.get(key) ?? 0, text.length));
-  for (const view of run.views) for (const e of view.state.values()) for (const [f, v] of Object.entries(e.fields)) grow(`${e.kind}.${f}`, valueText(run, v, view.state));
-  for (const event of run.events) for (const w of event.writes) grow(`${run.views[event.index].state.get(w.entity)?.kind}.${w.field}`, changeText(run, w.before, w.after, run.views[event.index].state));
+  for (const view of run.views) for (const e of view.state.values()) for (const [f, v] of Object.entries(e.fields)) grow(`${e.kind}.${f}`, valueText(run, v, knownField(model, e.kind, f), view.state));
+  for (const event of run.events) for (const w of event.writes) {
+    const { state } = run.views[event.index];
+    const kind = state.get(w.entity)?.kind;
+    grow(`${kind}.${w.field}`, changeText(run, w.before, w.after, knownField(model, kind, w.field), state));
+  }
   const owners = new Map<string, Table[]>([...model.modules.keys()].map((m) => [m, []]));
   for (const [kind, things] of ids) {
     const fields = new Map<string, string[]>();
@@ -64,7 +70,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
   const lasts = ({ start, end }: Pick<Violation, 'start' | 'end'>) => start.time <= t && start.moment <= last && (!end || end.time > t || end.moment > last);
   const broken = new Set(run.violations.filter(lasts).map((v) => v.key));
   const drift = new Map<string, string>();
-  for (const d of run.drifts) if (lasts(d)) drift.set(`${d.entity}.${d.field}`, show(d.actual, model.keyFields));
+  for (const d of run.drifts) if (lasts(d)) drift.set(`${d.entity}.${d.field}`, driftValue(run, d, d.actual));
 
   const tableHtml = ({ kind, fields, ids, widths }: Table): string => {
     const things = ids.filter((id) => current.state.has(id));
@@ -74,7 +80,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
       const cells = fields.map((f) => {
         const key = `${id}.${f}`;
         const value = fieldAt(run, id, f, t, last);
-        const text = changes.has(key) ? changeText(run, changes.get(key)!, value, current.state) : valueText(run, value, current.state);
+        const text = changes.has(key) ? changeText(run, changes.get(key)!, value, knownField(model, kind, f), current.state) : valueText(run, value, knownField(model, kind, f), current.state);
         const cls = [changes.has(key) ? 'recent' : '', drift.has(key) ? 'drift' : ''].join(' ').trim();
         return `<td class="${cls}" title="${esc(key)}"><span>${esc(text)}</span>${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;
       }).join('');

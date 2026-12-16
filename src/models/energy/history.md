@@ -135,6 +135,8 @@ What the evening shows:
 - **17:03: a cloud.** The battery makes up for it within the quarter, and nobody notices.
 - The extra sale earns 142.50 euros. The broken part costs 127.50 as penalty and 18.75 of reserve pay.
 
+The numbers have units since 2026-12-16 (the designer: "everything is a number, you can't define MWh"). Until then "energy in MWh, power in MW" was a comment, and the formulas had `* 3600` and `/ 4` in them. No number of the run changed.
+
 The tests also let the trader offer the extra sun in every period, past the cable: the offer is found at 15:00, and two calls later half a MWh is missing (155 euros of imbalance). They play it without the controller during the cloud, with nobody saying that a part broke, and with too little noon sun: the next charge reading then shows which evening quarters are sold without energy.
 
 Decided by Claude, for review:

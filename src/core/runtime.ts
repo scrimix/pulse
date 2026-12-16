@@ -9,6 +9,7 @@ import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
   sameThing, show, tolerance, type Moment, type Point, type Value,
 } from './values.ts';
+import { known, showAs, showField } from './units.ts';
 
 export interface Entity { id: string; kind: string; fields: Record<string, Value> }
 export type State = Map<string, Entity>;
@@ -537,7 +538,7 @@ class Runtime {
       if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.workOut(value, undefined, quoted); });
       // `LampStock.availability` in the line: show what it was at that moment.
       line.values.forEach((value, k) => {
-        const now = this.show(payload[def?.fields[k]?.name ?? `value${k + 1}`]);
+        const now = showAs(model, payload[def?.fields[k]?.name ?? `value${k + 1}`], def?.fields[k] && known(model, def.fields[k].type));
         if (value.k === 'member' && now !== value.src) this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${now}`);
       });
       this.current!.message = this.messages.length;
@@ -643,7 +644,7 @@ class Runtime {
         if (!field.from?.includes(type)) {
           const kept = this.state.get(id)!.fields[name] ?? null;
           const actual = isMotion(kept) ? motionValue(kept.motion, this.now) : kept;
-          if (!deepEqual(said, actual)) problems.push(`says ${id}.${name} is ${this.show(said)}; the record says ${this.show(actual)}`);
+          if (!deepEqual(said, actual)) problems.push(`says ${id}.${name} is ${this.showField(id, name, said)}; the record says ${this.showField(id, name, actual)}`);
           const owns = this.ownerOf(kind!.name, name) === from;
           if (ctx && (owns || looksUp(kind!.name, name) || !this.told.has(`${from}|${id}.${name}`))) ctx.reads.push({ entity: id, kind: kind!.name, field: name, value: actual });
         }
@@ -961,7 +962,7 @@ class Runtime {
             const slot = this.lvalue(step.target, live);
             const to = this.num(this.eval(step.to, live));
             this.write(slot.entity, slot.field, { motion: { points: [[target, 0], [to, 0]], t0: this.now, t1: roundTime(this.now + d), scalar: true } });
-            this.continueAt(d, env, `${env.self}.${slot.field} reaches ${show(to)}`, () => {
+            this.continueAt(d, env, `${env.self}.${slot.field} reaches ${this.showField(slot.entity, slot.field, to)}`, () => {
               this.write(slot.entity, slot.field, to);
               this.exec(steps, i + 1, env, done);
             });
@@ -1145,6 +1146,19 @@ class Runtime {
     return show(v, this.model.keyFields);
   }
 
+  /** A value with the unit of the field it is in. */
+  private showField(id: string, field: string, v: Value): string {
+    return showField(this.model, this.state.get(id)?.kind, field, v);
+  }
+
+  /** What an expression gives, in its unit; a plain 0 or nothing known about it takes that of `beside`. */
+  private showValue(e: Expr, env: Env, beside?: Expr): string {
+    const { measures } = this.model;
+    const own = measures.get(e);
+    const other = beside && measures.get(beside);
+    return showAs(this.model, this.eval(e, env), !own || ('quantity' in own && own.quantity.zero) ? other ?? own : own);
+  }
+
   private explain(e: Expr, env: Env): string {
     try {
       switch (e.k) {
@@ -1155,7 +1169,7 @@ class Runtime {
           }
           if (e.op === '=>') return this.explain(e.right, env);
           if (e.op === 'or') return `${this.explain(e.left, env)}; ${this.explain(e.right, env)}`;
-          return `${e.src}: ${this.show(this.eval(e.left, env))} ${e.op} ${this.show(this.eval(e.right, env))} is false`;
+          return `${e.src}: ${this.showValue(e.left, env, e.right)} ${e.op} ${this.showValue(e.right, env, e.left)} is false`;
         }
         case 'quant': {
           const items = this.items(this.eval(e.source, env), env);
@@ -1183,7 +1197,7 @@ class Runtime {
             return `no edge ${from} -> ${to} by ${device} in the map`;
           }
           if (e.fn === 'continuous') {
-            return `${e.args[0].src} jumped from ${this.show(this.eval(e.args[0], { ...env, view: { ...env.view, state: env.prev } }))} to ${this.show(this.eval(e.args[0], env))}`;
+            return `${e.args[0].src} jumped from ${this.showValue(e.args[0], { ...env, view: { ...env.view, state: env.prev } })} to ${this.showValue(e.args[0], env)}`;
           }
           return `${e.src} is false`;
         default:
@@ -1265,7 +1279,7 @@ class Runtime {
       if (open.entity !== read.entity || open.field !== read.field) continue;
       if (read.key !== undefined && open.key !== undefined && read.key !== open.key) continue;
       open.read = true;
-      const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.show(open.believed)}, modelled world: ${this.show(this.driftNow.get(id) ?? open.actual)}`;
+      const text = `${open.entity}.${open.field}${open.key ? `[${open.key}]` : ''} = ${this.showField(open.entity, open.field, open.believed)}, modelled world: ${this.showField(open.entity, open.field, this.driftNow.get(id) ?? open.actual)}`;
       if (!drifts.includes(text)) drifts.push(text);
     }
     if (drifts.length) this.driftDecisions.push({ module, rule: src, time: this.now, event: this.current!.index, drifts });
@@ -1289,7 +1303,7 @@ class Runtime {
       const holder = item ?? [...model.data.keys()].find((name) => holds(name, read));
       if (!reads.some((r) => r.item === holder && r.fact === fact && r.module === ctx.module)) reads.push({ item: holder, fact, outside: !item, module: ctx.module });
       if (!item) {
-        problems.push(`reads ${read.entity}.${read.field} = ${show(read.value)}, outside its knowledge`);
+        problems.push(`reads ${read.entity}.${read.field} = ${this.showField(read.entity, read.field, read.value)}, outside its knowledge`);
         continue;
       }
       if (!used.has(item)) used.set(item, new Set());

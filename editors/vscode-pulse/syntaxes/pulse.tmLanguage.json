@@ -88,7 +88,7 @@
           }
         },
         {
-          "match": "\\b(node|entity|type|enum|message|knowledge|constraint|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(node|entity|type|enum|unit|message|knowledge|constraint|lifecycle)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.pulse"

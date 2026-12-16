@@ -14,16 +14,17 @@ A model is a folder:
 
 ```pulse
 system Shop {
+  unit EUR;
   // Orders, and how far they are.
   knowledge Orders {                                   // types, states, messages, rules of one part of the domain
     enum Reason { tooLate, broken }
-    entity Order { cart: Cart; total: Number; status: lifecycle; }
+    entity Order { cart: Cart; total: EUR; status: lifecycle; }
     lifecycle Order { Placed -> Accepted on OrderConfirmed; }   // the message moves it
     message OrderConfirmed { order: id Order; }
   }
   knowledge CardPayment {
-    entity Payment { order: id Order; amount: Number; }         // which order, not what is in it
-    message HoldMoney { order: id Order; amount: Number; }
+    entity Payment { order: id Order; amount: EUR; }         // which order, not what is in it
+    message HoldMoney { order: id Order; amount: EUR; }
   }
 
   // Takes orders and decides when they are final.
@@ -40,7 +41,8 @@ system Shop {
 }
 ```
 
-- **Types**: `Number`, `Length`, `Duration`, `Bool`, `Point`, `Path`, `Text`, `Node`, `Location`, `Entity`, `Device`, `symbol` (any bare name), `T?` (optional, `none`), `list T`, tuples `(Length, Length)`. `type Name = symbol;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
+- **Types**: `Number`, `Length`, `Time` (a moment), `Duration`, the model's units, `Bool`, `Point`, `Path`, `Text`, `Node`, `Location`, `Entity`, `Device`, `symbol` (any bare name), `T?` (optional, `none`), `list T`, tuples `(Length, Length)`. `type Name = symbol;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
+- **Units**: `unit MW;` is a new one, `unit MWh = MW * h;` is made of others. Types can combine them: `price: list EUR / MWh;`, `speed: cm / s;`. They convert by themselves: `power * 15min` is an energy, `charge / power` a `Duration`, so no `* 3600` or `/ 4`. A number written into a field, a message or a list is in the unit of that place (`capacity: 6;`) or has its own (`6 MWh`); in a formula it needs one (`missing <= 0.01 MWh`), except 0. Findings: adding, comparing or sending what does not fit, two moments added, `floor` of something with a unit. `Number` is for counts and what is not decided yet: give a quantity its unit as soon as you know what it measures. `unit cm = Length;` names the unit of the floor plan.
 - **`knows`** is understanding built into a module. **`writes`** and **`reads`** are access to data, by thing (`Order`) or field (`Order.status`). One writer per thing; a field named on its own can have another writer. What a story gives a new thing (`Sale ExtraSun { power: Available.power; }`) is read by the module that works it out, so it has to declare that or have been told in a message.
 - **`receives`** and **`sends`** (optional) list every message the module can be told or can tell, in any scenario, without who is at the other end. Actions of devices count as messages to them. Findings: a message a story plays that the module does not list, and a listed one that no scenario of the system plays (add the scenario, or drop the message). Listed messages count for `must-know`, so it can be checked before anything is played.
 - **`order: Order` or `order: id Order`**: the thing, or only which one. Sending or hearing a message requires the knowledge it is defined in; a whole thing also requires knowing what it is; an id does not. Missing knowledge is a `must-know` finding: send an id, send another message, or accept that the module knows it.
@@ -58,7 +60,7 @@ entity Stock {
 constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }
 ```
 
-- **`mirrors`**: a module's own record of somebody else's fact. The run measures its drift: `charge: Number from Reading mirrors battery.charge;`.
+- **`mirrors`**: a module's own record of somebody else's fact. The run measures its drift: `charge: MWh from Reading mirrors battery.charge;`.
 
 ### Constraints
 
@@ -115,13 +117,13 @@ Only if something acts over time. A device belongs to the knowledge that describ
 ```pulse
 knowledge Batteries {
   device Battery {
-    capacity: Number;                                    // given per instance
-    state charge: Number;                                // `state`: changes during a run
-    action supplyGrid(power: Number, until: Number) {
-      move charge to max(0, charge - power * (until - now()) / 3600) over until - now();   // simulated, interpolated
+    capacity: MWh;                                       // given per instance
+    state charge: MWh;                                   // `state`: changes during a run
+    action supplyGrid(power: MW, until: Time) {
+      move charge to max(0, charge - power * (until - now())) over until - now();   // simulated, interpolated
     }
   }
-  message Reading { battery: id Battery; charge: Number; }
+  message Reading { battery: id Battery; charge: MWh; }
 }
 ```
 
@@ -133,7 +135,7 @@ Action steps: `field = v`, `x.location = loc`, `move field to v over d`, `move t
 
 ```pulse
 device Conveyor {
-  path: Path; speed: Number;
+  path: Path; speed: Length / s;
   node entry at first(path);                             // the device's own nodes: `belt.entry`
   node end at last(path);
   when $m.location == entry => {
@@ -204,6 +206,6 @@ Edges are declared, never derived. Use `hops(Kind)`, `edges(Kind)`, `edge(from, 
 
 Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
 
-Time literals: `500ms`, `30s`, `15min`, `2h`, `3d` (all in seconds). Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
+Time literals: `500ms`, `30s`, `15min`, `2h`, `3d`. They are lengths of time; written where a moment is wanted (`at 1d + 4h`, `start: 1d;`), they count from the start of the scenario. In a formula they are never moments. Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
 
 Geometry and history: `point(x)`, `distance(a, b)`, `distanceToPath(p, path)`, `pathLength(path)`, `entryOrder(place, Kind)`, `actions(Kind.action)` / `actions(device)`, `running(a)`, `start(a)`, `top(location)`, `carried(device)`, `nextNode(node, device)`, `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)`, `members(node)`.

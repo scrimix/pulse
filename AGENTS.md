@@ -32,7 +32,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 
 ## Layout
 - `src/language`: lexer, parser, formatter for `.pulse` files.
-- `src/core`: model building and static checks (`model.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
+- `src/core`: model building and static checks (`model.ts`), units (`units.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
 - `src/models/furniture`: the furniture line (system, layout, scenarios; devices on a floor).
 - `src/models/shop`: the online shop, told in stories (three common situations; `history.md` tells the earlier sketches; `test/models/shop-cases` is an older copy, for the tests of the language). `src/models/energy`: a battery and a solar park that trade through one shared grid connection (a trader and a dispatcher; positions, schedules, calls and deliveries for periods of 15 minutes, continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.
 - `plugins/pulse`: the Pulse modeling skill, installable in other projects (see its README).

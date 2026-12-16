@@ -27,7 +27,10 @@ export function parseExpression(source: string, sourceName = '<input>'): Expr {
   return expr;
 }
 
-const units: Record<string, number> = { ms: 0.001, s: 1, min: 60, h: 3600, d: 86400 };
+/** Units of time, in seconds. A model declares the other units itself. */
+export const timeUnits: Record<string, number> = { ms: 0.001, s: 1, min: 60, h: 3600, d: 86400 };
+/** Words that can follow a number, so they are no units. */
+const notUnits = new Set('and or not in is of where at to over along when on after move wait if then else from every until by outline mirrors story'.split(' '));
 const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', '~=']);
 
 class Parser {
@@ -114,7 +117,7 @@ class Parser {
         || (token.kind === 'punct' && ['.', ',', ')', ']', ';', ':'].includes(token.text))
         || (token.kind === 'punct' && ['(', '['].includes(token.text) && previous?.kind === 'name')
         || (previous?.kind === 'punct' && ['(', '[', '.', '$'].includes(previous.text))
-        || (token.kind === 'name' && previous?.kind === 'number' && token.text in units)
+        || (token.kind === 'name' && previous?.kind === 'number' && token.text in timeUnits)
         || isSign(previous, this.tokens[k - 2]);
       out += (tight ? '' : ' ') + token.text;
     }
@@ -163,13 +166,18 @@ class Parser {
         this.punct('}');
         return { ...base, d: 'enum', values };
       }
+      case 'unit': {
+        const of = this.optP('=') ? this.type() : undefined;
+        this.punct(';');
+        return { ...base, d: 'unit', of };
+      }
       case 'node': case 'device': case 'entity':
         return this.kindDecl(keyword, base);
       case 'knowledge': {
         const body: Decl[] = [];
         this.punct('{');
         while (!this.isP('}')) {
-          if (!['entity', 'device', 'node', 'type', 'enum', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, nodes, types, messages, lifecycles and constraints, not ${this.describe()}`);
+          if (!['entity', 'device', 'node', 'type', 'enum', 'unit', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, nodes, types, units, messages, lifecycles and constraints, not ${this.describe()}`);
           body.push(this.decl());
         }
         this.punct('}');
@@ -358,7 +366,12 @@ class Parser {
       const items = this.list(() => this.type());
       this.punct(')');
       type = { t: 'tuple', items };
-    } else type = { t: 'named', name: this.ident() };
+    } else {
+      const times = [this.ident()];
+      const per: string[] = [];
+      while (this.isP('*') || this.isP('/')) (this.optP('*') ? times : (this.punct('/'), per)).push(this.ident());
+      type = times.length + per.length > 1 ? { t: 'unit', times, per } : { t: 'named', name: times[0] };
+    }
     while (this.optP('?')) type = { t: 'optional', of: type };
     return type;
   }
@@ -596,7 +609,7 @@ class Parser {
     return { name, doc, start, after, every, until, lines, at };
   }
 
-  /** A value of a message; `10 Lamp` is two values, the thing and how many: Lamp, 10. */
+  /** A value of a message; `10 Lamp.parts` is two values, the thing and how many. `10 Lamp` looks like `10 MWh` here: the model knows which it is. */
   private storyValue(): Expr[] {
     const value = this.expr();
     if (value.k !== 'num' || this.current?.kind !== 'name') return [value];
@@ -735,9 +748,16 @@ class Parser {
       this.i++;
       let value = Number(token.text);
       const unit = this.current;
-      if (unit?.kind === 'name' && unit.text in units && unit.newlines === 0) {
-        this.i++;
-        value *= units[unit.text];
+      if (unit?.kind === 'name' && unit.newlines === 0 && !this.isP('.', 1) && !this.isP('(', 1)) {
+        if (unit.text in timeUnits) {
+          this.i++;
+          value *= timeUnits[unit.text];
+          return this.node(start, { k: 'num', value, time: true });
+        }
+        if (!notUnits.has(unit.text)) {
+          this.i++;
+          return this.node(start, { k: 'num', value, unit: unit.text });
+        }
       }
       return this.node(start, { k: 'num', value });
     }

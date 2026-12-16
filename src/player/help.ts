@@ -134,8 +134,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity Booking { table: id Table; begins: Number; ends: Number; }
-    message AskForTable { begins: Number; ends: Number; }
+    entity Booking { table: id Table; begins: Time; ends: Time; }
+    message AskForTable { begins: Time; ends: Time; }
     message Booked { table: id Table; }
   }
 
@@ -346,15 +346,17 @@ story CheckStock at 8h every 1h {
     page: `<p>Each element makes you answer a question about the real system.</p>
 <table>
 <tr><th>knowledge</th><td>A subject: the things, states and messages that belong together. <em>Do the people who do this work use these words, and mean this by them?</em><code>knowledge Orders { … }</code></td></tr>
-<tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: Number; status: lifecycle; }</code></td></tr>
+<tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: EUR; status: lifecycle; }</code></td></tr>
+<tr><th>unit</th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
 <tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
 <tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
 <tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
-<tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: Number; state charge: Number; }</code></td></tr>
+<tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th>story</th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
+<p>Numbers with units convert by themselves: <code>power * 15min</code> is an energy. Pulse reports where they don't fit, such as MW added to MWh. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,

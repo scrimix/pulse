@@ -1,6 +1,9 @@
 // Furniture line: parts are stored as they arrive, milled one by one, stacked in order on a shield, and shipped.
 
 system FurnitureLine {
+  // One step on the floor plan.
+  unit cm = Length;
+
   // ------------------------------------------------------------------ what there is to know
 
   // What a part is made to. Parts of one article are interchangeable.
@@ -13,7 +16,7 @@ system FurnitureLine {
     entity Article {
       kind: symbol;
       color: symbol;
-      size: (Length, Length);
+      size: (cm, cm);
       lining: Lining?;
       layout: Layout;
     }
@@ -42,7 +45,7 @@ system FurnitureLine {
     // What is put on its entry rides to the end and waits there.
     device Conveyor {
       path: Path;
-      speed: Number;
+      speed: cm / s;
       node entry at first(path);
       node end at last(path);
       when $m.location == entry => {
@@ -57,7 +60,7 @@ system FurnitureLine {
     // Takes whatever lies at one place to another, even if that is nothing.
     device Arm carries Entity at tool {
       base: Point;
-      reach: Length;
+      reach: cm;
       cycle: Duration;
       state tool: Point = base;
       state failed: Bool = false;
@@ -141,7 +144,7 @@ system FurnitureLine {
   knowledge Milling {
     device CncLine {
       path: Path;
-      speed: Number;
+      speed: cm / s;
       setup: Duration;
       // Where the next part waits.
       infeed: Node;
@@ -252,7 +255,7 @@ system FurnitureLine {
     // Lifts a shield and carries it along its rail.
     device Gantry carries Entity at carriage {
       rail: Path;
-      speed: Number;
+      speed: cm / s;
       liftTime: Duration;
       state carriage: Point;
       // 0 up, 1 down.
@@ -271,8 +274,8 @@ system FurnitureLine {
     }
     // Drives along the stacks, and pushes or pulls what is on its deck.
     device Chariot {
-      speed: Number;
-      deckReach: Length;
+      speed: cm / s;
+      deckReach: cm;
       deckTime: Duration;
       state stop: RailStop? = none;
       state pos: Point;
@@ -449,7 +452,7 @@ system FurnitureLine {
   // The gantry stays on its rail.
   constraint GantryOnRail {
     kind: physical;
-    formula { forall g in Gantry: distanceToPath(g.carriage, g.rail) <= 1 }
+    formula { forall g in Gantry: distanceToPath(g.carriage, g.rail) <= 1 cm }
   }
 
   // Nothing jumps: one belt begins where the last one ends.

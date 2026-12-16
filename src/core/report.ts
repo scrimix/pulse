@@ -2,7 +2,8 @@
 
 import { itemFor, moduleItems, mustKnow } from './model.ts';
 import type { Run } from './runtime.ts';
-import { show } from './values.ts';
+import { showField } from './units.ts';
+import { show, type Value } from './values.ts';
 
 export interface KnowledgeRow {
   module: string;
@@ -88,6 +89,8 @@ export function sharedItems(run: Run): Map<string, string[]> {
 }
 
 const time = (t: number) => `${t.toFixed(3)}s`;
+/** What a copy says and what is so, in the unit of the field. */
+export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
@@ -111,7 +114,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
       out.push(`  ${''.padStart(8)}  ?? outside declared knowledge, ${v.module}: ${v.problems.join('; ')}`);
     }
     for (const d of run.drifts.filter((x) => x.start.moment === event.index)) {
-      out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
+      out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${driftValue(run, d, d.believed)}, modelled world ${driftValue(run, d, d.actual)}`);
     }
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
@@ -148,7 +151,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   if (!run.drifts.length) out.push('  none');
   for (const d of run.drifts) {
     const span = d.end ? `${time(d.start.time)}–${time(d.end.time)}` : `${time(d.start.time)}–end`;
-    out.push(`  ${driftName(d)} ${span}: believed ${show(d.believed, model.keyFields)}, modelled world ${show(d.actual, model.keyFields)}`);
+    out.push(`  ${driftName(d)} ${span}: believed ${driftValue(run, d, d.believed)}, modelled world ${driftValue(run, d, d.actual)}`);
   }
   out.push('', 'Wrong copies used');
   if (!run.driftDecisions.length) out.push('  none');

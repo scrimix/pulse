@@ -3,6 +3,8 @@
 // and that a longer sick leave is on paper a second certificate following the first.
 
 system FamilyDoctor {
+  unit EUR;
+
   // ------------------------------------------------------------------ what there is to know
 
   // Drugs, and which of them are dangerous together.
@@ -71,8 +73,7 @@ system FamilyDoctor {
       clinic: Text;
       specialty: Specialty;
       day: Number;
-      // In euros.
-      patientPays: Number;
+      patientPays: EUR;
       referral: id Referral from BookVisit;
       status: lifecycle;
     }
@@ -82,7 +83,7 @@ system FamilyDoctor {
     }
 
     message LookForVisit { specialty: Specialty; }
-    message OfferVisit { visit: id Visit; day: Number; patientPays: Number; }
+    message OfferVisit { visit: id Visit; day: Number; patientPays: EUR; }
     message BookVisit { visit: id Visit; referral: id Referral; }
     message CancelVisit { visit: id Visit; }
     message ComeToSpecialist { visit: id Visit; }
@@ -134,7 +135,7 @@ system FamilyDoctor {
     entity Benefit {
       leave: id SickLeave;
       // What the employer adds; without it the fund cannot pay.
-      wage: Number from AddWage;
+      wage: EUR from AddWage;
       days: Number from PayBenefit;
     }
 
@@ -150,7 +151,7 @@ system FamilyDoctor {
     message ChangeAbsence { absence: id Absence; lastDay: Number; }
 
     message PaySickDays { leave: id SickLeave; paidDays: Number; }
-    message AddWage { leave: id SickLeave; wage: Number; }
+    message AddWage { leave: id SickLeave; wage: EUR; }
     message PayBenefit { benefit: id Benefit; days: Number; }
   }
 
@@ -258,7 +259,7 @@ system FamilyDoctor {
   constraint NoPlaceIsWasted {
     kind: resource;
     formula {
-      forall v in Visit where v.status == Booked and v.day * 1d > now():
+      forall v in Visit where v.status == Booked and v.day > now() / 1d:
         v.referral.status != Answered
     }
   }

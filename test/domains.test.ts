@@ -21,8 +21,10 @@ describe('battery trading: sun and battery behind one cable', () => {
   const h = (hour: number) => (24 + hour) * 3600;
   const at = (r: Run, thing: string) => r.views.at(-1)!.state.get(thing)!.fields;
   const periods = ['1700', '1715', '1730', '1745', '1800', '1815', '1830', '1845'];
-  /** A field of every delivery, in order. */
-  const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `D${p}`)[field]) * 100) / 100);
+  /** In base units: MW and seconds. */
+  const MWh = 3600;
+  /** An energy of every delivery in MWh, in order. */
+  const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `D${p}`)[field]) / MWh * 100) / 100);
   const broken = (r: Run) => [...new Set(r.violations.map((v) => v.constraint))].sort();
   /** Not sold, the extra sun lets the battery give less. */
   const keepsExtraSun = (text: string) => without(/\(ExtraSun|WithExtraSun/)(text.replace(/ *Sale ExtraSun \{[^}]*\}\n/, ''));
@@ -84,7 +86,7 @@ $&`);
 
   test('the dispatcher works out the charge it expects, and corrects it with every reading', () => {
     const r = evening(goesRight);
-    const left = (time: number) => Math.round((r.views.filter((v) => v.time <= time).at(-1)!.state.get('KnownBigBattery')!.fields.chargeLeft as number[]).at(-1)! * 10) / 10;
+    const left = (time: number) => Math.round((r.views.filter((v) => v.time <= time).at(-1)!.state.get('KnownBigBattery')!.fields.chargeLeft as number[]).at(-1)! / MWh * 10) / 10;
     expect(left(h(-9))).toBe(0); // 15:00 the day before: 1 in the battery, 5 to come, 6 promised
     expect(left(h(15.5))).toBe(2); // a better forecast: the sun gives 2 MWh more
     expect(left(h(19))).toBe(2.9); // the extra sun, four periods nobody called, less a little for the cloud
@@ -97,8 +99,8 @@ $&`);
 
     test('what the dispatcher says is left', () => {
       const r = evening();
-      expect(at(r, 'FirstLook')).toMatchObject({ power: [5, 5, 5, 5, 4, 4, 4, 4], energy: 9 });
-      expect(at(r, 'AfterReserve')).toMatchObject({ power: [4, 4, 4, 4, 3, 3, 3, 3], energy: 7 });
+      expect(at(r, 'FirstLook')).toMatchObject({ power: [5, 5, 5, 5, 4, 4, 4, 4], energy: 9 * MWh });
+      expect(at(r, 'AfterReserve')).toMatchObject({ power: [4, 4, 4, 4, 3, 3, 3, 3], energy: 7 * MWh });
       expect(at(r, 'WithMoreSun').power).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
       expect(complaints(String)).toEqual([]);
     });
@@ -126,7 +128,7 @@ $&`);
     expect([...evening().usage.used.get('Trader')!.get('Availability')!]).toEqual(['Availability.power', 'Availability.energy']);
     // Told in a message, it need not be looked up; neither told nor looked up, it is a leak.
     expect(outside(noLookup)).toEqual([]);
-    expect(outside((text) => without(/ParkIsAvailable\(WithMoreSun/)(noLookup(text)))).toEqual(['Trader: reads WithMoreSun.power = [0, 0, 0, 0, 1, 1, 1, 1], outside its knowledge']);
+    expect(outside((text) => without(/ParkIsAvailable\(WithMoreSun/)(noLookup(text)))).toEqual(['Trader: reads WithMoreSun.power = [0, 0, 0, 0, 1, 1, 1, 1] MW, outside its knowledge']);
     expect(outside(without(/-> PricesPublished\(/))).toEqual([expect.stringContaining('BillingOffice: reads AuctionSale.price')]);
   });
 
@@ -177,7 +179,7 @@ $&`));
 
   test('a delivery that nobody metered yet is not missing', () => {
     const before = evening().views.filter((v) => v.time < h(17)).at(-1)!.state.get('D1700')!.fields;
-    expect(before).toMatchObject({ promised: 1, metered: null, missing: 0 });
+    expect(before).toMatchObject({ promised: MWh, metered: null, missing: 0 });
   });
 
   test('a story that repeats, until it stops', () => {
@@ -201,7 +203,7 @@ $&`));
 }`) : text));
     // Full after an hour, an hour before it was told to stop.
     expect(r.model.findings).toEqual([]);
-    expect(r.views.find((v) => v.state.get('BigBattery')!.fields.charge === 6)!.time).toBe(h(12) + 1);
+    expect(r.views.find((v) => v.state.get('BigBattery')!.fields.charge === 6 * MWh)!.time).toBe(h(12) + 1);
   });
 });
 

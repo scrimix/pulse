@@ -3,7 +3,8 @@
 
 import { partyOf, type Model } from '../core/model.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
-import { deepEqual, isRef, show, type Ref, type Value } from '../core/values.ts';
+import { known, knownField, showAs, type Known } from '../core/units.ts';
+import { deepEqual, isRef, type Ref, type Value } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -13,25 +14,28 @@ const CHAR = 6.75;
 type P = [number, number];
 interface Box { x: number; y: number; w: number; h: number }
 /** A value as a reader wants it: deliveries as a sum (10 + 5), things in a cart counted (Lamp ×2, Chair). */
-export function showList(value: Value, keys?: Set<string>, state?: State): string {
+export function showList(model: Model, value: Value, as: Known, state?: State): string {
   // A copy of something that has changed since says what it was: Chair (price 100).
   const text = (v: Value): string => {
-    const now = isRef(v) && v.copy ? state?.get(v.ref)?.fields : undefined;
-    const was = now ? Object.entries((v as Ref).copy!).filter(([k, old]) => !deepEqual(old, now[k])).map(([k, old]) => `${k} ${show(old, keys)}`) : [];
-    return show(v, keys) + (was.length ? ` (${was.join(', ')})` : '');
+    const thing = isRef(v) && v.copy ? state?.get(v.ref) : undefined;
+    const now = thing?.fields;
+    const was = now ? Object.entries((v as Ref).copy!).filter(([k, old]) => !deepEqual(old, now[k])).map(([k, old]) => `${k} ${showAs(model, old, knownField(model, thing!.kind, k))}`) : [];
+    return showAs(model, v, as && 'list' in as && !Array.isArray(v) ? as.list : as) + (was.length ? ` (${was.join(', ')})` : '');
   };
   if (!Array.isArray(value)) return text(value);
   if (!value.length) return 'none';
-  if (value.every((x) => typeof x === 'number')) return value.map((x) => show(x)).join(', ');
+  if (value.every((x) => typeof x === 'number')) return showAs(model, value, as).replace(/^\[|\]/g, '');
   const counts = new Map<string, number>();
   for (const item of value) counts.set(text(item), (counts.get(text(item)) ?? 0) + 1);
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
 }
 
+const carried = (model: Model, message: string, field: string): Known => known(model, model.messages.get(message)?.fields.find((f) => f.name === field)?.type);
+
 /** The message with what it carried, by field. */
 export function messageText(run: Run, event: TraceEvent): string {
   const message = run.messages[event.message!];
-  return `${message.type} { ${Object.entries(message.payload).map(([k, v]) => `${k}: ${showList(v, run.model.keyFields)}`).join(', ')} }`;
+  return `${message.type} { ${Object.entries(message.payload).map(([k, v]) => `${k}: ${showList(run.model, v, carried(run.model, message.type, k))}`).join(', ')} }`;
 }
 
 /** A line of the message box. Looked up: not in the message, which carries only the id. */
@@ -42,13 +46,13 @@ function messageLines(run: Run, event: TraceEvent): Line[] {
   const { model } = run;
   const message = run.messages[event.message!];
   const state = run.views[event.index].state;
-  const text = (v: Value) => showList(v, model.keyFields, state);
+  const text = (v: Value, as: Known) => showList(model, v, as, state);
   return Object.entries(message.payload).flatMap(([name, value]): Line[] => {
     const id = model.messages.get(message.type)?.fields.find((f) => f.name === name)?.type.t === 'id';
     const thing = isRef(value) ? state.get(value.ref) : undefined;
     return [
-      { name, value: `${id ? 'id ' : ''}${text(value)}`, kind: 'sent' },
-      ...Object.entries(thing?.fields ?? {}).filter(([k, v]) => v !== null && !(id && k in message.payload)).map(([k, v]): Line => ({ name: k, value: text(v), kind: id ? 'lookedUp' : 'inside' })),
+      { name, value: `${id ? 'id ' : ''}${text(value, carried(model, message.type, name))}`, kind: 'sent' },
+      ...Object.entries(thing?.fields ?? {}).filter(([k, v]) => v !== null && !(id && k in message.payload)).map(([k, v]): Line => ({ name: k, value: text(v, knownField(model, thing?.kind, k)), kind: id ? 'lookedUp' : 'inside' })),
     ];
   });
 }

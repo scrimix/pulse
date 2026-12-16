@@ -1,0 +1,500 @@
+// Units: what a number measures. The checks follow every formula, and say where MW meets MWh or a moment meets a
+// length of time. Numbers are kept in base units (seconds, and the units a model does not make of others), so
+// 4 MW * 15min is 1 MWh without a factor; the unit of a field is for what is written in it and for showing it.
+
+import { timeUnits } from '../language/parser.ts';
+import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
+import { fieldType, type Model } from './model.ts';
+import { isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
+
+/** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
+type Powers = Record<string, number>;
+
+export interface Quantity {
+  powers: Powers;
+  /** How many base units one of it is. */
+  size: number;
+  /** As the model writes it; none when it is worked out. */
+  label?: string;
+  /** A moment (`Time`), not a length of time (`Duration`). */
+  moment?: boolean;
+  /** Written out. `1d + 17h` is a length of time; put where a moment is wanted, it counts from the start of the scenario. */
+  written?: boolean;
+  /** A written 0: the same in every unit. */
+  zero?: boolean;
+}
+
+/** What is known of a value; nothing when it is not a number, a thing or a list of them. */
+export type Known = { quantity: Quantity } | { list: Known } | { map: Known } | { thing: string } | { kind: string } | undefined;
+
+const number: Quantity = { powers: {}, size: 1, label: 'Number' };
+const duration: Quantity = { powers: { s: 1 }, size: 1, label: 'Duration' };
+const moment: Quantity = { powers: { s: 1 }, size: 1, label: 'Time', moment: true };
+const builtin: Record<string, Quantity> = { Number: number, Duration: duration, Time: moment, Length: { powers: { Length: 1 }, size: 1, label: 'Length' } };
+
+const keyOf = (powers: Powers) => Object.entries(powers).filter(([, n]) => n).sort(([a], [b]) => a.localeCompare(b)).map(([base, n]) => `${base}^${n}`).join(' ');
+const sameMeasure = (a: Quantity, b: Quantity) => keyOf(a.powers) === keyOf(b.powers);
+const isNumber = (q: Quantity) => keyOf(q.powers) === '';
+const isTime = (q: Quantity) => keyOf(q.powers) === 's^1';
+/** A number with nothing said about what it measures: `5`. */
+const isBare = (q: Quantity) => Boolean(q.written) && isNumber(q);
+
+function times(a: Quantity, b: Quantity, sign: 1 | -1): Quantity {
+  const powers = { ...a.powers };
+  for (const [base, n] of Object.entries(b.powers)) powers[base] = (powers[base] ?? 0) + sign * n;
+  // Two of something is still that something; anything else has the unit it works out to.
+  const kept = isNumber(b) ? a : isNumber(a) && sign === 1 ? b : undefined;
+  return { powers, size: kept?.size ?? 1, label: kept?.label, written: a.written && b.written };
+}
+
+/** The units of a model, those of time included. `undefined`: it cannot be worked out, and a finding says so. */
+function unitOf(model: Model, name: string, seen: string[] = []): Quantity | undefined {
+  if (Object.hasOwn(timeUnits, name)) return { ...duration, size: timeUnits[name], label: name };
+  if (Object.hasOwn(builtin, name) && name !== 'Time') return builtin[name];
+  if (!model.units.has(name) || seen.includes(name)) return undefined;
+  const of = model.units.get(name);
+  if (!of) return { powers: { [name]: 1 }, size: 1, label: name };
+  const made = measure(model, of, [...seen, name]);
+  return made && { ...made, label: name };
+}
+
+/** What a type measures, if it is a kind of number. */
+function measure(model: Model, type: TypeRef, seen: string[] = []): Quantity | undefined {
+  if (type.t === 'named') {
+    if (type.name === 'Time') return moment;
+    const decl = model.types.get(type.name);
+    if (decl?.d === 'type' && decl.alias && !seen.includes(type.name)) return measure(model, decl.alias, [...seen, type.name]);
+    return unitOf(model, type.name, seen);
+  }
+  if (type.t !== 'unit') return undefined;
+  let made: Quantity = { ...number };
+  for (const [names, sign] of [[type.times, 1], [type.per, -1]] as const) for (const name of names) {
+    const unit = unitOf(model, name, seen);
+    if (!unit) return undefined;
+    made = { ...times(made, unit, sign), size: sign === 1 ? made.size * unit.size : made.size / unit.size };
+  }
+  return { ...made, label: [type.times.join('*'), ...type.per].join('/') };
+}
+
+/** What a type says about its values. */
+export function known(model: Model, type: TypeRef | undefined): Known {
+  if (!type) return undefined;
+  if (type.t === 'optional') return known(model, type.of);
+  if (type.t === 'list') return { list: known(model, type.of) };
+  if (type.t === 'map') return { map: known(model, type.value) };
+  if (type.t === 'id') return { thing: type.of };
+  const quantity = measure(model, type);
+  if (quantity) return { quantity };
+  if (type.t !== 'named') return undefined;
+  const decl = model.types.get(type.name);
+  if (decl?.d === 'type' && decl.alias) return decl.alias.t === 'named' && decl.alias.name === type.name ? undefined : known(model, decl.alias);
+  return { thing: type.name };
+}
+
+export const knownField = (model: Model, kind: string | undefined, field: string): Known => (kind ? known(model, fieldType(model, kind, field)) : undefined);
+
+/** What a number type measures, as text to compare: `MW^1 s^1`. Nothing for other types. */
+export function measureKey(model: Model, type: TypeRef): string | undefined {
+  const q = measure(model, type);
+  return q && `${q.moment ? 'at ' : ''}${keyOf(q.powers)}`;
+}
+
+// ------------------------------------------------------------------ as text
+
+const round = (n: number) => Math.round(n * 1000) / 1000 + 0;
+
+/** 1d 17h 30min */
+function timeText(t: number): string {
+  let rest = round(Math.abs(t));
+  const parts: string[] = [];
+  for (const [unit, size] of [['d', 86400], ['h', 3600], ['min', 60]] as const) {
+    const n = Math.floor(rest / size);
+    if (n) parts.push(`${n}${unit}`);
+    rest = round(rest - n * size);
+  }
+  if (rest || !parts.length) parts.push(`${rest}s`);
+  return (t < 0 && Number(round(t)) ? '-' : '') + parts.join(' ');
+}
+
+/** The unit to show a value in: its own, else one the model has for it, else its base units. */
+function shownIn(model: Model, q: Quantity): { size: number; label: string } {
+  if (q.label) return { size: q.size, label: q.label };
+  for (const name of model.units.keys()) {
+    const unit = unitOf(model, name);
+    if (unit && sameMeasure(unit, q)) return { size: unit.size, label: name };
+  }
+  const part = (sign: number) => Object.entries(q.powers).filter(([, n]) => n * sign > 0).flatMap(([base, n]) => Array<string>(Math.abs(n)).fill(base));
+  return { size: 1, label: [part(1).join('*') || '1', ...part(-1)].join('/') };
+}
+
+const nameOf = (model: Model, q: Quantity) => (isNumber(q) ? 'Number' : isTime(q) ? (q.moment ? 'Time' : 'Duration') : shownIn(model, q).label);
+
+/** A value with its unit: `6 MWh`, `[4, 4] MW`, `1d 17h`. */
+export function showAs(model: Model, value: unknown, as: Known): string {
+  const quantity = as && ('quantity' in as ? as.quantity : 'list' in as && as.list && 'quantity' in as.list ? as.list.quantity : undefined);
+  if (quantity && !isNumber(quantity) && !quantity.zero) {
+    const unit = shownIn(model, quantity);
+    const one = (n: number) => (isTime(quantity) ? timeText(n) : String(round(n / unit.size)));
+    const suffix = isTime(quantity) ? '' : ` ${unit.label === 'Length' ? '' : unit.label}`.trimEnd();
+    if (typeof value === 'number') return one(value) + suffix;
+    if (isMotion(value) && value.motion.scalar) return `moving to ${one(value.motion.points.at(-1)![0])}${suffix}`;
+    if (Array.isArray(value) && value.length && !isPoint(value) && value.every((x) => typeof x === 'number' || x === null)) return `[${value.map((x) => (x === null ? 'none' : one(x as number))).join(', ')}]${suffix}`;
+    if (isPoint(value) && 'list' in as!) return `[${value.map(one).join(', ')}]${suffix}`;
+  }
+  // A record shows each of its values in its own unit.
+  const record = as && 'thing' in as ? model.types.get(as.thing) : undefined;
+  if (record?.d === 'type' && record.fields && isObject(value) && !isRef(value) && !Object.keys(value).some((k) => model.keyFields.has(k))) {
+    return `{ ${Object.entries(value).map(([k, x]) => `${k}: ${showAs(model, x, knownField(model, as && 'thing' in as ? as.thing : undefined, k))}`).join('; ')} }`;
+  }
+  return show(value, model.keyFields);
+}
+
+// ------------------------------------------------------------------ checks
+
+interface Scope { vars: Map<string, Known>; self?: string }
+
+/**
+ * Follows every formula of the model and the scenario: finds what does not fit, turns written numbers into base
+ * units, and keeps what each expression measures (`model.measures`), for showing it.
+ */
+export function checkUnits(model: Model, finding: (subject: string, detail: string) => void): void {
+  new UnitCheck(model, finding).all();
+}
+
+class UnitCheck {
+  private where = '';
+  private readonly model: Model;
+  private readonly finding: (subject: string, detail: string) => void;
+
+  constructor(model: Model, finding: (subject: string, detail: string) => void) {
+    this.model = model;
+    this.finding = finding;
+  }
+
+  private say(detail: string): void { this.finding(this.where, detail); }
+
+  all(): void {
+    const { model } = this;
+    for (const [name, of] of model.units) {
+      this.where = `unit ${name}`;
+      if (Object.hasOwn(timeUnits, name) || Object.hasOwn(builtin, name)) this.say(`${name} is already a unit`);
+      else if (model.kinds.has(name) || model.types.has(name)) this.say(`${name} is also a type`);
+      else if (of && !unitOf(model, name)) this.say('is made of something that is not a unit');
+      else if (of && unitOf(model, name)!.moment) this.say('is made of moments; use Duration');
+    }
+    for (const kind of model.kinds.values()) {
+      for (const field of kind.fields) this.field(kind.name, field, kind.name);
+      for (const action of kind.actions.values()) {
+        this.where = `${kind.name}.${action.name}`;
+        const vars = new Map(action.params.map((param) => [param.name, this.declared(param.type)] as const));
+        this.steps(action.body, { vars, self: kind.name });
+      }
+      for (const rule of kind.rules) {
+        this.where = kind.name;
+        const scope = { vars: new Map(), self: kind.name };
+        this.infer(rule.cond, scope);
+        if (rule.delay) this.give(rule.delay, { quantity: duration }, scope);
+        this.steps(rule.body, scope);
+      }
+    }
+    for (const type of model.types.values()) if (type.d === 'type') for (const field of type.fields ?? []) this.field(type.name, field, type.name);
+    for (const message of model.messages.values()) if (!message.actor) for (const field of message.fields) this.field(message.name, field);
+    const nothing = (): Scope => ({ vars: new Map() });
+    for (const constraint of model.constraints) {
+      this.where = constraint.name;
+      this.infer(constraint.formula, nothing());
+    }
+    const instance = (thing: Instance) => {
+      for (const given of thing.fields) {
+        this.where = `${thing.name}.${given.name}`;
+        this.give(given.value, knownField(model, thing.kind, given.name), nothing());
+      }
+    };
+    model.instances.forEach(instance);
+    this.where = model.scenario.name;
+    if (model.scenario.until) this.give(model.scenario.until, { quantity: moment }, nothing());
+    for (const story of model.scenario.stories) {
+      this.where = `${story.name}, line ${story.at.line}`;
+      if (story.start) this.give(story.start, { quantity: moment }, nothing());
+      if (story.every) this.give(story.every, { quantity: duration }, nothing());
+      if (story.until) this.give(story.until, { quantity: moment }, nothing());
+      for (const line of story.lines) {
+        if (line.l === 'new') { instance(line.instance); continue; }
+        if (line.l === 'wait') { this.where = story.name; this.give(line.over, { quantity: duration }, nothing()); continue; }
+        this.where = `${story.name}, line ${line.at.line}`;
+        const fields = model.messages.get(line.message)?.fields;
+        const fits = fields?.length === line.values.length;
+        line.values.forEach((value, k) => this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined));
+      }
+    }
+  }
+
+  private field(owner: string, field: FieldDecl, self?: string): void {
+    this.where = `${owner}.${field.name}`;
+    const type = this.declared(field.type);
+    const scope: Scope = { vars: new Map(), self };
+    if (field.init) this.give(field.init, type, scope);
+    if (!field.mirrors) return;
+    if (type && 'map' in type) this.infer(field.mirrors, scope);
+    else this.give(field.mirrors, type, scope);
+  }
+
+  /** A type that is written down: every name in it must mean something, or nothing about it is checked. */
+  private declared(type: TypeRef): Known {
+    const { model } = this;
+    const visit = (t: TypeRef): void => {
+      if (t.t === 'optional' || t.t === 'list') visit(t.of);
+      if (t.t === 'map') { visit(t.key); visit(t.value); }
+      if (t.t === 'tuple') t.items.forEach(visit);
+      if (t.t === 'unit') for (const name of [...t.times, ...t.per]) if (!unitOf(model, name)) this.say(`${name} is not a unit`);
+      if (t.t === 'named' && !unitOf(model, t.name) && t.name !== 'Time' && !model.units.has(t.name) && !model.types.has(t.name) && !model.kinds.has(t.name) && !otherTypes.has(t.name)) this.say(`is ${t.name}, which is not defined`);
+    };
+    visit(type);
+    return known(model, type);
+  }
+
+  private steps(steps: Step[], scope: Scope): void {
+    for (const step of steps) switch (step.s) {
+      case 'move': {
+        this.give(step.to, this.infer(step.target, scope), scope);
+        if (step.along) this.infer(step.along, scope);
+        this.give(step.over, { quantity: duration }, scope);
+        break;
+      }
+      case 'wait': this.give(step.over, { quantity: duration }, scope); break;
+      case 'assign': this.give(step.value, this.infer(step.target, scope), scope, step.target.src); break;
+      case 'forall': {
+        const inner = this.bind(scope, step.name, this.item(this.infer(step.source, scope)));
+        if (step.where) this.infer(step.where, inner);
+        this.steps(step.body, inner);
+        break;
+      }
+      case 'emit': for (const arg of step.args) {
+        const field = this.model.messages.get(step.message)?.fields.find((f) => f.name === arg.name);
+        this.give(arg.value, known(this.model, field?.type), scope, `${step.message}.${arg.name}`);
+      }
+    }
+  }
+
+  private bind = (scope: Scope, name: string, value: Known): Scope => ({ ...scope, vars: new Map([...scope.vars, [name, value]]) });
+  private item(source: Known): Known {
+    if (!source) return undefined;
+    return 'list' in source ? source.list : 'map' in source ? source.map : 'kind' in source ? { thing: source.kind } : undefined;
+  }
+
+  /** Puts a value where something is expected. Numbers written without a unit there are in the unit of the place. */
+  private give(e: Expr, expected: Known, scope: Scope, what = ''): void {
+    if (!expected) { this.infer(e, scope); return; }
+    this.keep(e, expected);
+    if (e.k === 'if') {
+      this.infer(e.cond, scope);
+      this.give(e.then, expected, scope, what);
+      this.give(e.else, expected, scope, what);
+      return;
+    }
+    if ('list' in expected && e.k === 'list') { e.items.forEach((item) => this.give(item, expected.list, scope, what)); return; }
+    if ('list' in expected && e.k === 'map') {
+      const inner = this.bind(scope, e.name, this.item(this.infer(e.source, scope)));
+      if (e.where) this.infer(e.where, inner);
+      this.give(e.body, expected.list, inner, what);
+      return;
+    }
+    if ('thing' in expected && e.k === 'record') {
+      for (const { name, value } of e.fields) this.give(value, knownField(this.model, expected.thing, name), scope);
+      return;
+    }
+    if ('quantity' in expected && plain(e)) { scale(e, expected.quantity.size); return; }
+    const given = this.infer(e, scope);
+    this.keep(e, expected);
+    const [want, got] = [inside(expected), inside(given)];
+    if (want && got && ('list' in expected) === ('list' in given!) && !this.fits(want, got) && !(want.moment && got.written && isTime(got))) this.say(`${what ? `${what} ` : ''}is ${this.name(want)}; given ${this.name(got)}${what ? '' : ` (${e.src})`}`);
+  }
+
+  private name = (q: Quantity) => nameOf(this.model, q);
+  private fits = (a: Quantity, b: Quantity) => Boolean(a.zero || b.zero) || (sameMeasure(a, b) && Boolean(a.moment) === Boolean(b.moment));
+
+  private keep(e: Expr, value: Known): Known {
+    if (value) this.model.measures.set(e, value);
+    return value;
+  }
+
+  private infer(e: Expr, scope: Scope): Known { return this.keep(e, this.work(e, scope)); }
+
+  /** Two values that stand for the same kind of thing: compared, added, or one instead of the other. */
+  private alike(e: Expr, a: Known, b: Known, verb: string): Known {
+    if (!a || !b || !('quantity' in a) || !('quantity' in b)) return a && b && 'list' in a && 'list' in b ? a : undefined;
+    const [x, y] = [a.quantity, b.quantity];
+    if (x.zero) return b;
+    if (y.zero) return a;
+    if (!sameMeasure(x, y) || !this.fits(x, y)) {
+      if (isBare(x) || isBare(y)) this.say(`${e.src}: the number has no unit; the other is ${this.name(isBare(x) ? y : x)}`);
+      else this.say(`${e.src}: ${verb} ${this.name(x)} and ${this.name(y)}`);
+      return undefined;
+    }
+    return x.written ? b : a;
+  }
+
+  private work(e: Expr, scope: Scope): Known {
+    const { model } = this;
+    const one = (x: Expr) => this.infer(x, scope);
+    switch (e.k) {
+      case 'num': {
+        if (e.time) return { quantity: { ...duration, written: true } };
+        if (!e.unit) return { quantity: { ...number, written: true, zero: e.value === 0 } };
+        const unit = unitOf(model, e.unit);
+        if (!unit) { this.say(`${e.src}: ${e.unit} is not a unit`); return undefined; }
+        e.value *= unit.size;
+        delete e.unit;
+        return { quantity: { ...unit, written: true } };
+      }
+      case 'var': return scope.vars.get(e.name);
+      case 'name': return this.named(e.name, scope);
+      case 'member': {
+        const target = one(e.target);
+        if (e.field === 'time' && (e.target.k === 'firstTime' || (e.target.k === 'call' && e.target.fn === 'start'))) return { quantity: moment };
+        return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
+      }
+      case 'index': {
+        const target = one(e.target);
+        const index = one(e.index);
+        if (target && 'map' in target) return target.map;
+        if (!target || !('list' in target)) return undefined;
+        if (index && 'quantity' in index && !isNumber(index.quantity)) this.say(`${e.src}: a place in a list is a Number, not ${this.name(index.quantity)}`);
+        return target.list;
+      }
+      case 'unary': {
+        const value = one(e.e);
+        return e.op === '-' ? value : undefined;
+      }
+      case 'binary': return this.binary(e, scope);
+      case 'quant': case 'count': case 'map': {
+        const inner = this.bind(scope, e.name, this.item(one(e.source)));
+        if (e.where) this.infer(e.where, inner);
+        if (e.k === 'count') return { quantity: number };
+        const body = this.infer(e.body, inner);
+        return e.k === 'map' ? { list: body } : undefined;
+      }
+      case 'let': return this.infer(e.body, this.bind(scope, e.name, one(e.value)));
+      case 'if': {
+        one(e.cond);
+        const [a, b] = [one(e.then), one(e.else)];
+        if (e.then.k === 'none') return b;
+        if (e.else.k === 'none') return a;
+        return this.alike(e, a, b, 'is either');
+      }
+      case 'at': one(e.when); return one(e.e);
+      case 'is': case 'firstTime': one(e.e); return undefined;
+      case 'prefix': one(e.left); one(e.right); return undefined;
+      case 'tuple': e.items.forEach(one); return undefined;
+      case 'list': {
+        const items = e.items.map(one);
+        return { list: items.length ? items.reduce((a, b) => this.alike(e, a, b, 'holds')) : undefined };
+      }
+      case 'record': e.fields.forEach((f) => one(f.value)); return undefined;
+      case 'call': return this.call(e, scope);
+      default: return undefined;
+    }
+  }
+
+  private binary(e: Extract<Expr, { k: 'binary' }>, scope: Scope): Known {
+    if (e.op === '*' || e.op === '/') for (const side of [e.left, e.right]) this.unitAlone(side, scope);
+    const [a, b] = [this.infer(e.left, scope), this.infer(e.right, scope)];
+    if (e.op === 'and' || e.op === 'or' || e.op === '=>' || e.op === 'in') return undefined;
+    if (!a || !b || !('quantity' in a) || !('quantity' in b)) return undefined;
+    const [x, y] = [a.quantity, b.quantity];
+    const written = x.written && y.written;
+    switch (e.op) {
+      case '*': return { quantity: times({ ...x, moment: false }, { ...y, moment: false }, 1) };
+      case '/': return { quantity: times({ ...x, moment: false }, { ...y, moment: false }, -1) };
+      case '+': case '-': {
+        if (x.zero || y.zero || !sameMeasure(x, y) || !isTime(x)) {
+          const sum = this.alike(e, a, b, e.op === '+' ? 'adds' : 'subtracts');
+          return sum && 'quantity' in sum ? { quantity: { ...sum.quantity, written, zero: false } } : undefined;
+        }
+        if (written) return { quantity: { ...duration, written } };
+        if (e.op === '+' && x.moment && y.moment) { this.say(`${e.src}: adds two moments`); return undefined; }
+        if (e.op === '-' && y.moment && !x.moment) { this.say(`${e.src}: takes a moment from a Duration`); return undefined; }
+        return { quantity: (e.op === '+' ? x.moment || y.moment : x.moment && !y.moment) ? moment : duration };
+      }
+      default: this.alike(e, a, b, 'compares'); return undefined;
+    }
+  }
+
+  private call(e: Extract<Expr, { k: 'call' }>, scope: Scope): Known {
+    const args = e.args.map((arg) => this.infer(arg, scope));
+    switch (e.fn) {
+      case 'now': return { quantity: moment };
+      case 'length': return { quantity: number };
+      case 'distance': case 'distanceToPath': case 'pathLength': return { quantity: builtin.Length };
+      case 'abs': return args[0];
+      case 'floor': {
+        // 1.5h is 90min: what is left of it depends on the unit.
+        if (args[0] && 'quantity' in args[0] && !isNumber(args[0].quantity)) this.say(`${e.src}: whole what? Divide ${this.name(args[0].quantity)} by a unit first`);
+        return { quantity: number };
+      }
+      case 'first': case 'last': return this.item(args[0]);
+      case 'sum': {
+        const item = this.item(args[0]);
+        if (!item || !('quantity' in item)) return undefined;
+        if (item.quantity.moment) this.say(`${e.src}: adds moments`);
+        return item;
+      }
+      case 'min': case 'max': return args.length === 1 ? this.item(args[0]) : args.reduce((a, b) => this.alike(e, a, b, 'compares'));
+      default: return undefined;
+    }
+  }
+
+  /** `25 EUR / MWh`: a unit in a formula is one of it. A thing or a field of that name comes first. */
+  private unitAlone(e: Expr, scope: Scope): void {
+    if (e.k !== 'name' || this.named(e.name, scope) || scope.vars.has(e.name)) return;
+    if (!this.model.units.has(e.name) && !Object.hasOwn(timeUnits, e.name)) return;
+    const unit = e.name;
+    Object.assign(e, { k: 'num', value: 1, unit });
+  }
+
+  /** In the order in which the runtime looks for a name. */
+  private named(name: string, scope: Scope): Known {
+    const { model } = this;
+    if (scope.vars.has(name)) return scope.vars.get(name);
+    if (name === 'self') return scope.self ? { thing: scope.self } : undefined;
+    const own = scope.self ? fieldType(model, scope.self, name) : undefined;
+    if (own) return known(model, own);
+    const kind = model.instances.find((instance) => instance.name === name)?.kind ?? model.created.get(name);
+    if (kind) return { thing: kind };
+    return model.kinds.has(name) ? { kind: name } : undefined;
+  }
+}
+
+/** Types that are no numbers, and that the language has. */
+const otherTypes = new Set(['Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
+
+const inside = (value: Known): Quantity | undefined => (value && 'quantity' in value ? value.quantity : value && 'list' in value ? inside(value.list) : undefined);
+
+/** Only written numbers without units: `-2.5`, `2 * 3`. */
+function plain(e: Expr): boolean {
+  if (e.k === 'num') return !e.time && !e.unit;
+  if (e.k === 'unary') return e.op === '-' && plain(e.e);
+  return e.k === 'binary' && ['+', '-', '*', '/'].includes(e.op) && plain(e.left) && plain(e.right);
+}
+
+function scale(e: Expr, size: number): void {
+  if (e.k === 'num') e.value *= size;
+  else if (e.k === 'unary') scale(e.e, size);
+  else if (e.k === 'binary') {
+    scale(e.left, size);
+    if (e.op === '+' || e.op === '-') scale(e.right, size);
+  }
+}
+
+/** In a story, `10 Lamp` is two values (the lamp, and how many), and `10 MWh` is one. */
+export function splitCounts(model: Model): void {
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
+    line.values = line.values.flatMap((value): Expr[] => {
+      if (value.k !== 'num' || !value.unit || model.units.has(value.unit)) return [value];
+      return [{ k: 'name', name: value.unit, src: value.unit }, { k: 'num', value: value.value, src: String(value.value) }];
+    });
+  }
+}
+
+/** A value kept in a field of a thing, as text. */
+export const showField = (model: Model, kind: string | undefined, field: string, value: Value): string => showAs(model, value, knownField(model, kind, field));

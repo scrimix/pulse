@@ -245,8 +245,8 @@ system Restaurant {
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity Booking { table: id Table; begins: Number; ends: Number; }
-    message AskForTable { begins: Number; ends: Number; }
+    entity Booking { table: id Table; begins: Time; ends: Time; }
+    message AskForTable { begins: Time; ends: Time; }
     message Booked { table: id Table; }
   }
 
@@ -523,14 +523,17 @@ Each element makes you answer a question about the real system. An answer you do
 | Element | What it is | What to ask about reality | Example |
 |---|---|---|---|
 | `knowledge` | A subject: the things, states and messages that belong together. | Do the people who do this work use these words, and mean this by them? | `knowledge Orders { … }` |
-| `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: Number; status: lifecycle; }` |
+| `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: EUR; status: lifecycle; }` |
+| `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
 | `module` | A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
-| `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: Number; state charge: Number; }` |
+| `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario. | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
+
+Numbers with units convert by themselves: `power * 15min` is an energy, and `charge / power` a length of time. Pulse reports where they don't fit, such as MW added to MWh, or sent where MWh is expected. `Time` is a moment and `Duration` a length of time. A number written into a field is in the unit of the field (`capacity: 6;`); in a formula it needs its own (`missing <= 0.01 MWh`). `Number` is for counts, and for what you haven't decided yet.
 
 A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. `receives` and `sends` list the messages it can be told and can tell. Both are optional. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 

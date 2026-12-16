@@ -3,7 +3,8 @@
 import type { SourceLocation } from './lexer.ts';
 
 export type Expr = (
-  | { k: 'num'; value: number }
+  /** `time`: written as a time (`15min`), in seconds. `unit`: the model's own (`6 MWh`); checking the units makes `value` one in base units. */
+  | { k: 'num'; value: number; time?: boolean; unit?: string }
   | { k: 'str'; value: string }
   | { k: 'name'; name: string }
   | { k: 'var'; name: string }
@@ -38,6 +39,8 @@ export type TypeRef =
   | { t: 'tuple'; items: TypeRef[] }
   /** `id Order`: which order, without what is in it. */
   | { t: 'id'; of: string }
+  /** `EUR / MWh`: worked out from units. One unit on its own is `named`. */
+  | { t: 'unit'; times: string[]; per: string[] }
   | { t: 'symbol' };
 
 export type Step = (
@@ -75,6 +78,8 @@ export interface Transition { from: string; to: string; on: string; src: string;
 export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
   | { d: 'enum'; values: string[] }
+  /** `unit MW;`, or `unit MWh = MW * h;`, made of others. */
+  | { d: 'unit'; of?: TypeRef }
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; body: Decl[] }

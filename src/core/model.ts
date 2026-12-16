@@ -4,6 +4,7 @@ import type {
   ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
+import { checkUnits, measureKey, splitCounts, type Known } from './units.ts';
 
 export type KindTag = 'node' | 'device' | 'entity';
 
@@ -65,6 +66,10 @@ export interface Model {
   name: string;
   kinds: Map<string, Kind>;
   types: Map<string, Decl & ({ d: 'type' } | { d: 'enum' })>;
+  /** The units it declares, and what they are made of (`MW * h`). */
+  units: Map<string, TypeRef | undefined>;
+  /** What an expression measures, as far as that can be told: for showing its value in the right unit. */
+  measures: WeakMap<Expr, NonNullable<Known>>;
   domains: Map<string, DomainDef>;
   /** Data items: who writes what. */
   data: Map<string, DataItem>;
@@ -90,7 +95,7 @@ export interface Model {
   findings: Finding[];
 }
 
-export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
+export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Time', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
 const supertypes: Record<KindTag, string> = { node: 'Node', device: 'Device', entity: 'Entity' };
 
 export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string): Model {
@@ -99,6 +104,8 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     name: system.name,
     kinds: new Map(),
     types: new Map(),
+    units: new Map(),
+    measures: new WeakMap(),
     domains: new Map(),
     data: new Map(),
     modules: new Map(),
@@ -131,6 +138,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
+      case 'unit': model.units.set(decl.name, decl.of); break;
       case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
@@ -177,7 +185,9 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     const [kind, field] = name.split('.');
     return (field && there(name) ? itemFor(model, kind, field) : undefined)?.name ?? name;
   }))];
+  splitCounts(model);
   playedFlows(model);
+  checkUnits(model, (subject, detail) => model.findings.push({ kind: 'model', subject, detail }));
   check(model);
   return model;
 }
@@ -191,7 +201,7 @@ function valueType(model: Model, value: Expr): TypeRef {
   // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
   if ((value.k === 'unary' && value.op === '-') || (value.k === 'binary' && ['+', '-', '*', '/'].includes(value.op))) {
     const number: TypeRef = { t: 'named', name: 'Number' };
-    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => fits(model, number, valueType(model, part))) ? number : { t: 'symbol' };
+    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'symbol' };
   }
   if (value.k === 'call' && ['now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
   if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'symbol' };
@@ -279,6 +289,8 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
 /** Are these the same type, seen through aliases (`type Price = Number`)? */
 function sameType(model: Model, a: TypeRef, b: TypeRef): boolean {
   const plain = (type: TypeRef): string => {
+    const measure = measureKey(model, type);
+    if (measure !== undefined) return `number ${measure}`;
     if (type.t === 'id') return type.of;
     if (type.t === 'optional') return plain(type.of);
     if (type.t !== 'named') return type.t;
@@ -356,8 +368,9 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'optional': case 'list': return typeNames(model, type.of, into, seen);
     case 'map': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
-    case 'symbol': case 'id': return into;
+    case 'symbol': case 'id': case 'unit': return into;
     case 'named': {
+      if (model.units.has(type.name)) return into;
       if (builtinTypes.has(type.name) && !['Node', 'Location'].includes(type.name)) return into;
       into.add(type.name);
       if (type.name === 'Location') into.add('Node');
@@ -484,7 +497,7 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     if (!actor && sender?.tag === 'device' && says(sender).size && !says(sender).has(line.message)) finding(where, `${sender.name} never says ${line.message}; it says ${[...says(sender)].join(', ')}`);
     if (fields.length !== line.values.length) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
     else fields.forEach((field, k) => {
-      const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : refersTo(type));
+      const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
       const check = (type: TypeRef, value: Expr) => {
         // A list that is written out (`[lower, upper]`) is checked one by one.
         if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
@@ -494,6 +507,8 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
           return;
         }
         const given = valueType(model, value);
+        // Whether it is the right number is checked with the units.
+        if (measureKey(model, type) !== undefined && measureKey(model, given) !== undefined) return;
         if (!fits(model, type, given)) finding(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
       };
       check(field.type, line.values[k]);

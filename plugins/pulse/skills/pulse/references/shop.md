@@ -19,14 +19,14 @@ Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own.
 ```pulse
 // Paying by card: the bank first holds the money, and the shop takes it when the order ships.
 knowledge CardPayment {
-  entity Payment { order: id Order; amount: Number; status: lifecycle; }
+  entity Payment { order: id Order; amount: EUR; status: lifecycle; }
   lifecycle Payment {
     NotAsked -> Asked on HoldMoney;
     Asked -> Held on MoneyHeld;
     Asked -> Refused on HoldRefused;
     Held -> Taken on MoneyTaken;
   }
-  message HoldMoney { order: id Order; amount: Number; }
+  message HoldMoney { order: id Order; amount: EUR; }
   message MoneyHeld { order: id Order; }
   message HoldRefused { order: id Order; reason: Text; }
   message MoneyTaken { order: id Order; }
