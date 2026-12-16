@@ -43,27 +43,40 @@ function speedOptions() {
   ($('speed') as HTMLSelectElement).innerHTML = READING.map((s) => `<option value="${1 / s}"${s === reading ? ' selected' : ''}>${s} s per message</option>`).join('');
 }
 
-/** The distinct times at which something is said, from 0 to the end of the run: playback moves through them at a steady pace. */
-let steps: number[] = [];
-/** A run opens with a step of its own before the first message: who and what is there, and nothing said yet. */
+/**
+ * The events a reader follows, one step each, also when several share a time. Playback moves through them at a
+ * steady pace. A run opens with a step of its own: who and what is there, and nothing said yet.
+ */
+let steps: { time: number; index: number }[] = [];
 const BEFORE = -1;
 
-/** Position in steps (fractional) for a time, and back. */
-function stepOf(time: number) {
-  let lo = 0, hi = steps.length - 1;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (steps[mid] <= time) lo = mid; else hi = mid; }
-  const span = steps[hi] - steps[lo];
-  return lo + (span > 0 ? Math.min(1, (time - steps[lo]) / span) : 0);
+/** The last step that is not after this event or time. */
+const stepBefore = (is: (step: { time: number; index: number }) => boolean) => Math.max(0, steps.findLastIndex(is));
+/** A time's place between a step and the next. */
+function within(step: number, time: number) {
+  const span = (steps[step + 1]?.time ?? 0) - steps[step].time;
+  return span > 0 ? Math.max(0, Math.min(0.999, (time - steps[step].time) / span)) : 0;
 }
-function timeOf(step: number) {
-  if (steps.length < 2) return 0;
-  step = Math.max(0, Math.min(steps.length - 1, step));
-  const i = Math.min(Math.floor(step), steps.length - 2), frac = step - i;
-  return steps[i] + frac * (steps[i + 1] - steps[i]);
+/** The position (in steps, fractional) of a time, or of an event and a time. */
+function positionOf(time: number, index?: number) {
+  const step = stepBefore((s) => (index === undefined ? s.time <= time : s.index <= index));
+  return step + within(step, time);
 }
 
 let run!: Run;
-let t = 0;
+/** Where the player is: the position in steps, the simulated time there, and the last event that has happened. */
+let position = 0;
+let t = BEFORE;
+let now = 0;
+
+/** Goes to a position. `index`: the event asked for, when others happen at the same time. */
+function moveTo(next: number, index?: number) {
+  position = Math.max(0, Math.min(steps.length - 1, next));
+  const step = Math.floor(position);
+  const after = steps[step + 1];
+  t = steps[step].time + (after ? (position - step) * (after.time - steps[step].time) : 0);
+  now = index ?? Math.max(steps[step].index, run.events.findLastIndex((e) => e.time <= t && (!after || e.index < after.index)));
+}
 let playing = false;
 let last = 0;
 /** Modules to light up while the pointer is on one. */
@@ -71,9 +84,8 @@ let focus: string[] = [];
 
 function load(name: string) {
   run = simulate(compile(sources, name));
-  t = BEFORE;
-  $('scenario-doc').textContent = run.model.scenario.doc;
-  steps = [...new Set([BEFORE, 0, ...run.events.filter(isTold).map((e) => e.time).filter((x) => x > 0 && x < run.until), run.until])];
+  steps = [{ time: BEFORE, index: 0 }, ...run.events.filter((e) => isTold(e) && e.index > 0)];
+  moveTo(0);
   // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
   ($('time') as HTMLInputElement).max = String(steps.length - 1);
   speedOptions();
@@ -84,14 +96,13 @@ function load(name: string) {
   $('world').classList.toggle('map', ($('show-map') as HTMLInputElement).checked);
   renderMarkers();
   $('knowledge-table').innerHTML = knowledgeTable(run);
-  renderAlertList();
-  renderFindings();
   renderTrace();
   frame();
 }
 
 function renderMarkers() {
-  const pct = (time: number) => `${(stepOf(time) / Math.max(1, steps.length - 1)) * 100}%`;
+  const pct = (time: number, index?: number) => `${(positionOf(time, index) / Math.max(1, steps.length - 1)) * 100}%`;
+  const at = (time: number, index: number) => `style="left:${pct(time, index)}" data-t="${time}" data-i="${index}"`;
   // Day boundaries, so the squeezed quiet stretches stay visible.
   const days = run.until >= 2 * 86400 ? Array.from({ length: Math.floor(run.until / 86400) }, (_, k) => (k + 1) * 86400) : [];
   $('markers').classList.toggle('with-days', days.length > 0);
@@ -99,7 +110,7 @@ function renderMarkers() {
   const labelled = (all: number[]) => {
     let lastAt = -1;
     return all.filter((d) => {
-      const at = stepOf(d) / Math.max(1, steps.length - 1);
+      const at = positionOf(d) / Math.max(1, steps.length - 1);
       if (lastAt >= 0 && at - lastAt < 0.03) return false;
       lastAt = at;
       return true;
@@ -107,41 +118,16 @@ function renderMarkers() {
   };
   $('markers').innerHTML = [
     ...labelled(days).map((d) => `<b class="day" style="left:${pct(d)}" data-t="${d}">${d / 86400}d</b>`),
-    ...run.violations.map((v) => `<i class="constraint" style="left:${pct(v.start.time)}" data-t="${v.start.time}" title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
-    ...run.knowledgeViolations.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
-    ...badTransitions().map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
-    ...run.driftDecisions.map((v) => `<i class="knowledge" style="left:${pct(v.time)}" data-t="${v.time}" title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
-    ...run.stuck.map((v) => `<i class="constraint" style="left:${pct(v.since)}" data-t="${v.since}" title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
+    ...run.violations.map((v) => `<i class="constraint" ${at(v.start.time, v.start.moment)} title="${esc(`${v.constraint} [${v.key}] at ${fmt(v.start.time)}`)}"></i>`),
+    ...run.knowledgeViolations.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...badTransitions().map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
+    ...run.driftDecisions.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...run.stuck.map((v) => `<i class="constraint" ${at(v.since, v.event)} title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
   ].join('');
 }
 
 const badTransitions = () => run.transitions.filter((x) => x.problems.length);
 const transitionText = (v: Run['transitions'][number]) => `${v.entity}: ${show(v.from)} → ${show(v.to)}`;
-
-function renderAlertList() {
-  const count = run.violations.length + run.knowledgeViolations.length + badTransitions().length + run.driftDecisions.length + run.stuck.length;
-  $('alert-count').textContent = count ? String(count) : '';
-  const constraint = run.violations.map((v) => `<div class="item constraint" data-t="${v.start.time}">
-    <b>${esc(v.constraint)}</b> <small>${esc(v.kind)}</small> [${esc(v.key)}] <span class="when">${fmt(v.start.time)}–${v.end ? fmt(v.end.time) : 'end'}</span><br>${esc(v.detail)}</div>`);
-  const knowledge = run.knowledgeViolations.map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(v.module)}</b> <small>outside declared knowledge</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.problems.map(esc).join('<br>')}</div>`);
-  const lifecycle = badTransitions().map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(transitionText(v))}</b> <small>status</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule ?? '')}<br>${v.problems.map(esc).join('<br>')}</div>`);
-  const decided = run.driftDecisions.map((v) => `<div class="item knowledge" data-t="${v.time}">
-    <b>${esc(v.module)}</b> <small>used a wrong copy</small> <span class="when">${fmt(v.time)}</span><br>${esc(v.rule)}<br>${v.drifts.map(esc).join('<br>')}</div>`);
-  const stuck = run.stuck.map((v) => `<div class="item constraint" data-t="${v.since}">
-    <b>${esc(v.story)}</b> <small>still waiting</small> <span class="when">${fmt(v.since)}–end</span><br>${esc(v.line)}${v.held.length ? `<br>not started: ${esc(v.held.join(', '))}` : ''}</div>`);
-  const drift = run.drifts.map((d) => `<div class="item" data-t="${d.start.time}">
-    <b>${esc(`${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`)}</b> <small>drift</small> <span class="when">${fmt(d.start.time)}–${d.end ? fmt(d.end.time) : 'end'}</span><br>believed ${esc(show(d.believed, run.model.keyFields))}, modelled world ${esc(show(d.actual, run.model.keyFields))}</div>`);
-  $('tab-alerts').innerHTML = [...constraint, ...stuck, ...knowledge, ...lifecycle, ...decided, ...drift].join('') || '<p class="muted">No alerts in this run.</p>';
-}
-
-function renderFindings() {
-  $('finding-count').textContent = run.model.findings.length ? String(run.model.findings.length) : '';
-  $('tab-findings').innerHTML = run.model.findings.length
-    ? run.model.findings.map((f) => `<div class="item knowledge"><b>${esc(f.kind)}</b> ${esc(f.subject)}: ${esc(f.detail)}</div>`).join('')
-    : '<p class="muted">No static findings.</p>';
-}
 
 /** Who an event is about: sender → receiver for a message, else the module or device. */
 function who(e: Run['events'][number]) {
@@ -152,54 +138,55 @@ function who(e: Run['events'][number]) {
 }
 let messageById = new Map<number, Run['messages'][number]>();
 
+/** What happens, in order, each with what went wrong there. What is wrong before anything happens is with the start. */
 function renderTrace() {
   messageById = new Map(run.messages.map((m) => [m.id, m]));
   $('count').textContent = String(run.events.length);
   $('tab-trace').innerHTML = run.events.map((e) => {
     const flags = [
-      ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] ${esc(v.detail)}</div>`),
+      ...(e.index ? [] : run.model.findings).map((f) => `<div class="odd">? ${esc(f.subject)}: ${esc(f.detail)}</div>`),
+      ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${esc(v.detail)}</div>`),
+      ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev" data-t="${e.kind === 'start' ? BEFORE : e.time}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="k-${e.kind}">${e.kind}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
+    return `<div class="ev${isTold(e) ? '' : ' device'}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
 }
 
-/** Alerts on the floor: constraint violations while they last, knowledge violations for a while. */
+/** Alerts over the view: constraint violations while they last, knowledge violations for a while. */
 function renderAlerts() {
-  const active = run.violations.filter((v) => v.start.time <= t && (!v.end || v.end.time > t));
-  const recent = run.knowledgeViolations.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
-  const transitions = badTransitions().filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
-  const decided = run.driftDecisions.filter((v) => v.time <= t && t - v.time < KNOWLEDGE_ALERT);
+  const active = run.violations.filter((v) => v.start.time <= t && v.start.moment <= now && (!v.end || v.end.time > t || v.end.moment > now));
+  const recent = run.knowledgeViolations.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
+  const transitions = badTransitions().filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
+  const decided = run.driftDecisions.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   // One box for each constraint, however many things break it.
   const broken = new Map<string, typeof active>();
   for (const v of active) broken.set(v.constraint, [...(broken.get(v.constraint) ?? []), v]);
   $('alerts').innerHTML = [
-    ...run.stuck.filter((v) => v.since <= t).map((v) => `<div class="alert" data-t="${v.since}"><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
-    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}"><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
-    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
-    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
+    ...run.stuck.filter((v) => v.event <= now).map((v) => `<div class="alert" data-t="${v.since}" data-i="${v.event}"><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
+    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
+    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
+    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
 
 function frame() {
-  ($('time') as HTMLInputElement).value = String(stepOf(t));
+  ($('time') as HTMLInputElement).value = String(position);
   if (open.includes('floor')) renderLive(run, $<SVGSVGElement>('world'), t);
-  if (open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus);
+  if (open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus, now, position % 1);
   if (open.includes('state')) showState();
   if (open.includes('code')) showPlayedLine();
   renderAlerts();
-  let now = t < 0 ? 0 : -1; // the start itself
-  for (const e of run.events) if (e.time <= t) now = e.index;
   $('clock').textContent = `${t < 0 ? 'start' : fmt(t)} · ${now + 1}/${run.events.length} events`;
   for (const el of $('tab-trace').children) {
     const i = Number((el as HTMLElement).dataset.i);
     el.classList.toggle('future', i > now);
     el.classList.toggle('now', i === now);
   }
-  followTrace(now);
+  followTrace();
 }
 
 // The trace follows the current event like a chat: the newest row stays at the bottom, until the
@@ -212,11 +199,11 @@ function nowGap() {
   const row = box.querySelector<HTMLElement>('.ev.now') ?? box.firstElementChild as HTMLElement | null;
   return row ? row.offsetTop + row.offsetHeight - (box.scrollTop + box.clientHeight) : 0;
 }
-function followTrace(now: number) {
+function followTrace() {
   const box = $('tab-trace');
   $('follow').hidden = following || box.hidden;
   if (!following || box.hidden) return;
-  const row = now >= 0 ? box.querySelector<HTMLElement>('.ev.now') : null;
+  const row = box.querySelector<HTMLElement>('.ev.now');
   const top = row ? Math.max(0, row.offsetTop + row.offsetHeight - box.clientHeight + 4) : 0;
   if (Math.abs(box.scrollTop - top) > 1) {
     autoScroll = true;
@@ -235,10 +222,10 @@ function tick(stamp: number) {
   const speed = Number(($('speed') as HTMLSelectElement).value) || 1 / READ;
   // A frame's timestamp can be earlier than the click that started playing.
   const dt = Math.max(0, (stamp - last) / 1000);
-  t = Math.min(run.until, timeOf(stepOf(t) + dt * speed));
+  moveTo(position + dt * speed);
   last = stamp;
   frame();
-  if (t >= run.until) {
+  if (position >= steps.length - 1) {
     pause();
     return;
   }
@@ -253,9 +240,8 @@ function pause() {
 /** One event on or back, and stay there: stepping is for reading. */
 function jump(direction: 1 | -1) {
   pause();
-  const times = [...new Set([BEFORE, ...run.events.filter(isTold).map((e) => e.time)])];
-  const next = direction > 0 ? times.find((x) => x > t + 1e-9) : times.reverse().find((x) => x < t - 1e-9);
-  t = next ?? t;
+  const next = direction > 0 ? steps.findIndex((s) => s.index > now) : steps.findLastIndex((s) => s.index < now);
+  if (next >= 0) moveTo(next, steps[next].index);
   frame();
 }
 
@@ -263,8 +249,8 @@ function jump(direction: 1 | -1) {
 let shownEvent: Run['events'][number] | undefined;
 function showState() {
   const el = $('state');
-  renderState(run, el, t);
-  const event = run.events.filter((e) => e.time <= t).at(-1);
+  renderState(run, el, t, now);
+  const event = run.events[now];
   if (event === shownEvent) return;
   shownEvent = event;
   el.querySelector('td.recent')?.closest('tr')?.scrollIntoView({ block: 'nearest' });
@@ -290,7 +276,7 @@ $('code-files').addEventListener('click', (e) => {
 });
 /** Marks the line of the scenario that was said last, and brings it into sight when it changes. */
 function showPlayedLine() {
-  const line = codeFile === 'scenarios' ? run.events.filter((e) => e.time <= t && isTold(e)).at(-1)?.line : undefined;
+  const line = codeFile === 'scenarios' ? run.events.slice(0, now + 1).filter(isTold).at(-1)?.line : undefined;
   if (line === shownLine) return;
   shownLine = line;
   $('code-text').querySelector('.now')?.classList.remove('now');
@@ -320,10 +306,8 @@ function openViews(next: View[]) {
     if (!view) return;
     const stage = pane.querySelector('.stage')!;
     if (el[view].parentElement !== stage) stage.prepend(el[view]);
-    const docEl = pane.querySelector<HTMLElement>('.view-doc')!;
-    docEl.textContent = docEl.title = VIEW_DOC[view];
     if (view === 'floor') pane.querySelector('figcaption')!.append($('floor-options'));
-    pane.querySelector('.views')!.innerHTML = viewsThere().map((v) => `<button data-view="${v}" type="button"${v === view ? ' class="on"' : ''}>${VIEW_NAME[v]}</button>`).join('')
+    pane.querySelector('.views')!.innerHTML = viewsThere().map((v) => `<button data-view="${v}" type="button" title="${VIEW_DOC[v]}"${v === view ? ' class="on"' : ''}>${VIEW_NAME[v]}</button>`).join('')
       + (open.length > 1 ? '<button data-pane="close" class="pane-button" type="button" title="Close this side">×</button>' : '<button data-pane="split" class="pane-button" type="button" title="Open another view beside this one">Side by side</button>');
   });
   $('split-v').hidden = open.length < 2;
@@ -351,7 +335,7 @@ const select = $('scenario') as HTMLSelectElement;
 /** Says what is wrong instead of showing a run: a file that does not parse, or no models at all. */
 function broken(why: unknown) {
   document.body.classList.toggle('broken', why !== undefined);
-  if (why !== undefined) $('scenario-doc').textContent = why instanceof Error ? why.message : String(why);
+  $('load-error').textContent = why === undefined ? '' : why instanceof Error ? why.message : String(why);
 }
 function tryLoad(name: string) {
   try { load(name); broken(undefined); } catch (error) { broken(error); }
@@ -382,7 +366,7 @@ $('speed').addEventListener('change', () => {
 const help = $('help') as HTMLDialogElement;
 function showHelp(page: number) {
   $('help-pages').innerHTML = HELP.map(({ title }, k) => `<button type="button" data-page="${k}"${k === page ? ' class="on"' : ''}>${title}</button>`).join('')
-    + '<button type="button" id="help-close">Close</button>';
+    + '<button type="button" id="help-close" title="Close (Esc)" aria-label="Close">×</button>';
   $('help-text').innerHTML = HELP[page].page;
   for (const code of $('help-text').querySelectorAll('pre, code, i')) code.innerHTML = highlight(code.textContent!);
   $('help-text').scrollTop = 0;
@@ -420,7 +404,7 @@ document.addEventListener('keydown', (e) => {
 });
 $('prev').addEventListener('click', () => jump(-1));
 $('next').addEventListener('click', () => jump(1));
-$('time').addEventListener('input', (e) => { t = timeOf(Number((e.target as HTMLInputElement).value)); frame(); });
+$('time').addEventListener('input', (e) => { moveTo(Number((e.target as HTMLInputElement).value)); frame(); });
 $('show-map').addEventListener('change', (e) => $('world').classList.toggle('map', (e.target as HTMLInputElement).checked));
 for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav button')) {
   button.addEventListener('click', () => {
@@ -431,7 +415,13 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav but
 }
 document.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest<HTMLElement>('[data-t]');
-  if (target && !target.closest('select')) { t = Number(target.dataset.t); frame(); }
+  if (target && !target.closest('select')) {
+    const [time, index] = [Number(target.dataset.t), target.dataset.i === undefined ? undefined : Number(target.dataset.i)];
+    moveTo(positionOf(time, index), index);
+    // A marker or an alert brings its line in the trace into sight.
+    if (!target.closest('#tab-trace')) following = true;
+    frame();
+  }
 });
 
 // The data flow view draws in screen pixels, so redraw it when its pane changes size.
@@ -441,7 +431,7 @@ new ResizeObserver(() => { if (run && open.includes('dataflow')) frame(); }).obs
 function setFocus(next: string[]) {
   if (next.join('|') === focus.join('|')) return;
   focus = next;
-  if (run && open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus);
+  if (run && open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus, now, position % 1);
 }
 $('dataflow').addEventListener('mouseover', (e) => {
   const m = (e.target as Element).closest<SVGElement>('[data-module]')?.dataset.module;

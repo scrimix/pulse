@@ -3,7 +3,7 @@
 // the model says the world is.
 
 import { itemFor } from '../core/model.ts';
-import { fieldAt, isTold, type Run, type State } from '../core/runtime.ts';
+import { fieldAt, isTold, viewAt, type Run, type State, type Violation } from '../core/runtime.ts';
 import { isRef, show, type Value } from '../core/values.ts';
 import { showList } from './stories.ts';
 
@@ -51,19 +51,20 @@ function sectionsOf(run: Run): Map<string, Table[]> {
 
 const ownerName = (run: Run, owner: string) => (run.model.modules.has(owner) ? owner : owner === 'world' ? 'The modelled world' : owner || 'Written by no module');
 
-export function renderState(run: Run, el: HTMLElement, t: number): void {
+/** `last`: the last event that has happened, when several share the time. */
+export function renderState(run: Run, el: HTMLElement, t: number, last = Infinity): void {
   const { model } = run;
-  let current = run.views[0];
-  for (const v of run.views) if (v.time <= t + 1e-9) current = v;
-  const past = run.events.filter((e) => e.time <= t + 1e-9);
+  const current = viewAt(run, t, last);
+  const past = run.events.filter((e) => e.time <= t + 1e-9 && e.index <= last);
   const event = past.filter(isTold).at(-1);
   // What this message changed, and what devices did since.
   const changes = new Map<string, Value>();
   for (const e of past.slice(event?.index ?? 0)) for (const w of e.writes) if (!changes.has(`${w.entity}.${w.field}`)) changes.set(`${w.entity}.${w.field}`, w.before);
   const named = new Set(event?.message !== undefined ? Object.values(run.messages[event.message].payload).flatMap((v) => (isRef(v) ? [v.ref] : [])) : []);
-  const broken = new Set(run.violations.filter((v) => v.start.time <= t && (!v.end || v.end.time > t)).map((v) => v.key));
+  const lasts = ({ start, end }: Pick<Violation, 'start' | 'end'>) => start.time <= t && start.moment <= last && (!end || end.time > t || end.moment > last);
+  const broken = new Set(run.violations.filter(lasts).map((v) => v.key));
   const drift = new Map<string, string>();
-  for (const d of run.drifts) if (d.start.time <= t && (!d.end || d.end.time > t)) drift.set(`${d.entity}.${d.field}`, show(d.actual, model.keyFields));
+  for (const d of run.drifts) if (lasts(d)) drift.set(`${d.entity}.${d.field}`, show(d.actual, model.keyFields));
 
   const tableHtml = ({ kind, fields, ids, widths }: Table): string => {
     const things = ids.filter((id) => current.state.has(id));
@@ -72,7 +73,7 @@ export function renderState(run: Run, el: HTMLElement, t: number): void {
     const body = things.map((id) => {
       const cells = fields.map((f) => {
         const key = `${id}.${f}`;
-        const value = fieldAt(run, id, f, t);
+        const value = fieldAt(run, id, f, t, last);
         const text = changes.has(key) ? changeText(run, changes.get(key)!, value, current.state) : valueText(run, value, current.state);
         const cls = [changes.has(key) ? 'recent' : '', drift.has(key) ? 'drift' : ''].join(' ').trim();
         return `<td class="${cls}" title="${esc(key)}"><span>${esc(text)}</span>${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;

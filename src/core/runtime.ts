@@ -1708,11 +1708,11 @@ function freeVars(e: Expr, into = new Set<string>()): Set<string> {
 /** What a reader follows: what is said and what comes into being, not each step of a device in between. */
 export const isTold = (event: TraceEvent): boolean => event.kind !== 'action' && event.kind !== 'physics';
 
-/** State and positions at any time, interpolating moves in progress. */
-export function viewAt(run: Run, time: number): View {
+/** State and positions at any time, interpolating moves in progress. `last`: no event after this one, when several share the time. */
+export function viewAt(run: Run, time: number, last = Infinity): View {
   let view = run.views[0];
   for (const candidate of run.views) {
-    if (candidate.time <= time + 1e-9) view = candidate;
+    if (candidate.time <= time + 1e-9 && candidate.index <= last) view = candidate;
     else break;
   }
   return { ...view, time };
@@ -1760,7 +1760,7 @@ function placePoint(run: Run, view: View, device: string, at: Expr): Value {
 
 
 /** A field's value at any time; a simulated transition in progress is interpolated. */
-export function fieldAt(run: Run, id: string, field: string, time: number): Value {
-  const value = viewAt(run, time).state.get(id)?.fields[field] ?? null;
+export function fieldAt(run: Run, id: string, field: string, time: number, last = Infinity): Value {
+  const value = viewAt(run, time, last).state.get(id)?.fields[field] ?? null;
   return isMotion(value) ? motionValue(value.motion, time) : value;
 }

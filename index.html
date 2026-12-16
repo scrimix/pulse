@@ -11,7 +11,7 @@
       <div class="brand">Pulse</div>
       <select id="model" aria-label="Model"></select>
       <select id="scenario" aria-label="Scenario"></select>
-      <p id="scenario-doc"></p>
+      <p id="load-error"></p>
       <button id="help-open" type="button" title="What Pulse is (? key)">What is this?</button>
     </header>
     <section class="controls">
@@ -29,7 +29,6 @@
       <figure class="pane view-pane">
         <figcaption>
           <nav class="views"></nav>
-          <small class="view-doc"></small>
         </figcaption>
         <div class="stage"><div id="alerts" aria-live="polite"></div></div>
       </figure>
@@ -37,7 +36,6 @@
       <figure class="pane view-pane">
         <figcaption>
           <nav class="views"></nav>
-          <small class="view-doc"></small>
         </figcaption>
         <div class="stage"></div>
       </figure>
@@ -57,8 +55,6 @@
       <nav>
         <button data-tab="trace" class="on">Trace <small id="count"></small></button>
         <button data-tab="knowledge">Knowledge</button>
-        <button data-tab="alerts">Alerts <small id="alert-count"></small></button>
-        <button data-tab="findings">Static findings <small id="finding-count"></small></button>
       </nav>
       <div id="tab-trace" class="tab"></div>
       <button id="follow" type="button" hidden>↓ Follow now</button>
@@ -66,8 +62,6 @@
         <p class="muted">each <i>knowledge</i> block of the system file, and under it the things it defines · <span class="key knows">shaded</span> the module knows it · → sends · ← hears (faded: in other scenarios) · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
         <div id="knowledge-table"></div>
       </div>
-      <div id="tab-alerts" class="tab" hidden></div>
-      <div id="tab-findings" class="tab" hidden></div>
     </section>
     <dialog id="help" aria-label="What Pulse is">
       <nav id="help-pages"></nav>

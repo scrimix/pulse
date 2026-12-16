@@ -53,6 +53,21 @@ export const HELP: { title: string; page: string }[] = [
 <p>Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in <i>history.md</i>: what was assumed, how it really is, and what changed.</p>`,
   },
   {
+    title: 'Common mistakes',
+    page: `<p>Short names for what often goes wrong in a design. The examples refer to them.</p>
+<h3>Who knows and who decides</h3>
+<ul><li><b>Duplication</b>: the same data, knowledge, decision or module in two places.</li><li><b>God module</b>: one module knows everything.</li><li><b>Flat knowledge</b>: every module knows everything.</li><li><b>Deciding without knowing</b>: nobody told the module what it needs.</li><li><b>Old copy</b>: the world changed, and the module wasn't told.</li><li><b>Module with nothing to do</b>: nothing would go differently without it.</li><li><b>Wrong size</b>: modules so small that their messages don't matter, or so big that they hide what matters.</li><li><b>Split by technology</b>: "browser" and "server" say nothing about this system.</li></ul>
+<h3>What things are</h3>
+<ul><li><b>Missing thing</b>: something real is not in the model, like a parcel locker without a parcel.</li><li><b>Invented thing</b>: it is in the model, but not in reality, or nobody can say where it came from.</li><li><b>One thing standing for several</b>: different modules write different parts of it.</li><li><b>One word, different rules</b>: a lost parcel isn't a returned one.</li><li><b>Unclear identity</b>: is it still the same thing after it changed?</li><li><b>Missing time or place</b>: a table is booked, but not until when.</li><li><b>Vague name</b>: you have to ask what it means.</li><li><b>Foreign word</b>: the people who do the work don't say it.</li><li><b>Noise</b>: technical detail that isn't part of the business.</li></ul>
+<h3>What really happens</h3>
+<ul><li><b>Sign taken for the fact</b>: the door closed, so the parcel must be gone.</li><li><b>Assumed behavior</b>: people don't always do the next step.</li><li><b>Right action, wrong moment</b>: too early, too late, or in the wrong situation.</li><li><b>Waiting forever</b>: the answer never comes.</li><li><b>No feedback</b>: whoever acted never learns how it went.</li><li><b>No way back</b>: a wrong state can't be corrected.</li><li><b>Rule without the domain</b>: precise, but wrong in real life.</li></ul>
+<h3>Fixing it</h3>
+<ul><li><b>Symptom fix</b>: the problem is hidden, not solved.</li><li><b>The fix brings new problems</b>: look at what it added, and play it again.</li></ul>
+<h3>Less common, or harder to see in a small model</h3>
+<p>Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.</p>
+<p>In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?</p>`,
+  },
+  {
     title: 'Examples',
     page: `<p>Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.</p>
 <p>How to read them: <i>knowledge</i> is a subject with its things and messages. A <i>module</i> is a part of the system, with the knowledge it works with (<i>knows</i>), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). A <i>constraint</i> is a rule that must always hold. A <i>scenario</i> plays one situation, and each line in it is a message from a sender to a receiver: <i>Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier</i>. Lines starting with <i>//</i> are comments.</p>
@@ -103,12 +118,14 @@ export const HELP: { title: string; page: string }[] = [
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
 <p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
 <p><b>What it shows about design:</b> what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is <i>MakeDrink</i>, and many cafés work this way.</p>
+<p>Mistakes in this design: <b>flat knowledge</b> (the barista has to understand sales to make a drink).</p>
 <details open><summary>How this example changed</summary>
 <pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
 <p><b>The designer asked:</b> why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.</p>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
+<p>Mistakes in writing the example: <b>vague name</b> (<i>MakeOrder</i>).</p>
 <p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
 </details>
 <h3>A restaurant: two good decisions, one broken constraint</h3>
@@ -117,8 +134,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity PhoneBooking { table: id Table; begins: Number; ends: Number; }
-    entity OnlineBooking { table: id Table; begins: Number; ends: Number; }
+    entity Booking { table: id Table; begins: Number; ends: Number; }
     message AskForTable { begins: Number; ends: Number; }
     message Booked { table: id Table; }
   }
@@ -126,14 +142,14 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   // Answers the phone and writes bookings in a paper book.
   module FrontDesk {
     knows: Bookings;
-    writes: Table, PhoneBooking;
+    writes: Table, Booking;
     receives: AskForTable;
     sends: Booked;
   }
   // Takes bookings online.
   module Website {
     knows: Bookings;
-    writes: OnlineBooking;
+    writes: Booking;
     reads: Table;
     receives: AskForTable;
     sends: Booked;
@@ -143,8 +159,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   constraint NotBookedTwice {
     kind: resource;
     formula {
-      forall p in PhoneBooking:
-        forall o in OnlineBooking where o.table == p.table: p.ends &lt;= o.begins or o.ends &lt;= p.begins
+      forall a in Booking:
+        forall b in Booking where b != a and b.table == a.table: a.ends &lt;= b.begins or b.ends &lt;= a.begins
     }
   }
 }</pre>
@@ -156,22 +172,29 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 
   story AnnCalls at 10min {
     Ann -&gt; AskForTable(19h, 21h) -&gt; FrontDesk
-    PhoneBooking AnnBooking { table: Window; begins: 19h; ends: 21h; }
+    Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -&gt; Booked(Window) -&gt; Ann
   }
   story BenClicks at 12min {
     Ben -&gt; AskForTable(20h, 22h) -&gt; Website
-    OnlineBooking BenBooking { table: Window; begins: 20h; ends: 22h; }
+    Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -&gt; Booked(Window) -&gt; Ben
   }
 }</pre>
+<p><b>What Pulse says before the run:</b> <samp>Website writes Booking, but FrontDesk already does</samp></p>
 <p><b>What the run says:</b> <i>NotBookedTwice</i> is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.</p>
 <p><b>Ways out:</b> the front desk enters phone bookings on the website too, or each of them gets its own tables. The constraint stays the same, and the design decides how to keep it.</p>
 <p><b>What it shows about design:</b> two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.</p>
+<p>Mistakes in this design: <b>duplication</b> (two modules decide who gets the table).</p>
 <details open><summary>How this example changed</summary>
 <pre class="change">forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)</pre>
 <p><b>The designer said:</b> you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.</p>
-<p><b>Now:</b> bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
+<p><b>Then</b> bookings got a time: they begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.</p>
+<p><b>The next version</b> had the times, but still two kinds of booking. The rule compared phone bookings with online ones, so two online bookings for the same table and time passed, and no run reported it:</p>
+<pre class="change">forall p in PhoneBooking:
+  forall o in OnlineBooking where o.table == p.table: p.ends &lt;= o.begins or o.ends &lt;= p.begins</pre>
+<p><b>Now:</b> there is one <i>Booking</i>, however it came in, and the rule compares every booking with every other. Only now does Pulse say that two modules write the same thing: the two names had hidden it.</p>
+<p>Mistakes in writing the example: <b>rule without the domain</b> (a table booked for ever); <b>duplication</b> (a booking was two things).</p>
 <p><b>Take from it:</b> a constraint needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.</p>
 </details>
 <h3>A parcel locker: closed is not picked up</h3>
@@ -282,6 +305,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The question for the designer:</b> how does Ann get it back?</p>
 <ul><li>Ask on the screen "did you take it?" before it counts as picked up. Somebody who has it may walk away without answering, and the box stays taken.</li><li>Let the code work for some minutes more, and show "open again" on the screen. The box cannot be used for another parcel until then.</li><li>Put a sensor in the box. It knows, but every box needs one.</li><li>Use doors that do not bounce back. Then it rarely happens, but every locker has to be changed.</li></ul>
 <p><b>What it shows about design:</b> the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.</p>
+<p>Mistakes in this design: <b>sign taken for the fact</b> (a closed door is not a parcel taken); <b>no way back</b> (the code is dead, and the parcel is behind the door).</p>
 <details open><summary>How this example changed</summary>
 <pre class="change">Carl -&gt; BringParcel(Ann) -&gt; LockerService
 Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left the door open</pre>
@@ -292,6 +316,7 @@ Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left 
 <p><b>The designer said:</b> people do not forget the one parcel they came for. The LLM had let Ann forget it. What really happens: you open such a door too hard, and it bounces back and locks.</p>
 <p><b>The designer said:</b> there are many boxes in a locker, and a step is missing. Some lockers have a keypad on every box, others one large screen. Ours has the screen: the door opens a little by itself and lights up, and a map shows where it is. The LLM had one box, and no word on how Ann gives her code or finds the door.</p>
 <p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.</p>
+<p>Mistakes in writing the example: <b>missing thing</b> (the parcel); <b>invented thing</b> (the parcel was in the box from the start, and nobody put it there).</p>
 <p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. Walk through it as the person who stands there: what do I see, what do I touch, how do I know which door? And ask of everything that is there at the start how it got there.</p>
 </details>`,
   },

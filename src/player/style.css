@@ -67,26 +67,20 @@ svg { width: 100%; height: auto; display: block; }
 #follow { position: absolute; right: 28px; bottom: 26px; background: #2a2417; border-color: var(--amber); box-shadow: 0 2px 10px #0008; }
 #follow[hidden] { display: none; }
 #tab-trace { font: 12px/1.5 ui-monospace, monospace; }
-.ev { display: grid; grid-template-columns: 74px 72px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
+.ev { display: grid; grid-template-columns: 74px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
 .ev b { font-weight: 600; }
 .ev:hover { background: #24262c; }
 .ev.future { opacity: .35; }
 .ev.now { background: #2a2417; }
-.k-message { color: var(--teal); } .k-new { color: #5fd38d; }
-.k-action, .k-physics { color: var(--muted); }
+.ev.device { color: var(--muted); }
 .bad { color: var(--red); }
 .odd { color: #ff9f43; }
-.item { padding: 5px 8px; border-left: 3px solid var(--line); margin: 4px 0; cursor: pointer; border-radius: 3px; }
-.item.constraint { border-left-color: var(--red); }
-.item.knowledge { border-left-color: var(--amber); }
-.item .when { color: var(--muted); font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 .views { display: flex; gap: 4px; }
 .views button { font-size: 12px; padding: 3px 9px; }
 .views button.on { border-color: var(--amber); background: #2a2417; }
 .views button:disabled { opacity: .35; cursor: default; }
 .views .pane-button { color: var(--muted); }
-.view-doc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dataflow { background: #16181c; border-radius: 6px; }
 .state { background: #16181c; border-radius: 6px; overflow: auto; padding: 6px 10px; font-size: 12px; }
 .state h3 { font-size: 13px; margin: 14px 0 2px; }
@@ -134,15 +128,15 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 
 /* Nothing to play: the header says why. */
 .broken .controls, .broken main, .broken .tabs, .broken .split { display: none; }
-.broken #scenario-doc { color: #ff8a80; white-space: pre-wrap; }
+.broken #load-error { color: #ff8a80; white-space: pre-wrap; }
 
 /* Help: a page at a time. */
-#help { width: min(860px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 16px 22px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5; }
+#help { width: min(1040px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 16px 22px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5; }
 #help::backdrop { background: #0008; }
-#help-pages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#help-pages { padding-right: 34px; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 #help-pages .on { border-color: var(--amber); background: #2a2417; }
-#help-close { margin-left: auto; }
-#help-text { height: 670px; max-height: calc(100vh - 170px); overflow: auto; }
+#help-close { position: absolute; top: 15px; right: 16px; width: 32px; height: 32px; padding: 0; background: #2c2f36; font-size: 20px; line-height: 1; }
+#help-text { height: 800px; max-height: calc(100vh - 170px); overflow: auto; }
 #help p { margin: 0 0 10px; }
 #help ul { margin: 0 0 10px; padding-left: 20px; }
 #help h3 { font-size: 14px; margin: 12px 0 2px; color: var(--amber); }

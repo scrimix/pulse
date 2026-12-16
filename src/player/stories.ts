@@ -166,10 +166,11 @@ function tooltip(model: Model, module: string): string {
   return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.reads.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
 }
 
-export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: string[] = []): void {
+/** `last`: the last event that has happened, when several share the time. `along`: how far the message has got. */
+export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: string[] = [], last = Infinity, along = 0): void {
   const { boxes, width, height, links } = layout(run, svg.clientWidth || 900, svg.clientHeight || 640);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  const event = run.events.filter((e) => isTold(e) && e.time <= t + 1e-9).at(-1);
+  const event = run.events.filter((e) => isTold(e) && e.time <= t + 1e-9 && e.index <= last).at(-1);
   const message = event?.message !== undefined ? run.messages[event.message] : undefined;
   const talking = new Set(message ? [message.from, ...(event!.to ?? [message.to])] : []);
   const out: string[] = [
@@ -211,8 +212,6 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
   let label = '';
   if (message && event) {
     const receivers = event.to ?? [message.to];
-    const next = run.events.slice(event.index + 1).find(isTold)?.time ?? run.until;
-    const along = next > event.time ? (t - event.time) / (next - event.time) : 0;
     receivers.forEach((to, k) => {
       const [from, into] = [boxes.get(message.from)!, boxes.get(to)!];
       const [s, e] = [edge(from, center(into)), edge(into, center(from), 3)];
@@ -255,7 +254,7 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
   for (const name of run.model.modules.keys()) {
     const b = boxes.get(name)!;
     const lit = talking.has(name);
-    const bad = run.knowledgeViolations.some((v) => v.module === name && v.time <= t);
+    const bad = run.knowledgeViolations.some((v) => v.module === name && v.time <= t && v.event <= last);
     out.push(`<g class="mod" data-module="${esc(name)}"${taking.has(name) ? '' : ' opacity=".35"'}><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" fill="${lit ? '#1b2f2e' : '#1d2125'}" stroke="${bad ? '#ff9f43' : lit ? '#3fd0c9' : '#454c55'}" stroke-width="${lit || bad ? 2.4 : 1.2}"><title>${esc(tooltip(run.model, name))}</title></rect>`);
     const data = dataOf(run.model, name);
     out.push(`<text x="${b.x + b.w / 2}" y="${b.y + (data.length ? 20 : 27)}" class="sn" text-anchor="middle"><title>${esc(name)}</title>${esc(name)}</text>`);

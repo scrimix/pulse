@@ -1,6 +1,6 @@
 // Screenshots of the player, for checking a view without opening a browser.
 // Usage: pnpm shot [--model energy/scenarios/summer-day-goes-wrong.pulse] [--scenario Name] [--view dataflow|floor|state|code]
-//                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge|alerts|findings] [--help 0|1|2] [--out shot.png] [--url http://localhost:4317/]
+//                  [--time 1200] [--play seconds] [--hover selector] [--tab trace|knowledge] [--help 0|1|2] [--out shot.png] [--url http://localhost:4317/]
 // Uses --url, else a running `pnpm dev`, else starts a server of its own. Needs Chromium: `pnpm exec playwright install --with-deps chromium`
 // (the dev container does this when it is built).
 import { spawn } from 'node:child_process';

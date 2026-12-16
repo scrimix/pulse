@@ -98,6 +98,54 @@ Trying to write a system down brings up what you know about it and what you assu
 
 More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/pulse/references/design.md).
 
+## Common design mistakes
+
+Short names for what often goes wrong in a design. The examples refer to them.
+
+### Who knows and who decides
+
+- **Duplication**: the same data, knowledge, decision or module in two places.
+- **God module**: one module knows everything.
+- **Flat knowledge**: every module knows everything.
+- **Deciding without knowing**: nobody told the module what it needs.
+- **Old copy**: the world changed, and the module wasn't told.
+- **Module with nothing to do**: nothing would go differently without it.
+- **Wrong size**: modules so small that their messages don't matter, or so big that they hide what matters.
+- **Split by technology**: "browser" and "server" say nothing about this system.
+
+### What things are
+
+- **Missing thing**: something real is not in the model, like a parcel locker without a parcel.
+- **Invented thing**: it is in the model, but not in reality, or nobody can say where it came from.
+- **One thing standing for several**: different modules write different parts of it.
+- **One word, different rules**: a lost parcel isn't a returned one.
+- **Unclear identity**: is it still the same thing after it changed?
+- **Missing time or place**: a table is booked, but not until when.
+- **Vague name**: you have to ask what it means.
+- **Foreign word**: the people who do the work don't say it.
+- **Noise**: technical detail that isn't part of the business.
+
+### What really happens
+
+- **Sign taken for the fact**: the door closed, so the parcel must be gone.
+- **Assumed behavior**: people don't always do the next step.
+- **Right action, wrong moment**: too early, too late, or in the wrong situation.
+- **Waiting forever**: the answer never comes.
+- **No feedback**: whoever acted never learns how it went.
+- **No way back**: a wrong state can't be corrected.
+- **Rule without the domain**: precise, but wrong in real life.
+
+### Fixing it
+
+- **Symptom fix**: the problem is hidden, not solved.
+- **The fix brings new problems**: look at what it added, and play it again.
+
+### Less common, or harder to see in a small model
+
+Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.
+
+In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?
+
 ## Simple examples
 
 Three small systems, each complete enough to run. Each shows one thing you can find by playing a design and asking about it. An LLM wrote them, and the first versions were wrong. What changed, and why, is under each example.
@@ -167,6 +215,8 @@ Now Drinks is enough, as the definition says. The cashier can change how people 
 
 **What it shows about design:** what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is `MakeDrink`, and many cafés work this way.
 
+[Mistakes](#common-design-mistakes) in this design: **flat knowledge** (the barista has to understand sales to make a drink).
+
 <details open><summary>How this example changed</summary>
 
 ```pulse
@@ -179,6 +229,8 @@ Till -> MakeOrder(AnnOrder) -> Barista
 **The designer asked:** why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.
 
 **Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
+
+[Mistakes](#common-design-mistakes) in writing the example: **vague name** (`MakeOrder`).
 
 **Take from it:** notice vague names. If you have to ask what a message means, the design does not say it yet.
 
@@ -193,8 +245,7 @@ system Restaurant {
   knowledge Bookings {
     entity Guest;
     entity Table;
-    entity PhoneBooking { table: id Table; begins: Number; ends: Number; }
-    entity OnlineBooking { table: id Table; begins: Number; ends: Number; }
+    entity Booking { table: id Table; begins: Number; ends: Number; }
     message AskForTable { begins: Number; ends: Number; }
     message Booked { table: id Table; }
   }
@@ -202,14 +253,14 @@ system Restaurant {
   // Answers the phone and writes bookings in a paper book.
   module FrontDesk {
     knows: Bookings;
-    writes: Table, PhoneBooking;
+    writes: Table, Booking;
     receives: AskForTable;
     sends: Booked;
   }
   // Takes bookings online.
   module Website {
     knows: Bookings;
-    writes: OnlineBooking;
+    writes: Booking;
     reads: Table;
     receives: AskForTable;
     sends: Booked;
@@ -219,8 +270,8 @@ system Restaurant {
   constraint NotBookedTwice {
     kind: resource;
     formula {
-      forall p in PhoneBooking:
-        forall o in OnlineBooking where o.table == p.table: p.ends <= o.begins or o.ends <= p.begins
+      forall a in Booking:
+        forall b in Booking where b != a and b.table == a.table: a.ends <= b.begins or b.ends <= a.begins
     }
   }
 }
@@ -235,22 +286,26 @@ scenario BothWantTheWindow {
 
   story AnnCalls at 10min {
     Ann -> AskForTable(19h, 21h) -> FrontDesk
-    PhoneBooking AnnBooking { table: Window; begins: 19h; ends: 21h; }
+    Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -> Booked(Window) -> Ann
   }
   story BenClicks at 12min {
     Ben -> AskForTable(20h, 22h) -> Website
-    OnlineBooking BenBooking { table: Window; begins: 20h; ends: 22h; }
+    Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -> Booked(Window) -> Ben
   }
 }
 ```
+
+**What Pulse says before the run:** `Website writes Booking, but FrontDesk already does`.
 
 **What the run says:** `NotBookedTwice` is broken when Ben's booking is made. Nobody did anything wrong: the website was never told about the phone booking. If Ben came at 21:00, both bookings would be fine.
 
 **Ways out:** the front desk enters phone bookings on the website too, or each of them gets its own tables. The constraint stays the same, and the design decides how to keep it.
 
 **What it shows about design:** two modules give away the same thing, and neither sees what the other has promised. Each does its own work correctly, and together they are wrong. Two paper books would fail in the same way as two databases.
+
+[Mistakes](#common-design-mistakes) in this design: **duplication** (two modules decide who gets the table).
 
 <details open><summary>How this example changed</summary>
 
@@ -260,7 +315,18 @@ forall p in PhoneBooking: not (exists o in OnlineBooking: o.table == p.table)
 
 **The designer said:** you are not checking whether the times overlap. With this rule, Ann on Monday and Ben on Friday would be a double booking. Everybody who has ever booked a table knows that this is fine.
 
-**Now:** bookings begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.
+**Then** bookings got a time: they begin and end. That changed the messages too: guests ask for a time, and the restaurant picks the table.
+
+**The next version** had the times, but still two kinds of booking. The rule compared phone bookings with online ones, so two online bookings for the same table and time passed, and no run reported it:
+
+```pulse
+forall p in PhoneBooking:
+  forall o in OnlineBooking where o.table == p.table: p.ends <= o.begins or o.ends <= p.begins
+```
+
+**Now:** there is one `Booking`, however it came in, and the rule compares every booking with every other. Only now does Pulse say that two modules write the same thing: the two names had hidden it.
+
+[Mistakes](#common-design-mistakes) in writing the example: **rule without the domain** (a table booked for ever); **duplication** (a booking was two things).
 
 **Take from it:** a constraint needs understanding of the domain. A table is booked for a time, not for ever. The language cannot know that and no run reports it, so think about what the words mean in real life before you write the formula.
 
@@ -389,6 +455,8 @@ scenario DoorBouncesBack {
 
 **What it shows about design:** the system takes a sign for the fact. "The door was closed" is all it can notice, and "the parcel was taken" is what it writes down. A receptionist who hears the door and crosses Ann off the list makes the same mistake.
 
+[Mistakes](#common-design-mistakes) in this design: **sign taken for the fact** (a closed door is not a parcel taken); **no way back** (the code is dead, and the parcel is behind the door).
+
 <details open><summary>How this example changed</summary>
 
 ```pulse
@@ -409,6 +477,8 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 **The designer said:** there are many boxes in a locker, and a step is missing. Some lockers have a keypad on every box, others one large screen. Ours has the screen: the door opens a little by itself and lights up, and a map shows where it is. The LLM had one box, and no word on how Ann gives her code or finds the door.
 
 **Now:** the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.
+
+[Mistakes](#common-design-mistakes) in writing the example: **missing thing** (the parcel); **invented thing** (the parcel was in the box from the start, and nobody put it there).
 
 **Take from it:** read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. Walk through it as the person who stands there: what do I see, what do I touch, how do I know which door? And ask of everything that is there at the start how it got there.
 

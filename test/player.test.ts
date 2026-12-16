@@ -292,8 +292,11 @@ test('the simple examples in the help run as it says, and the README has the sam
   const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replaceAll('OrderPaid', 'MakeDrink').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
   expect(better.model.findings).toEqual([]);
 
-  expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking']);
+  expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
   expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);
+  // Two bookings through the same module clash too.
+  expect(violated(play(restaurant, window.replaceAll('FrontDesk', 'Website')))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
+  expect(play(restaurant, window).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Website writes Booking, but FrontDesk already does']);
 
   expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnParcel']);
   // The service never looks into a box: that is the point of the example.
@@ -311,6 +314,21 @@ test('the code view shows the files of a model, line by line', () => {
   const source = allFiles['../src/models/shop-cases/scenarios/ann-buys.pulse'].split('\n');
   const run = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings');
   for (const e of run.events) if (e.kind === 'message') expect(source[e.line! - 1]).toContain(run.messages[e.message!].type);
+});
+
+test('messages of the same moment are shown one at a time', () => {
+  const run = runModel('furniture/scenarios/cabinet-is-shipped.pulse', 'CabinetIsShipped');
+  const said = run.events.filter((e) => e.kind === 'message');
+  const pairs = said.slice(1).flatMap((e, k) => (said[k].time === e.time ? [[said[k], e]] : []));
+  expect(pairs.length).toBeGreaterThan(0);
+  for (const [first, second] of pairs) {
+    const drawn = [first, second].map((e) => {
+      const svg = { innerHTML: '', setAttribute() {}, clientWidth: 900, clientHeight: 640 };
+      renderStories(run, svg as unknown as SVGSVGElement, e.time, [], e.index);
+      return svg.innerHTML.match(/class="sm">(\w+)</)?.[1];
+    });
+    expect(drawn).toEqual([first, second].map((e) => run.messages[e.message!].type));
+  }
 });
 
 test('colouring code leaves its text as it was', () => {
