@@ -356,7 +356,7 @@ story CheckStock at 8h every 1h {
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th>story</th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
-<p>Numbers with units convert by themselves: <code>power * 15min</code> is an energy. Pulse reports where they don't fit, such as MW added to MWh. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
+<p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as MW added to MWh. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,
