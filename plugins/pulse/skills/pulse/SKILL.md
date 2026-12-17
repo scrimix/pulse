@@ -133,6 +133,8 @@ In the relations between things, look for things of the wrong kind (an event tre
 
 **The data flow defines the system.** It is the messages that modules, people and devices send each other, and the data that modules read from others, in order. Each module can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
 
+**The data formation says what things are.** Beside who tells whom, write down how each thing comes to be and changes: who does it, out of what, because of which message (`new`, `change`). Ask two kinds of questions about it. What is it: who makes it, is it still the same one after a change, the thing itself or only which one? When is it true: whose value of which moment does somebody act on, and can it have changed since?
+
 1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes and reads. Decisions are *played* in scenarios, as stories made of messages. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.

@@ -117,8 +117,12 @@ Robots pick at locations, not parts: `transfer(from, to)` picks whatever is on t
 
 Time literals take `ms`, `s`, `min`, `h` and `d`.
 
-### The same thing, or a copy
-One question runs through the language since 2026-12-17: does somebody point to a thing, or hold on to a value? It decides what can go wrong, and has nothing to do with technology.
+### Data formation
+The data flow says who tells whom; the data formation says how things come to be and change (`new`, `change`, `from`, calculated fields). The designer's term (2026-12-17), after writing it down had brought up two kinds of problems that messages alone hide:
+- **ontology**: who makes a thing (Mia or the catalog), is it the same one after a change, the thing or only which one, a fact of its own or one that is worked out;
+- **consistency over time**: whose value of which moment somebody acts on.
+
+What a field holds decides what can go wrong:
 
 | | What it is | What can go wrong | Who finds it |
 |---|---|---|---|
