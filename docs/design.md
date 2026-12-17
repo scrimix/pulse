@@ -117,6 +117,18 @@ Robots pick at locations, not parts: `transfer(from, to)` picks whatever is on t
 
 Time literals take `ms`, `s`, `min`, `h` and `d`.
 
+### The same thing, or a copy
+One question runs through the language since 2026-12-17: does somebody point to a thing, or hold on to a value? It decides what can go wrong, and has nothing to do with technology.
+
+| | What it is | What can go wrong | Who finds it |
+|---|---|---|---|
+| `Product` | the thing itself, as it is now | a **second look**: somebody agreed to a value that is worked out again later, and can have changed | `Run.rereads`, shown as possible, without the change being played |
+| `id Product` | only which one | something is worked out from what is behind it | a static finding |
+| a value in a message, or calculated `until` one | stays as it was | it is out of date | the record check, when somebody says it as if it were so |
+| `replica of` | a copy that is meant to keep up | drift | `Run.drifts`, when it happens |
+
+It rests on changes being explicit: `new` makes a thing, `change` changes one, and a field says which messages can change it. Then what can change is known from the definitions, and the check works like the borrow checker of a compiler. It differs in one thing: a system cannot forbid the change, so the design has to say what happens then. The decisions below tell how it came about, step by step.
+
 ### Units
 `unit MW;` declares a unit, `unit MWh = MW * h;` one made of others, at the top of the system or in a knowledge block. Types combine them (`list EUR / MWh`). `Time` is a moment, `Duration` a length of time, `Length` one unit of the floor plan, and `Number` has no unit.
 - Values are kept in base units (seconds, and the units not made of others), so formulas need no factors. Reports and the player show a value in the unit of its field; the recorded state has 6 MWh as 21600.
