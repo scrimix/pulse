@@ -3,7 +3,7 @@
 
 import type { Change, FieldDecl, Expr, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  carries, instanceKind, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
+  carries, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -799,14 +799,13 @@ class Runtime {
     return into;
   }
 
-  /** What in the model can change this fact from here on: messages about a thing that is there, and `change` lines of the stories. */
+  /** What in the model can change this fact from here on: messages about a thing that is there. A `change` line can only use those. */
   private changesOf({ kind, field: name, value }: Read): string[] {
     const field = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)!;
     if (field.lifecycle) return [...new Set((this.model.lifecycles.get(`${kind}.status`)?.transitions ?? []).filter((t) => t.from === value).map((t) => t.on))];
     // `AddProduct` makes one, `ChangeProduct { product: id Product; … }` says which one. A list gets one more entry each time.
     const said = (field.from ?? []).filter((message) => field.type.t === 'list' || this.model.messages.get(message)?.fields.some((f) => refersTo(f.type) === kind));
-    const told = this.model.scenario.stories.flatMap((story) => story.lines).flatMap((line) => (line.l === 'change' && instanceKind(this.model, line.change.name) === kind && line.change.fields.some((f) => f.name === name) ? line.change.from ?? [line.change.by] : []));
-    return [...new Set([...said, ...told])];
+    return [...new Set(said)];
   }
 
   /** Who is told what, and who answers: for `readAgain`. */

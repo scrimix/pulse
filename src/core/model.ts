@@ -606,6 +606,11 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
         const field = model.kinds.get(kind)?.fields.find((f) => f.name === given);
         if (!field) finding(lineOf(story, loc), `${kind} has no ${given}`);
         else if (model.lifecycles.get(kind)?.field === given) finding(lineOf(story, loc), `${name}.${given} goes through its lifecycle: the messages move it`);
+        // What can change a value is in its definition, where everyone sees it, not only in this story.
+        else if (!isCalculated(field) && !from.some((source) => field.from?.includes(source))) {
+          const messages = from.filter((source) => model.messages.has(source));
+          finding(lineOf(story, loc), `${name}.${given} is changed ${messages.length ? `from ${messages.join(', ')}` : 'without a message'}, but ${kind}.${given} ${field.from ? `changes only from ${field.from.join(', ')}` : 'is not declared from any message'}`);
+        }
       }
     }
     if (!model.modules.has(by)) {

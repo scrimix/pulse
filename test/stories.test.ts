@@ -172,6 +172,12 @@ describe('stories', () => {
     expect(odd(shop('change Lamp by Checkout from ChangeProduct;'))).toEqual(expect.arrayContaining([expect.stringContaining('Checkout changes Lamp from ChangeProduct, which it has not heard'), 'changes Lamp and gives it price, which Catalog writes']));
     expect(odd(shop('change Lamb by Catalog from ChangeProduct;'))).toContain('Lamb is changed, but no such thing is there or comes into being');
     expect(odd(shop('change Lamp by Catalog { colour: 3; }'))).toContain('Product has no colour');
+    // Only what the definition says can change, by the messages it names.
+    expect(findings(shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5; }'))).toEqual([]);
+    expect(findings(shop('change Lamp by Catalog { price: 95; }'))).toEqual(['Lamp.price is changed without a message, but Product.price changes only from AddProduct, ChangeProduct']);
+    const fixed: [string, string] = ['price: EUR from AddProduct, ChangeProduct;', 'price: EUR from AddProduct;'];
+    expect(findings(shop('change Lamp by Catalog from ChangeProduct { price: 95; }', fixed))).toEqual(['Lamp.price is changed from ChangeProduct, but Product.price changes only from AddProduct']);
+    expect(findings(shop('change DanCart by Checkout from ChangeProduct { customer: Cara; }'))).toContain('DanCart.customer is changed from ChangeProduct, but Cart.customer is not declared from any message');
     expect(() => shop('change Lamp from ChangeProduct;')).toThrow('say who changes it: change Lamp by …');
     expect(() => shop('change Lamp by Catalog;')).toThrow('say what changes');
     expect(() => shop(line, ['new Stock LampStock', 'Stock LampStock'])).toThrow('something new is written "new Stock LampStock …"');
