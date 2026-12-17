@@ -149,7 +149,9 @@ New things came out of nowhere (2026-12-17). The trace did not show them; once i
 
 Nor did the story say that the lamp changed (2026-12-17): `ChangeProduct` was sent, and the price was simply another one afterwards. The designer asked for the change to be described before deciding what a cart or an order remembers. It is now a line: `change Lamp by Catalog from ChangeProduct;`.
 
-The three scenarios are not reviewed by the designer yet.
+What a change may not do was only a comment in `shop.pulse` (2026-12-17). It is now a scenario, `PriceGoesUp`, and a rule, `TotalStays`: once an order is placed, its total stays. The LLM first proposed to change the cart before any rule said what was wrong, then wrote a rule that compared every product with how it was when it was added. The designer asked for the simpler one. When the cart only points to the lamp, the total goes from 80 to 95 during checkout. `ChargedTheTotal` does not notice, because the card is then charged 95 too.
+
+The four scenarios are not reviewed by the designer yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
@@ -164,7 +166,7 @@ Not modelled yet:
 
 Open:
 - An order stays `Shipped` after it arrives: only the parcel knows `Delivered`. Adding it means OrderDesk has to know Delivery.
-- What a cart and an order remember of a product that changes. Now the cart keeps a copy, so Cara sees 95 EUR and pays 80.
+- What somebody pays when the price changes after adding to the cart and before ordering. Now the cart keeps a copy, so they pay the old price; no rule asks for that.
 - What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
 
 ## Sketches 1 and 2: the stock feed

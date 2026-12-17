@@ -162,7 +162,7 @@ describe('stories', () => {
 
   test('a change is a step of its own: who, because of what, and what it was', () => {
     const line = 'change Lamp by Catalog from ChangeProduct;';
-    const shop = (to = line, ...edits: [string, string][]) => runModel('shop/scenarios/last-two-lamps.pulse', undefined, (s) => edits.reduce((text, [a, b]) => text.replace(a, b), s.replace(line, to)));
+    const shop = (to = line, ...edits: [string, string][]) => runModel('shop/scenarios/price-goes-up.pulse', undefined, (s) => edits.reduce((text, [a, b]) => text.replace(a, b), s.replace(line, to)));
     const odd = (r: Run) => [...findings(r), ...r.knowledgeViolations.flatMap((v) => v.problems)];
     const lamp = (r: Run) => r.events.filter((e) => e.changed?.name === 'Lamp').map((e) => [e.kind, e.module, e.label]);
     expect([odd(shop()), lamp(shop())]).toEqual([[], [['change', 'Catalog', 'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct']]]);
@@ -179,8 +179,8 @@ describe('stories', () => {
     const cart = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys').events.filter((e) => e.changed?.name === 'AnnCart').map((e) => e.label);
     expect(cart).toEqual(['AnnCart { items: [Lamp, Chair], was [Lamp] } from AddToCart']);
     // A status moves by its lifecycle: a step too, at the moment of the message, without a line.
-    const r = shop(), k = r.events.findIndex((e) => e.label.includes('OrderConfirmed(DanOrder)'));
-    expect([r.events[k + 1].label, r.events[k + 1].time]).toEqual(['DanOrder { status: Accepted, was Placed } from OrderConfirmed', r.events[k].time]);
+    const r = shop(), k = r.events.findIndex((e) => e.label.includes('OrderConfirmed(CaraOrder)'));
+    expect([r.events[k + 1].label, r.events[k + 1].time]).toEqual(['CaraOrder { status: Accepted, was Placed } from OrderConfirmed', r.events[k].time]);
   });
 
   test('two values of one type are never mixed up', () => {

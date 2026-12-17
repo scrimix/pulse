@@ -24,7 +24,7 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      // Each product as it was when it was added: later changes do not touch it.
+      // A copy of each product, not `id Product`.
       items: list Product from AddToCart.product;
     }
     entity Order {
@@ -296,6 +296,14 @@ system Shop {
         x.parcel.status == CameBack
         and now() >= (first time (x.parcel.status == CameBack)).time + 1d
         => exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack
+    }
+  }
+
+  // Once an order is placed, its total stays.
+  constraint TotalStays {
+    kind: obligation;
+    formula {
+      forall o in Order: o.total == (o.total at (first time (o.total != none)).time)
     }
   }
 

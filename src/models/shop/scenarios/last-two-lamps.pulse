@@ -88,12 +88,7 @@ scenarios for "../shop.pulse" {
       Checkout -> OrderRefused(CaraOrder, "sold out") -> Cara, OrderDesk
     }
 
-    story PriceGoesUp at 10h + 45min {
-      Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
-      change Lamp by Catalog from ChangeProduct;
-    }
-
-    // The cart still has the lamp as it was, for the old price.
+    // The cart still has the lamp.
     story CaraTriesAgain at 11h {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara

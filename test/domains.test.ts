@@ -308,7 +308,15 @@ describe('online shop', () => {
     expect(status('CaraStockShare', 'CaraOrder')).toBe('NotAvailable Refused');
     expect(status('CaraNewStockShare', 'CaraNewPayment', 'CaraNewOrder')).toBe('PutBack Released Cancelled');
     expect(end.get('LampStock')!.fields.left).toBe(1);
-    // The page says 95 by then, and the cart still has the lamp for 80.
-    expect([end.get('Lamp')!.fields.price, end.get('CaraNewOrder')!.fields.total]).toEqual([95, 80]);
+  });
+
+  test('the price goes up before Cara has paid: the order stays at the old one', () => {
+    const { end } = play('price-goes-up');
+    expect([end.get('Lamp')!.fields.price, end.get('CaraOrder')!.fields.total]).toEqual([95, 80]);
+  });
+
+  test('a cart that only points to the lamp: the total changes during checkout, and so does the charge', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace('items: list Product from AddToCart.product', 'items: list id Product from AddToCart.product'));
+    expect(violated(r)).toEqual(['TotalStays/CaraOrder']);
   });
 });

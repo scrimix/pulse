@@ -1,0 +1,47 @@
+// A price changes while somebody is paying.
+scenarios for "../shop.pulse" {
+  // Cara orders a lamp for 80 euros. Before Cara has paid, it costs 95.
+  scenario PriceGoesUp {
+    run until 1d;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // Takes their time.
+    Customer Cara;
+
+    story Supply at 8h {
+      Mia -> AddProduct(80, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct;
+      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      new Stock LampStock by Warehouse from SupplyDelivered;
+    }
+
+    story CaraOrders at 10h {
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
+      Cara -> AddToCart(Lamp) -> Checkout
+      new Cart CaraCart by Checkout from AddToCart { customer: Cara; }
+      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+
+      new Order CaraOrder by Checkout from PlaceOrder { cart: CaraCart; }
+      Checkout -> ReserveItems(CaraOrder) -> Warehouse
+      new StockShare CaraStockShare by Warehouse from ReserveItems;
+      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
+      Checkout -> AskForPayment(CaraOrder) -> Payments
+    }
+
+    story TheLampChanges at 10h + 5min {
+      Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
+      change Lamp by Catalog from ChangeProduct;
+    }
+
+    // Cara had to look for the card.
+    story CaraPays at 10h + 10min {
+      new Payment CaraPayment by Payments { total: CaraOrder.total; }
+      new OrderPayment CaraOrderPayment by Payments { order: CaraOrder; payment: CaraPayment; }
+      Payments -> HoldMoney(CaraPayment, CaraPayment.total) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(CaraPayment) -> Payments
+      Payments -> PaymentSecured(CaraOrder) -> Checkout
+      Checkout -> OrderConfirmed(CaraOrder) -> Cara, OrderDesk
+    }
+  }
+}

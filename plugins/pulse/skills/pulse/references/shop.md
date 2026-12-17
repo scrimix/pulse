@@ -6,10 +6,11 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 
 | File | Read it for |
 |---|---|
-| `shop.pulse` | the grain to aim for: nine knowledge blocks, eight thin modules, five constraints |
+| `shop.pulse` | the grain to aim for: nine knowledge blocks, eight thin modules, six constraints |
 | `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
 | `scenarios/returns.pulse` | goods sent back; it states that they were delivered, and starts at the return |
-| `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, a price change, one cancellation in time and one too late |
+| `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, one cancellation in time and one too late |
+| `scenarios/price-goes-up.pulse` | a price that changes while somebody is paying: the order keeps its total |
 | `history.md` | how the design got there: wrong versions, the designer's corrections, rejected options |
 
 Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own. Without the repository, the excerpts here show the same grain. The shop also has known gaps (its header and the end of `history.md` list them), so copy its form, not its policies.
