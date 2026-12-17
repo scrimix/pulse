@@ -24,15 +24,17 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      // A copy of each product, not `id Product`.
-      items: list Product from AddToCart.product;
+      items: list id Product from AddToCart.product;
+      // At today's prices.
+      total: EUR = sum(x in items: x.price);
     }
     entity Order {
-      cart: Cart;
+      cart: id Cart from PlaceOrder;
       // Where this order goes.
       address: symbol from PlaceOrder;
-      items: list Product = cart.items;
-      total: EUR = sum(x in items: x.price);
+      // Both are fixed when it is placed.
+      items: list id Product;
+      total: EUR;
       status: lifecycle;
     }
     lifecycle Order {
@@ -46,6 +48,8 @@ system Shop {
 
     // Without a cart, it starts one.
     message AddToCart { product: id Product; cart: id Cart?; }
+    // The page before ordering: what it costs now.
+    message ShowCart { cart: id Cart; total: EUR; }
     message PlaceOrder { cart: id Cart; address: symbol; }
     message OrderConfirmed { order: id Order; }
     message OrderRefused { order: id Order; reason: Text; }
@@ -199,12 +203,12 @@ system Shop {
     writes: Cart, Order;
     reads: Product;
     receives: AddToCart, PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
-    sends: ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
+    sends: ShowCart, ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
   }
 
   // Gets an accepted order packed, paid and shipped, or cancels it.
   module OrderDesk {
-    knows: Products, Orders, Warehousing, Paying;
+    knows: Orders, Warehousing, Paying, id Product;
     writes: Order.status;
     reads: Order;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,

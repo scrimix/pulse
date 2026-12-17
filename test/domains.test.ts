@@ -310,13 +310,15 @@ describe('online shop', () => {
     expect(end.get('LampStock')!.fields.left).toBe(1);
   });
 
-  test('the price goes up before Cara has paid: the order stays at the old one', () => {
-    const { end } = play('price-goes-up');
-    expect([end.get('Lamp')!.fields.price, end.get('CaraOrder')!.fields.total]).toEqual([95, 80]);
+  test('the price goes up: Dan has ordered and pays the old one, Cara only has it in the cart and sees and pays the new one', () => {
+    const { r, end } = play('price-goes-up');
+    expect(['DanPayment', 'CaraPayment'].map((x) => end.get(x)!.fields.total)).toEqual([80, 95]);
+    expect(r.messages.filter((m) => m.type === 'ShowCart').map((m) => [m.to, m.payload.total])).toEqual([['Dan', 80], ['Cara', 95]]);
   });
 
-  test('a cart that only points to the lamp: the total changes during checkout, and so does the charge', () => {
-    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace('items: list Product from AddToCart.product', 'items: list id Product from AddToCart.product'));
-    expect(violated(r)).toEqual(['TotalStays/CaraOrder']);
+  test('an order that works out its total from the products each time: it changes while Dan pays, and so does the charge', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/(items: list id Product;\n\s+total: EUR);/, '$1 = sum(x in items: x.price);').replace(/total: (Dan|Cara)Cart\.total; /g, '').replace(/\n\s+total: CaraCart\.total;/, ''));
+    expect(violated(r)).toEqual(['TotalStays/DanOrder']);
+    expect(r.views.at(-1)!.state.get('DanPayment')!.fields.total).toBe(95);
   });
 });

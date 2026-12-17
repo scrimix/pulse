@@ -1,12 +1,14 @@
-// A price changes while somebody is paying.
+// A price changes while people are shopping.
 scenarios for "../shop.pulse" {
-  // Cara orders a lamp for 80 euros. Before Cara has paid, it costs 95.
+  // The lamp goes from 80 to 95 euros. Dan has ordered and pays 80; Cara only has it in the cart, and pays 95.
   scenario PriceGoesUp {
     run until 1d;
 
     // Supplies what the shop sells.
     Supplier Mia;
-    // Takes their time.
+    // Has trouble with cards.
+    Customer Dan;
+    // Changes their mind.
     Customer Cara;
 
     story Supply at 8h {
@@ -16,17 +18,34 @@ scenarios for "../shop.pulse" {
       new Stock LampStock by Warehouse from SupplyDelivered;
     }
 
-    story CaraOrders at 10h {
+    story CaraFillsTheCart at 9h {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
       Cara -> AddToCart(Lamp) -> Checkout
       new Cart CaraCart by Checkout from AddToCart { customer: Cara; }
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+    }
 
-      new Order CaraOrder by Checkout from PlaceOrder { cart: CaraCart; }
-      Checkout -> ReserveItems(CaraOrder) -> Warehouse
-      new StockShare CaraStockShare by Warehouse from ReserveItems;
-      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
-      Checkout -> AskForPayment(CaraOrder) -> Payments
+    story DanOrders at 10h {
+      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Dan
+      Dan -> AddToCart(Lamp) -> Checkout
+      new Cart DanCart by Checkout from AddToCart { customer: Dan; }
+
+      Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
+      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+
+      new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; total: DanCart.total; }
+      Checkout -> ReserveItems(DanOrder) -> Warehouse
+      new StockShare DanStockShare by Warehouse from ReserveItems;
+      Warehouse -> ItemsReserved(DanOrder) -> Checkout
+      Checkout -> AskForPayment(DanOrder) -> Payments
+
+      // Dan looks for the card.
+      wait 10min;
+      new Payment DanPayment by Payments { total: DanOrder.total; }
+      new OrderPayment DanOrderPayment by Payments from AskForPayment { payment: DanPayment; }
+      Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(DanPayment) -> Payments
+      Payments -> PaymentSecured(DanOrder) -> Checkout
+      Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
     }
 
     story TheLampChanges at 10h + 5min {
@@ -34,10 +53,22 @@ scenarios for "../shop.pulse" {
       change Lamp by Catalog from ChangeProduct;
     }
 
-    // Cara had to look for the card.
-    story CaraPays at 10h + 10min {
+    // The cart shows the new price before Cara orders.
+    story CaraOrders at 11h {
+      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
+      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+
+      new Order CaraOrder by Checkout from PlaceOrder {
+        items: CaraCart.items;
+        total: CaraCart.total;
+      }
+      Checkout -> ReserveItems(CaraOrder) -> Warehouse
+      new StockShare CaraStockShare by Warehouse from ReserveItems;
+      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
+      Checkout -> AskForPayment(CaraOrder) -> Payments
+
       new Payment CaraPayment by Payments { total: CaraOrder.total; }
-      new OrderPayment CaraOrderPayment by Payments { order: CaraOrder; payment: CaraPayment; }
+      new OrderPayment CaraOrderPayment by Payments from AskForPayment { payment: CaraPayment; }
       Payments -> HoldMoney(CaraPayment, CaraPayment.total) -> PaymentProvider
       PaymentProvider -> MoneyHeld(CaraPayment) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout

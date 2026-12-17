@@ -149,7 +149,15 @@ New things came out of nowhere (2026-12-17). The trace did not show them; once i
 
 Nor did the story say that the lamp changed (2026-12-17): `ChangeProduct` was sent, and the price was simply another one afterwards. The designer asked for the change to be described before deciding what a cart or an order remembers. It is now a line: `change Lamp by Catalog from ChangeProduct;`.
 
-What a change may not do was only a comment in `shop.pulse` (2026-12-17). It is now a scenario, `PriceGoesUp`, and a rule, `TotalStays`: once an order is placed, its total stays. The LLM first proposed to change the cart before any rule said what was wrong, then wrote a rule that compared every product with how it was when it was added. The designer asked for the simpler one. When the cart only points to the lamp, the total goes from 80 to 95 during checkout. `ChargedTheTotal` does not notice, because the card is then charged 95 too.
+What a change may not do was only a comment in `shop.pulse` (2026-12-17). It is now a scenario, `PriceGoesUp`, and a rule, `TotalStays`: once an order is placed, its total stays. The LLM first wrote a rule that compared every product with how it was when it was added to the cart; the designer asked for the simpler one.
+
+**Wrong:** the cart kept a copy of each product, so somebody saw 95 EUR on the page and paid 80, and the order worked out its total from that cart for as long as it existed. The designer: make it how it really happens in shops, and look at existing ones.
+
+**Fix:** a cart says which products, and shows what they cost now (`ShowCart`). The order fixes its items and its total when it is placed. This is what WooCommerce does: the cart keeps only product ids and loads the product each time; the order gets its own name, quantity and amount per item. Amazon does not confirm a price before the order is placed. Others differ: commercetools keeps a copy in the cart until the cart is recalculated, and can freeze prices when the payment starts; Umbraco Commerce keeps the price from the moment it is added.
+
+Left out: the name and price of each item in the order. Without them an invoice can only show the total.
+
+Sources: [WooCommerce, cart](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-cart-session.php) and [checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-checkout.php), [commercetools](https://docs.commercetools.com/api/carts-orders-overview), [Umbraco Commerce](https://docs.umbraco.com/umbraco-commerce/key-concepts/price-freezing), [Amazon Business pricing policy](https://digprjsurvey.amazon.com/csad/help/node/GUKKCM63WPRVL86G).
 
 The four scenarios are not reviewed by the designer yet.
 
@@ -166,7 +174,7 @@ Not modelled yet:
 
 Open:
 - An order stays `Shipped` after it arrives: only the parcel knows `Delivered`. Adding it means OrderDesk has to know Delivery.
-- What somebody pays when the price changes after adding to the cart and before ordering. Now the cart keeps a copy, so they pay the old price; no rule asks for that.
+- A price that changes between seeing the cart and placing the order, seconds later. commercetools can refuse such an order (`PriceChangedError`); here the customer pays the new price without having seen it.
 - What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
 
 ## Sketches 1 and 2: the stock feed

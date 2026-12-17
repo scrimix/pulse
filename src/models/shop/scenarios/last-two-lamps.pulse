@@ -26,9 +26,10 @@ scenarios for "../shop.pulse" {
 
       Dan -> AddToCart(Lamp) -> Checkout
       new Cart DanCart by Checkout from AddToCart { customer: Dan; }
+      Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
       Dan -> PlaceOrder(DanCart, danHome) -> Checkout
 
-      new Order DanOrder by Checkout from PlaceOrder { cart: DanCart; }
+      new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; total: DanCart.total; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       new StockShare DanStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -56,9 +57,10 @@ scenarios for "../shop.pulse" {
 
       Ben -> AddToCart(Lamp) -> Checkout
       new Cart BenCart by Checkout from AddToCart { customer: Ben; }
+      Checkout -> ShowCart(BenCart, BenCart.total) -> Ben
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
-      new Order BenOrder by Checkout from PlaceOrder { cart: BenCart; }
+      new Order BenOrder by Checkout from PlaceOrder { items: BenCart.items; total: BenCart.total; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       new StockShare BenStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
@@ -79,9 +81,13 @@ scenarios for "../shop.pulse" {
       Cara -> AddToCart(Lamp) -> Checkout
       new Cart CaraCart by Checkout from AddToCart { customer: Cara; }
       wait 10min;
+      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
-      new Order CaraOrder by Checkout from PlaceOrder { cart: CaraCart; }
+      new Order CaraOrder by Checkout from PlaceOrder {
+        items: CaraCart.items;
+        total: CaraCart.total;
+      }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       new StockShare CaraStockShare by Warehouse from ReserveItems;
       Warehouse -> SoldOut(CaraOrder) -> Checkout
@@ -92,9 +98,13 @@ scenarios for "../shop.pulse" {
     story CaraTriesAgain at 11h {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
+      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
-      new Order CaraNewOrder by Checkout from PlaceOrder { cart: CaraCart; }
+      new Order CaraNewOrder by Checkout from PlaceOrder {
+        items: CaraCart.items;
+        total: CaraCart.total;
+      }
       Checkout -> ReserveItems(CaraNewOrder) -> Warehouse
       new StockShare CaraNewStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(CaraNewOrder) -> Checkout
