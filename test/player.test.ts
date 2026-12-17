@@ -284,13 +284,13 @@ const helpPage = (title: string) => HELP.find((p) => p.title === title)!.page;
 const plain = (s: string) => s.replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
 
 test('the help and the README name the same elements of the language', () => {
-  const inHelp = [...helpPage('Language').matchAll(/<th>(\w+)<\/th>/g)].map((m) => m[1]);
+  const inHelp = [...helpPage('Language').matchAll(/<th>(.+?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
   const table = readme.slice(readme.indexOf('## The elements of the language'), readme.indexOf('## The runtime'));
-  expect([...table.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1])).toEqual(inHelp);
+  expect([...table.matchAll(/^\| (`.+?`) \|/gm)].map((m) => m[1].replaceAll('`', ''))).toEqual(inHelp);
 });
 
 test('the examples in the help are valid Pulse', () => {
-  const code = Object.fromEntries([...helpPage('Language').matchAll(/<th>(\w+)<\/th>.*?<code>(.*?)<\/code>/g)].map((m) => [m[1], plain(m[2]).replace('…', '')]));
+  const code = Object.fromEntries([...helpPage('Language').matchAll(/<th><i>(\w+)<\/i><\/th>.*?<code>(.*?)<\/code>/g)].map((m) => [m[1], plain(m[2]).replace('…', '')]));
   const known = ['entity', 'lifecycle', 'message', 'device'].map((k) => code[k]).join('\n');
   expect(() => parseSystem(`system X { ${code.knowledge} knowledge K { ${known} } ${code.module} ${code.constraint} }`)).not.toThrow();
   const [lines, stories] = [...helpPage('Data flow').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));

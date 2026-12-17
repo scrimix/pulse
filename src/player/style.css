@@ -178,3 +178,4 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #help details + h3 { margin-top: 64px; padding-top: 28px; border-top: 1px solid var(--line); font-size: 16px; }
 #help em { color: var(--amber); font-style: normal; }
 #help i { padding: 1px 4px; border-radius: 4px; background: #26282e; color: #d4d4d4; font: 12.5px ui-monospace, monospace; }
+#help .note { font-style: italic; }

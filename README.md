@@ -6,9 +6,9 @@ Pulse is a formal language for brainstorming a system, alone, with others or wit
 
 You sketch with a few elements, and without databases, protocols or code:
 
-- A **`module`** takes care of something and works with some `knowledge`. It is described from the outside, and its algorithms are never written.
-- A **`scenario`** plays one situation with real values. Its stories are the **data flow**: each `message` that modules, people and devices send each other, in order. That is what defines a system.
-- A **`constraint`** says what must always hold. It is checked, never enforced: keeping it is up to the design.
+- A `module` takes care of something and works with some `knowledge`. It is described from the outside, and its algorithms are never written.
+- A `scenario` plays one situation with real values. Its stories are the **data flow**: each `message` that modules, people and devices send each other, in order. That is what defines a system.
+- A `constraint` says what must always hold. It is checked, never enforced: keeping it is up to the design.
 
 While you play with them, watch the **knowledge asymmetry**: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.
 
@@ -18,17 +18,11 @@ It works for a new system and for rethinking one that exists. The result is a de
 
 ## Why?
 
-**Software development turns vague wishes into precise code.** On the way, people make hundreds of decisions about the business logic and the design. What happens to a reserved item when the card is declined? Often nobody wrote that down, because nobody had thought of it yet.
-
-**It takes many people.** Clients, domain experts, project managers, developers and the customers who end up using it each know a piece of the answer. They work it out together, in meetings, documents, chats and tasks, and by trying what was built.
+**Software development turns vague wishes into precise code.** On the way, clients, domain experts, project managers, developers and customers make hundreds of decisions about the business logic and the design. Each of them knows a piece of the answer. What happens to a reserved item when the card is declined? Often nobody wrote that down, because nobody had thought of it yet.
 
 **Precise requirements can't be written up front.** Once they leave no questions open, they are the code. Waterfall tried it anyway: everything was decided at the start, when people knew least, and the mistakes showed at the end, when changing them cost most. Many questions only come up while you work on the system, so understanding it and building it can't be separated.
 
-**With LLMs the process is the same, but the level of detail changes.** People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody that there was something to decide. The code holds them all, but the important ones are buried among technical details, and most of the people who should have a say can't read it.
-
-**Pulse is a language for that level**, between the wish and the code. The important decisions are written down where people can discuss them: the modules and the knowledge each one works with, the messages they send each other in scenarios, and the constraints. It isn't a complete specification, and many decisions are still made in the code. Pulse does not check the code against the design yet. How the language should do that is an open design problem.
-
-**The language is formal, and that changes the discussion.** On a whiteboard, an arrow between two boxes can mean anything, and everybody can agree to it and mean something else. In Pulse it is a message with a sender, a receiver and data, and the receiving module has to know the concepts in it. So you have to settle what would otherwise stay vague. Because it is formal it can also run: the same scenario always plays the same way, everybody discusses the same thing, and the constraints are checked for you. What you find out goes back into the sketch, so it grows more precise, where meeting notes only pile up.
+**With LLMs the process is the same, but the level of detail changes.** People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody that there was something to decide.
 
 **Today a design lives in markdown files and in code, and its problems show up late.** Take one requirement: can a customer cancel an order they have paid for?
 
@@ -36,16 +30,17 @@ It works for a new system and for rethinking one that exists. The result is a de
 - **Code compiles, but it is full of technical detail.** The same decision is spread over database columns, transactions, calls to the payment provider, retries and error codes. The compiler checks that they fit together, not that the order makes sense.
 - **So the design problem appears in production.** A customer cancels a paid order, and the money doesn't come back. By then, changing the design costs the most.
 
-**Pulse highlights meaning and compiles design.** It shows the key decisions and processes of a system in a very compressed but formal way: a higher level of abstraction than code, and still exact.
+**Pulse highlights meaning and compiles design.** It is a language for the level between the wish and the code. It shows the key decisions and processes of a system in a very compressed but formal way, where people can discuss them.
 
-- **It highlights meaning.** Each kind of meaning has its own place: states in a `lifecycle`, rules in constraints, who tells whom in stories. All the states of an order are together, so you see whether a step leads from Paid to Cancelled. If one does, you write in a story what happens next, and notice that nobody said who returns the money.
+- **It highlights meaning.** Each kind of meaning has its own place: states in a `lifecycle`, rules in a `constraint`, who tells whom in a `story`. All the states of an order are together, so you see how it gets from `Paid` to `Cancelled`, or notice that it can't. In a story you write what happens after that, and notice that nobody said who returns the money.
 - **It compiles design.** What you wrote in one place is compared with what you wrote in another: the stories with the lifecycles, the messages with what each module knows, the run with the constraints. If only an unpaid order can be cancelled, and a customer in a story cancels a paid one, Pulse reports it. It is something like a compile error, but about the meaning.
+- **It plays.** The same scenario always runs the same way, so everybody discusses the same thing. What you find out goes back into the sketch.
 
-As with code, a design that compiles can still be wrong. Pulse finds only contradictions between things you wrote down. The rest you notice yourself, while writing, reading and playing it.
+As with code, a design that compiles can still be wrong. Pulse finds only contradictions between things you wrote down, and the rest you notice yourself. It isn't a complete specification either. *It does not check the code against the design yet.* How the language should do that is an open design problem.
 
 **Pulse is also where you make the architecture better.** Play a scenario and look at the design: one module needs too much knowledge, a message carries more than it should, a constraint breaks. Split the module, move the knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite, so you can compare several before you build one.
 
-**Reality is the true teacher.** A design is made of what people know and what they assume. A run plays only the scenarios somebody thought of, and everybody in them behaves as somebody imagined. Real customers, machines and companies don't. A parcel locker looks fine on paper until a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Nobody writes that scenario before it has happened to someone. Once it has, you can add it, and change the design until it copes.
+**Reality is the true teacher.** A design is made of what people know and what they assume, and in a run everybody behaves as somebody imagined. Real customers, machines and companies don't, and they show which assumptions were wrong. A parcel locker takes a closed door to mean that the parcel was picked up. That assumption is right there in the design, and anybody can read it, but it isn't obvious why it is a problem. Then a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Pulse can help you discover such problems, but it can't guarantee by itself that a design is correct.
 
 **The design has to be in somebody's head.** The goal is not to have a design in files, but to have one that the people who build and run the system understand. An LLM writes a whole model in minutes, and a model nobody has gone through is worth as little as code nobody has read. So go through it in small steps: read it, ask about it, correct it, and only then add to it.
 
@@ -122,6 +117,7 @@ Short names for what often goes wrong in a design. The examples refer to them.
 - **Flat knowledge**: every module knows everything.
 - **Deciding without knowing**: nobody told the module what it needs.
 - **Old copy**: the world changed, and the module wasn't told.
+- **Second look**: somebody agreed to a value, and it was looked up again after it could have changed.
 - **Module with nothing to do**: nothing would go differently without it.
 - **Wrong size**: modules so small that their messages don't matter, or so big that they hide what matters.
 - **Split by technology**: "browser" and "server" say nothing about this system.
@@ -153,11 +149,18 @@ Short names for what often goes wrong in a design. The examples refer to them.
 - **Symptom fix**: the problem is hidden, not solved.
 - **The fix brings new problems**: look at what it added, and play it again.
 
-### Less common, or harder to see in a small model
+### Other failures
 
-Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.
+- **Single point of failure**: one module stops, and everything stops with it.
+- **Failure that spreads**: the card company is slow, so the checkout waits, and soon nobody can order.
+- **One cause, many failures**: the spare machine is on the same power line, so both stop together.
+- **Loop that feeds itself**: two shops each set their price a little above the other's, and both prices keep rising.
+- **Forgotten world**: machines wear out, clouds cover the sun, and roads are closed.
+- **Doesn't grow**: one person checks every order by hand, which can't work with a hundred times as many.
+- **Measure turned into the goal**: support is judged by closed tickets, so tickets are closed and the problems stay.
+- **One part wins, the whole loses**: the warehouse packs once a day to save work, and every parcel leaves a day later.
 
-In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?
+To find more, take each message and ask: what if it doesn't come, comes twice, comes too late, or is wrong?
 
 ## Simple examples
 
@@ -212,11 +215,11 @@ scenario AnnBuysALatte {
 }
 ```
 
-The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But it receives `OrderPaid`, and in the story the cashier sends it. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition contradicts itself.
+The definition says that the barista knows only `Drinks`: it should not have to care about prices and cards. But it receives `OrderPaid`, and in the story the cashier sends it. That message is defined in `Sales` and carries the whole order, so whoever receives it has to understand `Sales`. The definition contradicts itself.
 
 **What the run says:** `Barista must know Sales: OrderPaid`.
 
-**A way out:** send only what the barista needs. Put a new message in Drinks, and use it in the story instead of `OrderPaid`:
+**A way out:** send only what the barista needs. Put a new message in `Drinks`, and use it in the story instead of `OrderPaid`:
 
 ```pulse
 message MakeDrink { drink: Drink; }
@@ -224,7 +227,7 @@ message MakeDrink { drink: Drink; }
 Cashier -> MakeDrink(AnnOrder.drink) -> Barista
 ```
 
-Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.
+Now `Drinks` is enough, as the definition says. The cashier can change how people pay, and the barista never notices.
 
 **What it shows about design:** what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is `MakeDrink`, and many cafés work this way.
 
@@ -239,7 +242,7 @@ Till -> MakeOrder(AnnOrder) -> Barista
 
 **The designer asked:** is `Buy` a request from the customer? Is `MakeOrder` a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.
 
-**The designer asked:** why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.
+**The designer asked:** why must the barista know `Sales`? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.
 
 **Now:** `PlaceOrder` is what Ann asks for, and `OrderPaid` is what has happened. The unfamiliar word "till" became a cashier.
 
@@ -509,7 +512,7 @@ Warehouse -> ItemsReserved(AnnOrder) -> Checkout
 
 Data also flows when a module looks something up in another's records (`reads`). The diagram, and what each module has to know, follow from these flows.
 
-**A story is one continuous piece of behaviour**, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:
+**A `story` is one continuous piece of behaviour**, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:
 
 ```pulse
 story Store at 5s {
@@ -529,6 +532,46 @@ story CheckStock at 8h every 1h {
 - `after`: when other stories are finished.
 - A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.
 
+## Data formation
+
+The data flow says who tells whom. The **data formation** says how things come to be and how they change: who does it, out of what, and because of which message. In a story that is `new` and `change`:
+
+```pulse
+Ann -> AddToCart(Lamp) -> Checkout
+new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
+
+Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
+change Lamp by Catalog from ChangeProduct;
+```
+
+The definition of a thing says the same in general: `price: EUR from AddProduct, ChangeProduct;` lists every message that can set the price, and `total: EUR = sum(x in items: x.price);` says what the total is worked out from.
+
+This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.
+
+### What is it?
+
+These are questions of **ontology**: what exists, and what makes it that thing and not another.
+
+- **Who makes it?** The supplier says that there is a new lamp, but the catalog makes the product.
+- **Is it still the same one?** When the price goes up, it's the same lamp, changed. It isn't a second lamp.
+- **The thing, or only which one?** A cart that adds up prices needs the products themselves (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
+- **Does it exist by itself?** A cart's total is worked out from its items. The total a customer agreed to is a fact of its own.
+
+### When is it true?
+
+These are questions of **consistency over time**. A value is true at a moment, and things move on.
+
+A shop shows Cara a cart of 80 euros. While Cara thinks about it, a price goes up, and the cart now costs 95. Then Cara orders. If the order works out its total from the products again, Cara agreed to 80 and pays 95. If the order keeps the 80, the shop has to decide whether it still sells at that price.
+
+- **Second look**: somebody agreed to a value, and it is looked up again after it could have changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.
+- **Drift**: a module keeps its own copy, and the original moves on without it.
+
+### What Pulse can tell you
+
+Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a change the definition doesn't allow, and a value worked out through an `id`. It also warns of a second look although nothing goes wrong in the scenario, much like the borrow checker of the Rust language does for code.
+
+None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?
+
 ## The elements of the language
 
 Each element makes you answer a question about the real system. An answer you don't have is worth finding out, or marking as an assumption.
@@ -540,13 +583,15 @@ Each element makes you answer a question about the real system. An answer you do
 | `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `module` | A part of the system that takes care of something: the knowledge it works with (knows; "id Order" is only which order), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
+| `id` | Only which thing it is. Without it, the thing itself, as it is now. | Does this module need what is in it, or only which one it is? | `order: id Order` |
+| `new`, `change` | Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. | Who does this really, and what told them to? | `change Lamp by Catalog from ChangeProduct;` |
+| `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), the data of others it looks up (`reads`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (`extends SetUp from "set-up.pulse"`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
 
-Numbers with units convert by themselves: `power * 15min` is an energy, and `charge / power` a length of time. Pulse reports where they don't fit, such as MW added to MWh, or sent where MWh is expected. `Time` is a moment and `Duration` a length of time. A number written into a field is in the unit of the field (`capacity: 6;`); in a formula it needs its own (`missing <= 0.01 MWh`). `Number` is for counts, and for what you haven't decided yet. Units can be multiples (`unit MW = 1000 kW;`). A price per MWh and one per MW and hour are kept apart: the first is for energy, the second for power kept ready.
+Numbers with units convert by themselves: `power * 15min` is an energy, and `charge / power` a length of time. Pulse reports where they don't fit, such as `MW` added to `MWh`, or sent where `MWh` is expected. `Time` is a moment and `Duration` a length of time. A number written into a field is in the unit of the field (`capacity: 6;`); in a formula it needs its own (`missing <= 0.01 MWh`). `Number` is for counts, and for what you haven't decided yet. Units can be multiples (`unit MW = 1000 kW;`). A price per MWh and one per MW and hour are kept apart: the first is for energy, the second for power kept ready.
 
 A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. `receives` and `sends` list the messages it can be told and can tell. Both are optional. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 
@@ -574,6 +619,7 @@ The runtime plays a scenario on its own clock, event by event. Nothing is random
 - Was the sender told what it says, or can it look it up?
 - Was the thing in a state in which this message makes sense?
 - Is any story waiting for something that never comes?
+- Could a value have changed between somebody agreeing to it and its use?
 
 **What it does not do.** It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.
 
@@ -599,6 +645,7 @@ A run does not judge the design. It shows where to start asking:
 - **A broken constraint**: in this scenario the design allows something that must not happen.
 - **Outside declared knowledge**: a module or a person used something nobody told them. Either a message is missing, or the knowledge is in the wrong place.
 - **Drift**: a module's own copy of some data no longer matched the original.
+- **Possible**: it did not go wrong in this run, but it could have. Somebody agreed to a value that is looked up again later.
 - **Still waiting**: somebody waits for an answer that never comes.
 
 These are questions for the people who design the system, not always mistakes. Some scenarios break a constraint on purpose to show what happens. And a run without findings does not prove the design right: it only played the scenarios somebody wrote down.

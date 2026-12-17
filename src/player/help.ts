@@ -7,20 +7,18 @@ export const HELP: { title: string; page: string }[] = [
     page: `<p><b>A place to design systems: a whiteboard whose sketches can run.</b></p>
 <p>Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.</p>
 <p>You sketch with a few elements, and without databases, protocols or code:</p>
-<ul><li>A <b>module</b> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <b>scenario</b> plays one situation with real values. Its stories are the <b>data flow</b>: each <i>message</i> that modules, people and devices send each other, in order. That is what defines a system.</li><li>A <b>constraint</b> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
+<ul><li>A <i>module</i> takes care of something and works with some <i>knowledge</i>. It is described from the outside, and its algorithms are never written.</li><li>A <i>scenario</i> plays one situation with real values. Its stories are the <b>data flow</b>: each <i>message</i> that modules, people and devices send each other, in order. That is what defines a system.</li><li>A <i>constraint</i> says what must always hold. It is checked, never enforced: keeping it is up to the design.</li></ul>
 <p>While you play with them, watch the <b>knowledge asymmetry</b>: different modules should know different things. When one knows everything, or all know the same, there is something to talk about.</p>
 <p><b>Design guidelines</b> explains how to think about a design. <b>Examples</b> shows such sessions: what the LLM drafted, what the designer asked, and how the design changed.</p>
 <p>It works for a new system and for rethinking one that exists. The result is a design you understand, not production code.</p>
 <h3>Why?</h3>
 <p><b>Software development turns vague wishes into precise code.</b> On the way, many people, from clients and domain experts to developers, make hundreds of decisions about the business logic and the design. They can't all be written up front: once the requirements leave no questions open, they are the code.</p>
 <p><b>With LLMs the process is the same, but the level of detail changes.</b> People describe more and write less code. "Implement GTA 7" is a perfectly good sentence, and an LLM will turn it into code, making the decisions on the way, often without telling anybody.</p>
-<p><b>Pulse is a language for that level</b>, between the wish and the code. The important decisions are written down where people can discuss them: the modules and their knowledge, the messages in scenarios, and the constraints. It does not check the code against the design yet.</p>
-<p><b>The language is formal, and that changes the discussion.</b> On a whiteboard, an arrow can mean anything. In Pulse it is a message with a sender, a receiver and data, so you have to settle what would otherwise stay vague. And the same scenario always plays the same way, so everybody discusses the same thing.</p>
 <p><b>Today a design lives in markdown files and in code, and its problems show up late.</b> Markdown is too detailed, and nothing compiles it: page 1 says a customer can cancel until the order is shipped, page 14 says a paid order can't be changed, and nothing objects. Code compiles, but it is full of technical detail: the compiler checks that the parts fit together, not that the order makes sense. So the problem appears in production, when a customer cancels and the money doesn't come back.</p>
-<p><b>Pulse highlights meaning and compiles design.</b> It shows the key decisions and processes of a system in a very compressed but formal way: a higher level of abstraction than code, and still exact. Each kind of meaning has its own place: states in a lifecycle, rules in constraints, who tells whom in stories. So you see whether a step leads from Paid to Cancelled. And what you wrote in one place is compared with what you wrote in another: where they contradict each other, you get something like a compile error, but about the meaning.</p>
+<p><b>Pulse highlights meaning and compiles design.</b> It is a language for the level between the wish and the code, and shows the key decisions and processes of a system in a very compressed but formal way. Each kind of meaning has its own place: states in a <i>lifecycle</i>, rules in a <i>constraint</i>, who tells whom in a <i>story</i>. So you see how an order gets from <i>Paid</i> to <i>Cancelled</i>, or notice that it can't. Where things you wrote in different places contradict each other, you get something like a compile error, but about the meaning. And the same scenario always plays the same way, so everybody discusses the same thing. <span class="note">It does not check the code against the design yet.</span></p>
 <p><b>Pulse is also where you make the architecture better.</b> Split a module, move knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite.</p>
 <p><b>The design has to be in somebody's head.</b> The goal is not a design in files, but one that the designer understands. An LLM writes a whole model in minutes, and one that nobody has gone through is worth little. Go in small steps: read it, ask about it, correct it, and only then add to it.</p>
-<p><b>Reality is the true teacher.</b> A run plays only the scenarios somebody thought of. Real customers and machines do things nobody imagined, such as pulling a locker's door so hard that it bounces back and locks. Once it has happened, you can add that scenario and change the design.</p>`,
+<p><b>Reality is the true teacher.</b> A design is made of what people know and what they assume, and reality shows which assumptions were wrong. A parcel locker takes a closed door to mean that the parcel was picked up. Anybody can read that in the design, but it isn't obvious why it is a problem, until a customer pulls the door so hard that it bounces back and locks with the parcel inside. Pulse can help you discover such problems, but it can't guarantee by itself that a design is correct.</p>`,
   },
   {
     title: 'Design guidelines',
@@ -52,22 +50,22 @@ export const HELP: { title: string; page: string }[] = [
 <p><b>Complexify.</b> Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.</p>
 <p><b>Look at the knowledge.</b> Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.</p>
 <h3>The history</h3>
-<p>Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in <i>history.md</i>: what was assumed, how it really is, and what changed.</p>`,
+<p>Trying to write a system down brings up what you know about it and what you assumed wrongly. Keep the corrections in history.md: what was assumed, how it really is, and what changed.</p>`,
   },
   {
     title: 'Common mistakes',
     page: `<p>Short names for what often goes wrong in a design. The examples refer to them.</p>
 <h3>Who knows and who decides</h3>
-<ul><li><b>Duplication</b>: the same data, knowledge, decision or module in two places.</li><li><b>God module</b>: one module knows everything.</li><li><b>Flat knowledge</b>: every module knows everything.</li><li><b>Deciding without knowing</b>: nobody told the module what it needs.</li><li><b>Old copy</b>: the world changed, and the module wasn't told.</li><li><b>Module with nothing to do</b>: nothing would go differently without it.</li><li><b>Wrong size</b>: modules so small that their messages don't matter, or so big that they hide what matters.</li><li><b>Split by technology</b>: "browser" and "server" say nothing about this system.</li></ul>
+<ul><li><b>Duplication</b>: the same data, knowledge, decision or module in two places.</li><li><b>God module</b>: one module knows everything.</li><li><b>Flat knowledge</b>: every module knows everything.</li><li><b>Deciding without knowing</b>: nobody told the module what it needs.</li><li><b>Old copy</b>: the world changed, and the module wasn't told.</li><li><b>Second look</b>: somebody agreed to a value, and it was looked up again after it could have changed.</li><li><b>Module with nothing to do</b>: nothing would go differently without it.</li><li><b>Wrong size</b>: modules so small that their messages don't matter, or so big that they hide what matters.</li><li><b>Split by technology</b>: "browser" and "server" say nothing about this system.</li></ul>
 <h3>What things are</h3>
 <ul><li><b>Missing thing</b>: something real is not in the model, like a parcel locker without a parcel.</li><li><b>Invented thing</b>: it is in the model, but not in reality, or nobody can say where it came from.</li><li><b>One thing standing for several</b>: different modules write different parts of it.</li><li><b>One word, different rules</b>: a lost parcel isn't a returned one.</li><li><b>Unclear identity</b>: is it still the same thing after it changed?</li><li><b>Missing time or place</b>: a table is booked, but not until when.</li><li><b>Vague name</b>: you have to ask what it means.</li><li><b>Foreign word</b>: the people who do the work don't say it.</li><li><b>Noise</b>: technical detail that isn't part of the business.</li></ul>
 <h3>What really happens</h3>
 <ul><li><b>Sign taken for the fact</b>: the door closed, so the parcel must be gone.</li><li><b>Assumed behavior</b>: people don't always do the next step.</li><li><b>Right action, wrong moment</b>: too early, too late, or in the wrong situation.</li><li><b>Waiting forever</b>: the answer never comes.</li><li><b>No feedback</b>: whoever acted never learns how it went.</li><li><b>No way back</b>: a wrong state can't be corrected.</li><li><b>Rule without the domain</b>: precise, but wrong in real life.</li></ul>
 <h3>Fixing it</h3>
 <ul><li><b>Symptom fix</b>: the problem is hidden, not solved.</li><li><b>The fix brings new problems</b>: look at what it added, and play it again.</li></ul>
-<h3>Less common, or harder to see in a small model</h3>
-<p>Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.</p>
-<p>In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?</p>`,
+<h3>Other failures</h3>
+<ul><li><b>Single point of failure</b>: one module stops, and everything stops with it.</li><li><b>Failure that spreads</b>: the card company is slow, so the checkout waits, and soon nobody can order.</li><li><b>One cause, many failures</b>: the spare machine is on the same power line, so both stop together.</li><li><b>Loop that feeds itself</b>: two shops each set their price a little above the other's, and both prices keep rising.</li><li><b>Forgotten world</b>: machines wear out, clouds cover the sun, and roads are closed.</li><li><b>Doesn't grow</b>: one person checks every order by hand, which can't work with a hundred times as many.</li><li><b>Measure turned into the goal</b>: support is judged by closed tickets, so tickets are closed and the problems stay.</li><li><b>One part wins, the whole loses</b>: the warehouse packs once a day to save work, and every parcel leaves a day later.</li></ul>
+<p>To find more, take each message and ask: what if it doesn't come, comes twice, comes too late, or is wrong?</p>`,
   },
   {
     title: 'Examples',
@@ -112,20 +110,20 @@ export const HELP: { title: string; page: string }[] = [
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
 }</pre>
-<p>The definition says that the barista knows only Drinks: it should not have to care about prices and cards. But it receives <i>OrderPaid</i>, and in the story the cashier sends it. That message is defined in Sales and carries the whole order, so whoever receives it has to understand Sales. The definition contradicts itself.</p>
+<p>The definition says that the barista knows only <i>Drinks</i>: it should not have to care about prices and cards. But it receives <i>OrderPaid</i>, and in the story the cashier sends it. That message is defined in <i>Sales</i> and carries the whole order, so whoever receives it has to understand <i>Sales</i>. The definition contradicts itself.</p>
 <p><b>What the run says:</b> <samp>Barista must know Sales: OrderPaid</samp></p>
-<p><b>A way out:</b> send only what the barista needs. Put a new message in Drinks, and use it in the story instead of <i>OrderPaid</i>:</p>
+<p><b>A way out:</b> send only what the barista needs. Put a new message in <i>Drinks</i>, and use it in the story instead of <i>OrderPaid</i>:</p>
 <pre class="change">message MakeDrink { drink: Drink; }
 
 Cashier -&gt; MakeDrink(AnnOrder.drink) -&gt; Barista</pre>
-<p>Now Drinks is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
+<p>Now <i>Drinks</i> is enough, as the definition says. The cashier can change how people pay, and the barista never notices.</p>
 <p><b>What it shows about design:</b> what you tell somebody decides what they have to understand. No software is needed for that. If the cashier hands over the receipt, the barista has to find the drink among prices and payments. If the cashier writes "latte" on a cup and passes it on, the cup says all there is to know. That is <i>MakeDrink</i>, and many cafés work this way.</p>
 <p>Mistakes in this design: <b>flat knowledge</b> (the barista has to understand sales to make a drink).</p>
 <details open><summary>How this example changed</summary>
 <pre class="change">Ann -&gt; Buy(Latte, card) -&gt; Till
 Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p><b>The designer asked:</b> is <i>Buy</i> a request from the customer? Is <i>MakeOrder</i> a kind of confirmation? Nobody could tell whether it meant placing an order or preparing it.</p>
-<p><b>The designer asked:</b> why must the barista know Sales? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.</p>
+<p><b>The designer asked:</b> why must the barista know <i>Sales</i>? The definition does not show it. The text gave only the result, without the message that causes it. Now a module also lists the messages it receives and sends, so the definition shows it.</p>
 <p><b>Now:</b> <i>PlaceOrder</i> is what Ann asks for, and <i>OrderPaid</i> is what has happened. The unfamiliar word "till" became a cashier.</p>
 <p>Mistakes in writing the example: <b>vague name</b> (<i>MakeOrder</i>).</p>
 <p><b>Take from it:</b> notice vague names. If you have to ask what a message means, the design does not say it yet.</p>
@@ -329,7 +327,7 @@ Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left 
 Checkout -&gt; ReserveItems(AnnOrder) -&gt; Warehouse
 Warehouse -&gt; ItemsReserved(AnnOrder) -&gt; Checkout</pre>
 <p>Data also flows when a module looks something up in another's records (<i>reads</i>). The diagram, and what each module has to know, follow from these flows.</p>
-<p><b>A story is one continuous piece of behaviour</b>, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:</p>
+<p><b>A <i>story</i> is one continuous piece of behaviour</b>, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:</p>
 <pre>story Store at 5s {
   Warehouse -&gt; transfer(gate, belt.entry) -&gt; Robot
   belt -&gt; Arrived(belt.end) -&gt; Warehouse
@@ -344,21 +342,44 @@ story CheckStock at 8h every 1h {
 <ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>`,
   },
   {
+    title: 'Data formation',
+    page: `<p>The data flow says who tells whom. The <b>data formation</b> says how things come to be and how they change: who does it, out of what, and because of which message. In a story that is <i>new</i> and <i>change</i>:</p>
+<pre>Ann -&gt; AddToCart(Lamp) -&gt; Checkout
+new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
+
+Mia -&gt; ChangeProduct(Lamp, 95, "a desk lamp") -&gt; Catalog
+change Lamp by Catalog from ChangeProduct;</pre>
+<p>The definition of a thing says the same in general: <i>price: EUR from AddProduct, ChangeProduct;</i> lists every message that can set the price, and <i>total: EUR = sum(x in items: x.price);</i> says what the total is worked out from.</p>
+<p>This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.</p>
+<h3>What is it?</h3>
+<p>These are questions of <b>ontology</b>: what exists, and what makes it that thing and not another.</p>
+<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs the products themselves (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. The total a customer agreed to is a fact of its own.</li></ul>
+<h3>When is it true?</h3>
+<p>These are questions of <b>consistency over time</b>. A value is true at a moment, and things move on.</p>
+<p>A shop shows Cara a cart of 80 euros. While Cara thinks about it, a price goes up, and the cart now costs 95. Then Cara orders. If the order works out its total from the products again, Cara agreed to 80 and pays 95. If the order keeps the 80, the shop has to decide whether it still sells at that price.</p>
+<ul><li><b>Second look</b>: somebody agreed to a value, and it is looked up again after it could have changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.</li><li><b>Drift</b>: a module keeps its own copy, and the original moves on without it.</li></ul>
+<h3>What Pulse can tell you</h3>
+<p>Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a change the definition doesn't allow, and a value worked out through an <i>id</i>. It also warns of a second look although nothing goes wrong in the scenario, much like the borrow checker of the Rust language does for code.</p>
+<p>None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?</p>`,
+  },
+  {
     title: 'Language',
     page: `<p>Each element makes you answer a question about the real system.</p>
 <table>
-<tr><th>knowledge</th><td>A subject: the things, states and messages that belong together. <em>Do the people who do this work use these words, and mean this by them?</em><code>knowledge Orders { … }</code></td></tr>
-<tr><th>entity</th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: EUR; status: lifecycle; }</code></td></tr>
-<tr><th>unit</th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
-<tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
-<tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows; "id Order" is only which order), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
-<tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
-<tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
-<tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
-<tr><th>story</th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
+<tr><th><i>knowledge</i></th><td>A subject: the things, states and messages that belong together. <em>Do the people who do this work use these words, and mean this by them?</em><code>knowledge Orders { … }</code></td></tr>
+<tr><th><i>entity</i></th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: EUR; status: lifecycle; }</code></td></tr>
+<tr><th><i>unit</i></th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
+<tr><th><i>lifecycle</i></th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
+<tr><th><i>message</i></th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
+<tr><th><i>id</i></th><td>Only which thing it is. Without it, the thing itself, as it is now. <em>Does this module need what is in it, or only which one it is?</em><code>order: id Order</code></td></tr>
+<tr><th><i>new</i>, <i>change</i></th><td>Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. <em>Who does this really, and what told them to?</em><code>change Lamp by Catalog from ChangeProduct;</code></td></tr>
+<tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), the data of others it looks up (<i>reads</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
+<tr><th><i>constraint</i></th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
+<tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
+<tr><th><i>scenario</i></th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
+<tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
-<p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as MW added to MWh. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
+<p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as <i>MW</i> added to <i>MWh</i>. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,
@@ -369,7 +390,7 @@ story CheckStock at 8h every 1h {
 <p><b>What it does</b></p>
 <ul><li>Delivers each message, records its values, and moves the status of the things it is about.</li><li>Simulates devices over time: a belt moves a part, a battery loses charge.</li><li>Runs the stories side by side, and starts the ones that wait for others.</li></ul>
 <p><b>What it checks on the way</b></p>
-<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or can it look it up?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li></ul>
+<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or can it look it up?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Could a value have changed between somebody agreeing to it and its use?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
 <p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>`,
   },
