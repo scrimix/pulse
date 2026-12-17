@@ -30,6 +30,19 @@ It works for a new system and for rethinking one that exists. The result is a de
 
 **The language is formal, and that changes the discussion.** On a whiteboard, an arrow between two boxes can mean anything, and everybody can agree to it and mean something else. In Pulse it is a message with a sender, a receiver and data, and the receiving module has to know the concepts in it. So you have to settle what would otherwise stay vague. Because it is formal it can also run: the same scenario always plays the same way, everybody discusses the same thing, and the constraints are checked for you. What you find out goes back into the sketch, so it grows more precise, where meeting notes only pile up.
 
+**Today a design lives in markdown files and in code, and its problems show up late.** Take one requirement: can a customer cancel an order they have paid for?
+
+- **Markdown is too detailed, and nothing compiles it.** Page 1 says a customer can cancel until the order is shipped. Page 14 says a paid order can't be changed. They can't both be true, but nothing objects, and few people read all the pages. Nobody wrote who returns the money, and in a long text a gap doesn't show.
+- **Code compiles, but it is full of technical detail.** The same decision is spread over database columns, transactions, calls to the payment provider, retries and error codes. The compiler checks that they fit together, not that the order makes sense.
+- **So the design problem appears in production.** A customer cancels a paid order, and the money doesn't come back. By then, changing the design costs the most.
+
+**Pulse highlights meaning and compiles design.** It shows the key decisions and processes of a system in a very compressed but formal way: a higher level of abstraction than code, and still exact.
+
+- **It highlights meaning.** Each kind of meaning has its own place: states in a `lifecycle`, rules in constraints, who tells whom in stories. All the states of an order are together, so you see whether a step leads from Paid to Cancelled. If one does, you write in a story what happens next, and notice that nobody said who returns the money.
+- **It compiles design.** What you wrote in one place is compared with what you wrote in another: the stories with the lifecycles, the messages with what each module knows, the run with the constraints. If only an unpaid order can be cancelled, and a customer in a story cancels a paid one, Pulse reports it. It is something like a compile error, but about the meaning.
+
+As with code, a design that compiles can still be wrong. Pulse finds only contradictions between things you wrote down. The rest you notice yourself, while writing, reading and playing it.
+
 **Pulse is also where you make the architecture better.** Play a scenario and look at the design: one module needs too much knowledge, a message carries more than it should, a constraint breaks. Split the module, move the knowledge, change the messages, and play it again. Trying another architecture takes a few changed lines, not a rewrite, so you can compare several before you build one.
 
 **Reality is the true teacher.** A design is made of what people know and what they assume. A run plays only the scenarios somebody thought of, and everybody in them behaves as somebody imagined. Real customers, machines and companies don't. A parcel locker looks fine on paper until a customer pulls the door too hard, and it bounces back and locks with the parcel inside. Nobody writes that scenario before it has happened to someone. Once it has, you can add it, and change the design until it copes.
