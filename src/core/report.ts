@@ -93,10 +93,10 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
-/** `Ann is told ShowCart.total and answers with PlaceOrder; then AnnOrder.total is fixed from Lamp.price again, which ChangeProduct can change in between`. */
+/** `ChangeProduct could change Lamp.price after Ann is told ShowCart.total and before AnnOrder.total is fixed; …`: possible, not what happened. */
 export function rereadText({ party, told, answer, use, how, facts }: Run['rereads'][number]): string {
-  const by = [...new Set(facts.flatMap((f) => f.by))].join(' or ');
-  return `${party} is told ${told} and answers with ${answer}; then ${use} is ${how} from ${facts.map((f) => f.fact).join(', ')} again, which ${by} can change in between`;
+  const list = (names: string[]) => [...new Set(names)].join(' or ');
+  return `${list(facts.flatMap((f) => f.by))} could change ${list(facts.map((f) => f.fact))} after ${party} is told ${told} and before ${use} is ${how}; ${party}'s ${answer} was about the old one`;
 }
 /** Ways to design that out. */
 export const REREAD_FIXES = 'carry the value in the answer and use that; refuse an answer to an old value; or fix the value for a while';
@@ -127,7 +127,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
     }
-    for (const r of run.rereads.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  !! ${rereadText(r)}`);
+    for (const r of run.rereads.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  ?? possible: ${rereadText(r)}`);
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
       out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
@@ -168,7 +168,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
     for (const drift of d.drifts) out.push(`      ${drift}`);
   }
-  out.push('', 'Read again after the answer (what somebody agreed to could have changed)');
+  out.push('', 'Possible: changed after somebody agreed (it did not have to happen in this run)');
   if (!run.rereads.length) out.push('  none');
   for (const r of run.rereads) out.push(`  ${time(r.time)} ${rereadText(r)}`);
   if (run.rereads.length) out.push(`  Ways out: ${REREAD_FIXES}.`);
