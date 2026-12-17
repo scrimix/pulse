@@ -4,7 +4,7 @@
 import { madeFrom, partyOf, type Model } from '../core/model.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
 import { known, knownField, showAs, type Known } from '../core/units.ts';
-import { deepEqual, isRef, type Ref, type Value } from '../core/values.ts';
+import { deepEqual, isRef, type Value } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -14,14 +14,8 @@ const CHAR = 6.75;
 type P = [number, number];
 interface Box { x: number; y: number; w: number; h: number }
 /** A value as a reader wants it: deliveries as a sum (10 + 5), things in a cart counted (Lamp ×2, Chair). */
-export function showList(model: Model, value: Value, as: Known, state?: State): string {
-  // A copy of something that has changed since says what it was: Chair (price 100).
-  const text = (v: Value): string => {
-    const thing = isRef(v) && v.copy ? state?.get(v.ref) : undefined;
-    const now = thing?.fields;
-    const was = now ? Object.entries((v as Ref).copy!).filter(([k, old]) => !deepEqual(old, now[k])).map(([k, old]) => `${k} ${showAs(model, old, knownField(model, thing!.kind, k))}`) : [];
-    return showAs(model, v, as && 'list' in as && !Array.isArray(v) ? as.list : as) + (was.length ? ` (${was.join(', ')})` : '');
-  };
+export function showList(model: Model, value: Value, as: Known): string {
+  const text = (v: Value): string => showAs(model, v, as && 'list' in as && !Array.isArray(v) ? as.list : as);
   if (!Array.isArray(value)) return text(value);
   if (!value.length) return 'none';
   if (value.every((x) => typeof x === 'number')) return showAs(model, value, as).replace(/^\[|\]/g, '');
@@ -57,7 +51,7 @@ function messageLines(run: Run, event: TraceEvent): Line[] {
   const { model } = run;
   const message = event.message === undefined ? undefined : run.messages[event.message];
   const state = run.views[event.index].state;
-  const text = (v: Value, as: Known) => showList(model, v, as, state);
+  const text = (v: Value, as: Known) => showList(model, v, as);
   const left = new Set(lookups(run, event));
   // Each lookup is shown once, at the field that it filled.
   const source = (matches: (kind: string, field: string) => boolean): string | undefined => {

@@ -316,9 +316,13 @@ describe('online shop', () => {
     expect(r.messages.filter((m) => m.type === 'ShowCart').map((m) => [m.to, m.payload.total])).toEqual([['Dan', 80], ['Cara', 95]]);
   });
 
+  // The order as it was before the customer said what they agreed to: it works out the total itself.
+  const worksOut = (s: string, until = ' until AskForPayment') => s.replace(/items: list id Product;(\s+\/\/.*\n\s+)total: EUR from PlaceOrder;/, `items: list Product;$1total: EUR = sum(x in items: x.price)${until};`)
+    .replace('address: symbol; total: EUR; }', 'address: symbol; }').replace(/(PlaceOrder\(\w+, \w+), \w+\.total\)/g, '$1)').replace('knows: Orders, Warehousing, Paying, id Product;', 'knows: Products, Orders, Warehousing, Paying;');
+
   test('without the lock the total goes on changing while Dan pays, and so does the charge', () => {
     const paid = (lock: string) => {
-      const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(' until AskForPayment;', `${lock};`));
+      const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => worksOut(s, lock));
       return [r.views.at(-1)!.state.get('DanPayment')!.fields.total, r.locks.map((l) => `${l.entity}.${l.field} ${l.by}`)];
     };
     expect(paid(' until AskForPayment')).toEqual([80, ['DanOrder.total AskForPayment', 'CaraOrder.total AskForPayment']]);
@@ -326,15 +330,15 @@ describe('online shop', () => {
   });
 
   test('what is fixed before a scenario starts is given there; a story cannot give it', () => {
-    const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace('price: 80;', 'price: 95;'));
+    const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => worksOut(s).replace('price: 80;', 'price: 95;'));
     expect(r.views.at(-1)!.state.get('AnnOrder')!.fields.total).toBe(180);
     expect(r.locks).toEqual([{ entity: 'AnnOrder', field: 'total', time: 0 }]);
-    const given = runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => s.replace('items: AnnCart.items;', 'items: AnnCart.items; total: 5;'));
+    const given = runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => worksOut(s).replace('items: AnnCart.items;', 'items: AnnCart.items; total: 5;'));
     expect(given.model.findings.map((f) => f.detail)).toEqual([expect.stringMatching(/^is calculated .*cannot be given$/)]);
   });
 
   describe('what somebody agreed to is read again', () => {
-    const again = (scenario: string, ...edits: [string | RegExp, string][]) => runFile(`shop/scenarios/${scenario}.pulse`, undefined, (s: string) => edits.reduce((text, [from, to]) => text.replace(from, to), s))
+    const again = (scenario: string, ...edits: [string | RegExp, string][]) => runFile(`shop/scenarios/${scenario}.pulse`, undefined, (s: string) => edits.reduce((text, [from, to]) => text.replace(from, to), worksOut(s)))
       .rereads.map((r) => `${r.party} ${r.told} ${r.answer}: ${r.use} ${r.how} ${r.facts.map((f) => `${f.fact} (${f.by.join(', ')})`).join(', ')}`);
     const items = 'Ann ShowCart.total PlaceOrder: AnnOrder.items made AnnCart.items (AddToCart)';
 
@@ -345,7 +349,7 @@ describe('online shop', () => {
     });
 
     test('gone when the answer carries the value, or the value is fixed when it is shown', () => {
-      expect(again('ann-buys', ['address: symbol; }', 'address: symbol; total: EUR; }'], ['= sum(x in items: x.price) until AskForPayment', 'from PlaceOrder'], ['annHome)', 'annHome, AnnCart.total)'])).toEqual([items]);
+      expect(again('ann-buys', ['= sum(x in items: x.price) until AskForPayment', 'from PlaceOrder'], ['address: symbol; }', 'address: symbol; total: EUR; }'], ['annHome)', 'annHome, AnnCart.total)'])).toEqual([items]); // as the shop does it
       expect(again('ann-buys', ['total: EUR = sum(x in items: x.price);', 'total: EUR = sum(x in items: x.price) until ShowCart;'], ['= sum(x in items: x.price) until AskForPayment', ''], ['items: AnnCart.items;', 'items: AnnCart.items; total: AnnCart.total;'])).toEqual([items]);
     });
 
@@ -359,10 +363,18 @@ describe('online shop', () => {
     });
   });
 
-  test('a lock needs a calculated value, and a message that exists, says which thing it is, and reaches the owner', () => {
+  test('an id says only which one: nothing is worked out from what is behind it', () => {
     const findings = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
+    expect(findings('items: list Product from', 'items: list id Product from')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price']);
+    expect(findings('{ order: Order from ReserveItems', '{ order: id Order from ReserveItems')).toEqual(['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.items: s.order says only which Order it is (id), not its items`));
+    // Also when a story works it out.
+    expect(findings('AnnOrder.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));
+  });
+
+  test('a lock needs a calculated value, and a message that exists, says which thing it is, and reaches the owner', () => {
+    const findings = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => worksOut(s).replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
     expect(findings('until AskForPayment;', 'until Nothing;')).toEqual(['Order.total is calculated until Nothing, which is not defined']);
-    expect(findings('items: list id Product;\n', 'items: list id Product until AskForPayment;\n')).toEqual(['Order.items is not calculated, so there is nothing to fix with until AskForPayment']);
+    expect(findings('items: list Product;\n', 'items: list Product until AskForPayment;\n')).toEqual(['Order.items is not calculated, so there is nothing to fix with until AskForPayment']);
     expect(findings('until AskForPayment;', 'until TakePayment;')).toEqual(['Order.total Checkout writes it but does not send or hear TakePayment']);
     expect(findings('until AskForPayment;', 'until AddProduct;')).toContain('Order.total AddProduct does not say which Order it is about');
   });

@@ -22,7 +22,6 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      // Each product as it was when it was added: later changes do not touch it.
       items: list Product from AddToCart.product;
     }
     entity Order {
@@ -91,7 +90,7 @@ system Shop {
       availability: Availability = if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
     // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare { order: id Order; status: lifecycle; }
+    entity StockShare { order: Order; status: lifecycle; }
     lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;

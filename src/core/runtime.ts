@@ -316,7 +316,6 @@ class Runtime {
     this.buildState();
     this.current = { index: 0, time: 0, kind: 'start', label: 'initial state', writes: [] };
     this.calculate();
-    this.copyInitial();
     this.calculate();
     this.current.writes = [];
     this.commit();
@@ -647,9 +646,7 @@ class Runtime {
         if (field.from?.includes(message) && !change.fields.some((f) => f.name === field.name)) this.keepField(name, kind, field, message, said as Record<string, Value>);
       }
       for (const [field, value] of given) {
-        const decl = fields.find((f) => f.name === field.name);
-        const keep = (v: Value) => (decl?.from ? this.copied(decl.type, v, name, kind, field.name) : v);
-        this.write(name, field.name, Array.isArray(value) ? value.map(keep) : keep(value), this.ownerOf(kind, field.name));
+        this.write(name, field.name, value, this.ownerOf(kind, field.name));
       }
       this.sayChanged(name, from, before, change.fields);
       this.hearing = new Map();
@@ -999,10 +996,7 @@ class Runtime {
     if (!name) return;
     const before = this.state.get(id)!.fields[field.name] ?? null;
     const value = payload[name] ?? null;
-    // Told the whole thing (`record: PatientRecord`), there is nothing to look up; told which one (`id`), there is.
-    const whole = def.fields.find((f) => f.name === name)?.type.t === 'named';
-    const said = whole ? this.copyOf(field.type, value) : this.copied(field.type, value, id, kind, field.name);
-    this.write(id, field.name, field.type.t === 'list' && !Array.isArray(value) ? [...(Array.isArray(before) ? before : []), said] : said, this.ownerOf(kind, field.name));
+    this.write(id, field.name, field.type.t === 'list' && !Array.isArray(value) ? [...(Array.isArray(before) ? before : []), value] : value, this.ownerOf(kind, field.name));
   }
 
   private staticEval(expr: Expr): Value {
@@ -1107,39 +1101,6 @@ class Runtime {
       const fact = this.model.data.get(item)?.fact;
       return fact && isSubtype(this.model, read.kind, fact.kind) && (!fact.field || fact.field === read.field);
     });
-  }
-
-  /**
-   * `items: list Product from AddToCart` (not `id Product`) keeps the product itself, as it is at that
-   * moment. Whoever writes the field looks it up, and has to know what is in it.
-   */
-  private copied(type: FieldDecl['type'], said: Value, id: string, kind: string, name: string): Value {
-    const copy = this.copyOf(type, said);
-    if (copy === said) return said;
-    const thing = this.state.get((copy as { ref: string }).ref)!;
-    const module = this.ownerOf(kind, name);
-    if (module) {
-      const reads = Object.entries(thing.fields).filter(([field]) => this.ownerOf(thing.kind, field) !== module)
-        .map(([field, value]) => ({ entity: thing.id, kind: thing.kind, field, value }));
-      this.checkKnowledge(`${id}.${name} keeps ${thing.id}`, { module, reads }, []);
-    }
-    return copy;
-  }
-
-  /** The thing as it is now, if the type asks for the thing itself; a copy stays the copy it is. */
-  private copyOf(type: FieldDecl['type'], said: Value): Value {
-    const one = type.t === 'list' ? type.of : type;
-    const thing = one.t === 'named' && isRef(said) && !said.copy ? this.state.get(said.ref) : undefined;
-    return thing ? { ref: thing.id, copy: { ...thing.fields } } : said;
-  }
-
-  /** What a scenario puts into such a field at the start is copied too, as it is at the start. */
-  private copyInitial(): void {
-    for (const [id, entity] of [...this.state]) for (const field of this.model.kinds.get(entity.kind)?.fields ?? []) {
-      const value = entity.fields[field.name];
-      if (!field.from || value === undefined) continue;
-      this.write(id, field.name, Array.isArray(value) ? value.map((v) => this.copyOf(field.type, v)) : this.copyOf(field.type, value));
-    }
   }
 
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
@@ -1315,11 +1276,7 @@ class Runtime {
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });
     if (kind.located) this.write(name, 'location', location);
-    for (const [field, value] of values) {
-      const decl = kind.fields.find((f) => f.name === field);
-      const keep = (v: Value) => (decl?.from ? this.copied(decl.type, v, name, kind.name, field) : v);
-      this.write(name, field, Array.isArray(value) ? value.map(keep) : keep(value));
-    }
+    for (const [field, value] of values) this.write(name, field, value);
     for (const field of kind.fields) {
       if (isCalculated(field) || values.some(([given]) => given === field.name)) continue;
       this.write(name, field.name, field.init ? this.workOut(field.init, name) : null);
@@ -1739,7 +1696,7 @@ class Runtime {
         if (target === null) return null;
         if (isKind(target)) return { kindAction: [target.kindOf, e.field] };
         if (isActionRef(target)) return this.actionValue(this.actions[target.actionId], e.field);
-        if (isRef(target)) return target.copy ? target.copy[e.field] ?? null : this.read(env, target.ref, e.field);
+        if (isRef(target)) return this.read(env, target.ref, e.field);
         if (isObject(target)) return target[e.field] ?? null;
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }

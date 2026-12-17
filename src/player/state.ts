@@ -14,8 +14,8 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 interface Table { kind: string; fields: string[]; ids: string[]; widths: number[] }
 const sections = new WeakMap<Run, Map<string, Table[]>>();
 
-const valueText = (run: Run, value: Value | undefined, as: Known, state: State) => (value === null || value === undefined ? '–' : showList(run.model, value, as, state));
-const changeText = (run: Run, before: Value, after: Value, as: Known, state: State) => (before === null || Array.isArray(after) ? valueText(run, after, as, state) : `${valueText(run, before, as, state)} → ${valueText(run, after, as, state)}`);
+const valueText = (run: Run, value: Value | undefined, as: Known) => (value === null || value === undefined ? '–' : showList(run.model, value, as));
+const changeText = (run: Run, before: Value, after: Value, as: Known) => (before === null || Array.isArray(after) ? valueText(run, after, as) : `${valueText(run, before, as)} → ${valueText(run, after, as)}`);
 
 /** The tables of each owner, for the whole run. Columns are as wide as they ever get, so values stay put. */
 function sectionsOf(run: Run): Map<string, Table[]> {
@@ -32,11 +32,11 @@ function sectionsOf(run: Run): Map<string, Table[]> {
   }
   const widest = new Map<string, number>();
   const grow = (key: string, text: string) => widest.set(key, Math.max(widest.get(key) ?? 0, text.length));
-  for (const view of run.views) for (const e of view.state.values()) for (const [f, v] of Object.entries(e.fields)) grow(`${e.kind}.${f}`, valueText(run, v, knownField(model, e.kind, f), view.state));
+  for (const view of run.views) for (const e of view.state.values()) for (const [f, v] of Object.entries(e.fields)) grow(`${e.kind}.${f}`, valueText(run, v, knownField(model, e.kind, f)));
   for (const event of run.events) for (const w of event.writes) {
     const { state } = run.views[event.index];
     const kind = state.get(w.entity)?.kind;
-    grow(`${kind}.${w.field}`, changeText(run, w.before, w.after, knownField(model, kind, w.field), state));
+    grow(`${kind}.${w.field}`, changeText(run, w.before, w.after, knownField(model, kind, w.field)));
   }
   const owners = new Map<string, Table[]>([...model.modules.keys()].map((m) => [m, []]));
   for (const [kind, things] of ids) {
@@ -82,7 +82,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
       const cells = fields.map((f) => {
         const key = `${id}.${f}`;
         const value = fieldAt(run, id, f, t, last);
-        const text = changes.has(key) ? changeText(run, changes.get(key)!, value, knownField(model, kind, f), current.state) : valueText(run, value, knownField(model, kind, f), current.state);
+        const text = changes.has(key) ? changeText(run, changes.get(key)!, value, knownField(model, kind, f)) : valueText(run, value, knownField(model, kind, f));
         const cls = [changes.has(key) ? 'recent' : '', drift.has(key) ? 'drift' : ''].join(' ').trim();
         return `<td class="${cls}" title="${esc(fixed.has(key) ? `${key}: ${fixed.get(key)}` : key)}"><span>${esc(text)}</span>${fixed.has(key) ? ' <small>fixed</small>' : ''}${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;
       }).join('');

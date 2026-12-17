@@ -3,8 +3,7 @@
 export type Point = [number, number];
 
 /** A reference to an entity, a place instance, a device sub-place (`upperIn.end`) or a transit. */
-/** A thing, by name. `copy`: the thing as it was when the copy was made, whatever happens to it later. */
-export interface Ref { ref: string; copy?: Record<string, Value> }
+export interface Ref { ref: string }
 /** A field value that moves linearly along `points` between t0 and t1 (a simulated transition).
  * A scalar motion (a number such as a lift height) uses the x coordinate only. */
 export interface Motion { motion: { points: Point[]; t0: number; t1: number; scalar?: boolean } }
@@ -22,7 +21,7 @@ export type Value =
 
 export const ref = (id: string): Ref => ({ ref: id });
 export const isObject = (v: unknown): v is Record<string, Value> => typeof v === 'object' && v !== null && !Array.isArray(v);
-export const isRef = (v: unknown): v is Ref => isObject(v) && typeof v.ref === 'string' && Object.keys(v).every((key) => key === 'ref' || key === 'copy');
+export const isRef = (v: unknown): v is Ref => isObject(v) && typeof v.ref === 'string' && Object.keys(v).length === 1;
 /** Is it the same thing? A copy of a product is still that product. */
 export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;

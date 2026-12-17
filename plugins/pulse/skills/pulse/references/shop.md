@@ -10,7 +10,7 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 | `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
 | `scenarios/returns.pulse` | goods sent back; it states that they were delivered, and starts at the return |
 | `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, one cancellation in time and one too late |
-| `scenarios/price-goes-up.pulse` | a price that changes: an order keeps its total once payment is asked for, a cart shows the new price |
+| `scenarios/price-goes-up.pulse` | a price that changes: an order keeps the total the customer agreed to, a cart shows the new price |
 | `history.md` | how the design got there: wrong versions, the designer's corrections, rejected options |
 
 Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own. Without the repository, the excerpts here show the same grain. The shop also has known gaps (its header and the end of `history.md` list them), so copy its form, not its policies.
@@ -79,7 +79,7 @@ Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
 | A `Website` module | It only showed others' data; without it nobody has to know more | Catalog and Warehouse show their own data |
 | Checkout did everything until the last refund | Two jobs | `Checkout` until the order is accepted, `OrderDesk` after |
 | `OrderDesk` had 24 kinds of message | They fell into two groups that shared none: until the order is shipped, and after | `ReturnsDesk`, with a `Return` that has a status of its own |
-| The order kept only its total | It could not be explained after a price change | The order's total follows today's prices until payment is asked for, then stays; each item's price is still left out |
+| The order kept only its total | It could not be explained after a price change | `PlaceOrder` carries the total the customer saw, and the order keeps it; each item's price is still left out |
 | "Shipped within two days" | An invented deadline nobody needs | Gone |
 
 Each row came from a run or from the designer reading the model, and most of the wrong versions ran without a finding. That is why the process has both.

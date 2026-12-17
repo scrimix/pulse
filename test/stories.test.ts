@@ -29,10 +29,9 @@ describe('stories', () => {
   test('a formula needs the same knowledge as anything else a module does', () => {
     const outside = (r: ReturnType<typeof ann>) => r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`);
     expect(outside(ann('', ''))).toEqual([]);
-    // Checkout copies the products Catalog keeps into the cart; Warehouse counts the items in Checkout's orders.
+    // Checkout adds up the prices Catalog keeps; Warehouse counts the items in Checkout's orders.
     expect(outside(ann('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;'))).toEqual([
-      ...Array(2).fill('Checkout: reads Lamp.description = a desk lamp, outside its knowledge; reads Lamp.price = 80, outside its knowledge'),
-      'Checkout: reads Chair.description = a wooden chair, outside its knowledge; reads Chair.price = 100, outside its knowledge',
+      'Checkout: reads Lamp.price = 80, outside its knowledge; reads Chair.price = 100, outside its knowledge',
     ]);
     for (const module of ['Warehouse', 'OrderDesk']) { // OrderDesk puts them on the invoice
       expect(outside(ann(new RegExp(`(module ${module} \\{[^}]*)reads: Order;`), '$1')).join()).toMatch(new RegExp(`${module}: .*reads AnnOrder\\.items = `));
@@ -232,46 +231,13 @@ describe('stories', () => {
     const rows = knowledgeMatrix(ann('', ''));
     const used = (module: string, item: string) => rows.find((r) => r.module === module && r.item === item)!.used;
     expect(used('Warehouse', 'Stock')).toEqual(['Stock.availability', 'Stock.product', 'Stock.supplied']);
-    expect(used('Checkout', 'Product')).toEqual(['Product.description', 'Product.price']);
+    expect(used('Checkout', 'Product')).toEqual(['Product.price']);
   });
 
-  test('an order keeps each product as it was when it was added to the cart', () => {
+  test('without id, a product is the product itself: what changes about it is seen everywhere', () => {
     const order = (r: ReturnType<typeof ann>) => r.views.at(-1)!.state.get('AnnOrder')!.fields;
     expect(order(ann('', '')).total).toBe(260);
-    const changed = play('ann-buys', 'ProductChanges')('', '');
-    expect(changed.views.at(-1)!.state.get('Chair')!.fields).toEqual({ description: 'a steel chair', price: 120 });
-    expect(order(changed)).toMatchObject({ items: [{ ref: 'Chair', copy: { description: 'a wooden chair', price: 100 } }], total: 100 });
-    // One lamp before the change and one after: two copies, but still the same product to the warehouse.
-    const between = ann('Ann -> AddToCart(AnnCart, Lamp) -> Checkout', 'Ann -> AddToCart(AnnCart, Lamp) -> Checkout\n      Mia -> ChangeProduct(Lamp, 95, "a lamp") -> Catalog');
-    expect(order(between).total).toBe(80 + 95 + 100);
-    expect(between.views.at(-1)!.state.get('LampStock')!.fields.sold).toBe(2);
-  });
-
-  test('products put into a cart by hand are copied like those added by a message', () => {
-    const end = (r: ReturnType<typeof ann>) => {
-      expect(r.knowledgeViolations).toEqual([]);
-      const { items, total } = r.views.at(-1)!.state.get('AnnOrder')!.fields;
-      return { items, total };
-    };
-    const lamp = { ref: 'Lamp', copy: { description: 'a desk lamp', price: 80 } };
-    const things = (before: string, story: string) => play('ann-buys', 'ReadyMade')('scenarios for "../shop.pulse" {', `scenarios for "../shop.pulse" {
-  scenario ReadyMade {
-    run until 10min;
-    Supplier Mia;
-    Customer Ann;
-    Product Lamp { description: "a desk lamp"; price: 80; }
-    ${before}
-    story Changes at 1min {
-      ${story}
-    }
-  }`);
-    const cart = 'Cart AnnCart { customer: Ann; items: [Lamp, Lamp]; }';
-    const order = 'Order AnnOrder { cart: AnnCart; address: annHome; status: Accepted; }';
-    const change = 'Mia -> ChangeProduct(Lamp, 95, "a lamp") -> Catalog';
-    const place = 'Ann -> PlaceOrder(AnnCart, annHome) -> Checkout';
-    // There from the start, and made during the story.
-    expect(end(things(`${cart}\n${order}`, change))).toEqual({ items: [lamp, lamp], total: 160 });
-    expect(end(things('', `new ${cart}\nnew ${order}\n${place}\n${change}`))).toEqual({ items: [lamp, lamp], total: 160 });
+    expect(order(play('ann-buys', 'ProductChanges')('', ''))).toMatchObject({ items: [{ ref: 'Chair' }], total: 120 });
   });
 
   test('a command to a device must be one of its actions, and a repeated story brings nothing into being', () => {

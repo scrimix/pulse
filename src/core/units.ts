@@ -30,7 +30,7 @@ export interface Quantity {
 }
 
 /** What is known of a value; nothing when it is not a number, a thing or a list of them. */
-export type Known = { quantity: Quantity } | { list: Known } | { map: Known } | { thing: string } | { kind: string } | undefined;
+export type Known = { quantity: Quantity } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
 
 const number: Quantity = { powers: {}, form: {}, size: 1, label: 'Number' };
 const duration: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Duration' };
@@ -123,7 +123,7 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   if (type.t === 'optional') return known(model, type.of);
   if (type.t === 'list') return { list: known(model, type.of) };
   if (type.t === 'map') return { map: known(model, type.value) };
-  if (type.t === 'id') return { thing: type.of };
+  if (type.t === 'id') return { thing: type.of, id: true };
   const quantity = measure(model, type);
   if (quantity) return { quantity };
   if (type.t !== 'named') return undefined;
@@ -210,6 +210,8 @@ export function checkUnits(model: Model, finding: (subject: string, detail: stri
 
 class UnitCheck {
   private where = '';
+  /** Is this a value somebody works out? Then it cannot look through an `id`. */
+  private reading = false;
   private readonly model: Model;
   private readonly finding: (subject: string, detail: string) => void;
 
@@ -258,6 +260,7 @@ class UnitCheck {
       }
     };
     model.instances.forEach(instance);
+    this.reading = true; // the stories
     this.where = model.scenario.name;
     if (model.scenario.until) this.give(model.scenario.until, { quantity: moment }, nothing());
     for (const story of model.scenario.stories) {
@@ -282,7 +285,9 @@ class UnitCheck {
     this.where = `${owner}.${field.name}`;
     const type = this.declared(field.type);
     const scope: Scope = { vars: new Map(), self };
+    this.reading = true;
     if (field.init) this.give(field.init, type, scope);
+    this.reading = false;
     if (!field.replicaOf) return;
     if (type && 'map' in type) this.infer(field.replicaOf, scope);
     else this.give(field.replicaOf, type, scope);
@@ -402,6 +407,8 @@ class UnitCheck {
       case 'member': {
         const target = one(e.target);
         if (e.field === 'time' && (e.target.k === 'firstTime' || (e.target.k === 'call' && e.target.fn === 'start'))) return { quantity: moment };
+        // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
+        if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
       case 'index': {

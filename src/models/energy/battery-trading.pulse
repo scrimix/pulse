@@ -209,7 +209,7 @@ system BatteryTrading {
     entity MeterLog { meter: id Meter; energy: list MWh from MeterReading; }
     // The balancer's check of one delivery period.
     entity Delivery {
-      position: id Position;
+      position: Position;
       called: MW = sum(a in Activation where a.start == position.start: a.power);
       promised: MWh = (position.sold + called) * 15min;
       metered: MWh = last(map(l in MeterLog: l.energy))[position.number];
@@ -231,7 +231,7 @@ system BatteryTrading {
   knowledge Settling {
     // Sold energy that is missing costs the imbalance price. Reserve that was not there is not paid, and costs a penalty, called or not.
     entity Settlement {
-      reserve: id Reserve;
+      reserve: Reserve;
       dayAheadPrice: list EUR / MWh;
       imbalancePrice: list EUR / MWh;
       imbalanceCost: EUR = sum(d in Delivery: d.missing * imbalancePrice[d.position.number]);

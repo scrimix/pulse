@@ -24,7 +24,7 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      items: list id Product from AddToCart.product;
+      items: list Product from AddToCart.product;
       // At today's prices.
       total: EUR = sum(x in items: x.price);
     }
@@ -33,8 +33,8 @@ system Shop {
       // Where this order goes.
       address: symbol from PlaceOrder;
       items: list id Product;
-      // Today's prices, until the customer is asked to pay them.
-      total: EUR = sum(x in items: x.price) until AskForPayment;
+      // What the customer saw and agreed to.
+      total: EUR from PlaceOrder;
       status: lifecycle;
     }
     lifecycle Order {
@@ -50,7 +50,7 @@ system Shop {
     message AddToCart { product: id Product; cart: id Cart?; }
     // The page before ordering: what it costs now.
     message ShowCart { cart: id Cart; total: EUR; }
-    message PlaceOrder { cart: id Cart; address: symbol; }
+    message PlaceOrder { cart: id Cart; address: symbol; total: EUR; }
     message OrderConfirmed { order: id Order; }
     message OrderRefused { order: id Order; reason: Text; }
     message OrderCancelled { order: id Order; reason: Text; }
@@ -94,7 +94,7 @@ system Shop {
         if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
     // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare { order: id Order from ReserveItems; status: lifecycle; }
+    entity StockShare { order: Order from ReserveItems; status: lifecycle; }
     lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;

@@ -27,7 +27,7 @@ scenarios for "../shop.pulse" {
       Dan -> AddToCart(Lamp) -> Checkout
       new Cart DanCart by Checkout from AddToCart { customer: Dan; }
       Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
-      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+      Dan -> PlaceOrder(DanCart, danHome, DanCart.total) -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
@@ -58,7 +58,7 @@ scenarios for "../shop.pulse" {
       Ben -> AddToCart(Lamp) -> Checkout
       new Cart BenCart by Checkout from AddToCart { customer: Ben; }
       Checkout -> ShowCart(BenCart, BenCart.total) -> Ben
-      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
+      Ben -> PlaceOrder(BenCart, benHome, BenCart.total) -> Checkout
 
       new Order BenOrder by Checkout from PlaceOrder { items: BenCart.items; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
@@ -82,7 +82,7 @@ scenarios for "../shop.pulse" {
       new Cart CaraCart by Checkout from AddToCart { customer: Cara; }
       wait 10min;
       Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, caraHome, CaraCart.total) -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { items: CaraCart.items; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
@@ -96,7 +96,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
       Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, caraHome, CaraCart.total) -> Checkout
 
       new Order CaraNewOrder by Checkout from PlaceOrder { items: CaraCart.items; }
       Checkout -> ReserveItems(CaraNewOrder) -> Warehouse

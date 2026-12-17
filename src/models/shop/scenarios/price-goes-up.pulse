@@ -30,7 +30,7 @@ scenarios for "../shop.pulse" {
       new Cart DanCart by Checkout from AddToCart { customer: Dan; }
 
       Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
-      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+      Dan -> PlaceOrder(DanCart, danHome, DanCart.total) -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
@@ -56,7 +56,7 @@ scenarios for "../shop.pulse" {
     // The cart shows the new price before Cara orders.
     story CaraOrders at 11h {
       Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, caraHome, CaraCart.total) -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { items: CaraCart.items; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse

@@ -33,7 +33,7 @@ scenarios for "../shop.pulse" {
       change AnnCart by Checkout from AddToCart;
       wait 1min;
       Checkout -> ShowCart(AnnCart, AnnCart.total) -> Ann
-      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+      Ann -> PlaceOrder(AnnCart, annHome, AnnCart.total) -> Checkout
 
       new Order AnnOrder by Checkout from PlaceOrder { items: AnnCart.items; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
