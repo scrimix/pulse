@@ -8,7 +8,8 @@ description: Brainstorm a system's architecture with the user as an executable P
 Pulse is a system design language used as a **process**: maximum semantic expression, minimum technical detail (no databases, protocols, languages or formats). Sketch the system the way you would on a whiteboard, make the uncertain parts executable, play it, and go through it with the designer: would this really happen, how does this module know that, why does it need to? Revise the sketch and play it again. The session finds the design problems; the run is the canvas. What a run gives you to ask about:
 - constraints that break under the scenarios the designer chose;
 - how knowledge is spread over modules, and reads or writes outside what each module declared (a heuristic to judge: a missing need, or knowledge in the wrong place);
-- copies that drift from the modelled world, and decisions made on them.
+- copies that drift from the modelled world, and decisions made on them;
+- values somebody agreed to that are read again afterwards, and could have changed in between ("Read again after the answer"; the run says which ways out there are).
 
 **What it cannot give you.** A run plays the designer's current understanding. It does not judge the design: it cannot prove the design correct or find what nobody knows was left out; a consistent model can still be wrong, and the "world" in a model is the designer's assumption. Say so when you report. Production is the final test.
 

@@ -157,6 +157,8 @@ What a change may not do was only a comment in `shop.pulse` (2026-12-17). It is 
 
 **Then the moment got a name** (2026-12-17). The LLM had said WooCommerce fixes an order when it is placed; it can in fact reopen an unpaid one and put the changed items in. The designer: the price should be locked at some point. The total now follows today's prices until payment is asked for: `total: EUR = … until AskForPayment`, as a commercetools shop can freeze its cart when the payment starts. `TotalStays` is gone, since the total can no longer change after that.
 
+**Open: the customer agrees to one total and can get another** (2026-12-17). Found by a check the designer asked for, in every scenario where somebody orders: after `PlaceOrder`, the order reads the cart's items and today's prices again, and `AddToCart` or `ChangeProduct` can come in between. Fixing the total at `AskForPayment` is too late. The designer has to choose: charge what was shown, refuse an outdated order, or hold the price for a while.
+
 Left out: the name and price of each item in the order. Without them an invoice can only show the total.
 
 Sources: [WooCommerce, cart](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-cart-session.php) and [checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-checkout.php), [commercetools](https://docs.commercetools.com/api/carts-orders-overview), [Umbraco Commerce](https://docs.umbraco.com/umbraco-commerce/key-concepts/price-freezing), [Amazon Business pricing policy](https://digprjsurvey.amazon.com/csad/help/node/GUKKCM63WPRVL86G).

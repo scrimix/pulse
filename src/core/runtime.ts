@@ -3,7 +3,7 @@
 
 import type { Change, FieldDecl, Expr, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  carries, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
+  carries, instanceKind, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -113,6 +113,25 @@ export interface Stuck { story: string; line: string; since: number; event: numb
 /** A module that used a copy while it disagreed with the world. */
 export interface DriftDecision { module: string; rule: string; time: number; event: number; drifts: string[] }
 
+/**
+ * Somebody was told a value, answered, and then something was made or fixed by reading what it rests on again.
+ * The model has a change for that, so it could have come in between: they agreed to one value and got another.
+ * Nothing has to change in this run.
+ */
+export interface Reread {
+  party: string;
+  /** `ShowCart.total`, and what it rests on. */
+  told: string;
+  answer: string;
+  /** `AnnOrder.total`. */
+  use: string;
+  how: 'made' | 'changed' | 'fixed';
+  /** `Lamp.price`, and what can change it. */
+  facts: { fact: string; by: string[] }[];
+  time: number;
+  event: number;
+}
+
 /** A declared edge of the logical map: `device` can move things from `from` to `to`. */
 export interface MapEdge { from: string; to: string; device: string }
 
@@ -144,6 +163,7 @@ export interface Run {
   locks: Lock[];
   drifts: Drift[];
   driftDecisions: DriftDecision[];
+  rereads: Reread[];
   stuck: Stuck[];
   edges: MapEdge[];
   /** Map nodes that stand for several nodes → those nodes. */
@@ -178,7 +198,7 @@ type ChangeLine = Extract<StoryLine, { l: 'change' }>;
 type EventMeta = Omit<TraceEvent, 'index' | 'time' | 'writes'>;
 
 /** What a module does or says, and what it read for it. */
-interface Ctx { module: string; reads: Read[] }
+interface Ctx { module: string; reads: Read[]; /** What a formula reads of its own thing, where somebody asks for it. */ own?: Read[] }
 
 interface Env {
   view: View;
@@ -234,6 +254,11 @@ class Runtime {
   /** The world value an open drift's copy disagrees with right now. */
   private readonly driftNow = new Map<string, Value>();
   private readonly driftDecisions: DriftDecision[] = [];
+  /** Who was last told something that rests on a fact: by `party|entity.field`, with the event. */
+  private readonly restsOn = new Map<string, { party: string; told: string; event: number }>();
+  /** What each party said, in which story. */
+  private readonly answers: { party: string; story: string; message: string; event: number }[] = [];
+  private readonly rereads: Reread[] = [];
   private readonly edges: MapEdge[] = [];
   private readonly edgeKeys = new Set<string>();
   private readonly nodes = new Set<string>();
@@ -317,7 +342,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      transitions: this.transitions, locks: [...this.locks.values()], drifts: this.drifts, driftDecisions: this.driftDecisions, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
+      transitions: this.transitions, locks: [...this.locks.values()], drifts: this.drifts, driftDecisions: this.driftDecisions, rereads: this.rereads, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
 
@@ -551,6 +576,7 @@ class Runtime {
       this.takeFrom(telling, name, by, from, 'makes');
       const fields = [...instance.fields];
       for (const message of this.hearing.keys()) fields.unshift(...this.keptFrom(message, { ...instance, fields }));
+      for (const field of fields) this.readAgain(telling, `${name}.${field.name}`, 'made', field.value);
       this.create({ ...instance, fields });
       for (const w of event.writes) if (w.entity === name) w.module = this.ownerOf(kind, w.field);
       event.born = { name, kind, from, fields: fields.map((field) => ({ name: field.name, text: this.workedOut(name, field) })) };
@@ -613,6 +639,7 @@ class Runtime {
       const env = this.live(new Map(this.hearing));
       // All values are worked out from how things were before the change.
       const given = change.fields.map((field) => [field, this.eval(field.value, env)] as const);
+      for (const field of change.fields) this.readAgain(telling, `${name}.${field.name}`, 'changed', field.value);
       const instance = { ...change, kind };
       if (maker) this.checkGiven(instance, () => maker);
       const fields = this.model.kinds.get(kind)!.fields;
@@ -739,7 +766,8 @@ class Runtime {
         if (id && this.state.has(id)) for (const party of to) this.told.set(`${party}|${id}.${field}`, payload[def?.fields[k]?.name ?? `value${k + 1}`]);
       });
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
-      this.keep(type, payload, [from, ...to], this.makesFrom(telling.story, line), this.changesFrom(telling.story, line));
+      this.remember(telling, from, to, type, line.values.map((value, k) => [def?.fields[k]?.name ?? `value${k + 1}`, value]));
+      this.keep(telling, type, payload, [from, ...to], this.makesFrom(telling.story, line), this.changesFrom(telling.story, line));
       // Told to a device, it is done (a line that does not fit the action does nothing; the static checks say why).
       if (def?.actor && line.values.length === def.fields.length) for (const receiver of to) {
         if (this.state.get(receiver)?.kind !== def.actor) continue;
@@ -753,6 +781,58 @@ class Runtime {
       } else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
       then?.();
     });
+  }
+
+  /** The facts a value rests on now, through what is calculated; a value that is fixed rests on nothing any more. */
+  private foundation(value: Expr, self?: string, into = new Map<string, Read>(), seen = new Set<string>()): Map<string, Read> {
+    const ctx = { module: '', reads: [] as Read[], own: [] as Read[] };
+    this.workOut(value, self, ctx);
+    for (const read of [...ctx.reads, ...ctx.own]) {
+      const fact = `${read.entity}.${read.field}`;
+      if (seen.has(fact)) continue;
+      seen.add(fact);
+      const field = this.model.kinds.get(read.kind)?.fields.find((f) => f.name === read.field);
+      if (!field) continue;
+      if (!isCalculated(field)) into.set(fact, read);
+      else if (!this.locks.has(fact)) this.foundation(field.init!, read.entity, into, seen);
+    }
+    return into;
+  }
+
+  /** What in the model can change this fact from here on: messages about a thing that is there, and `change` lines of the stories. */
+  private changesOf({ kind, field: name, value }: Read): string[] {
+    const field = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)!;
+    if (field.lifecycle) return [...new Set((this.model.lifecycles.get(`${kind}.status`)?.transitions ?? []).filter((t) => t.from === value).map((t) => t.on))];
+    // `AddProduct` makes one, `ChangeProduct { product: id Product; … }` says which one. A list gets one more entry each time.
+    const said = (field.from ?? []).filter((message) => field.type.t === 'list' || this.model.messages.get(message)?.fields.some((f) => refersTo(f.type) === kind));
+    const told = this.model.scenario.stories.flatMap((story) => story.lines).flatMap((line) => (line.l === 'change' && instanceKind(this.model, line.change.name) === kind && line.change.fields.some((f) => f.name === name) ? line.change.from ?? [line.change.by] : []));
+    return [...new Set([...said, ...told])];
+  }
+
+  /** Who is told what, and who answers: for `readAgain`. */
+  private remember(telling: Telling, from: string, to: string[], type: string, values: [string, Expr][]): void {
+    const event = this.current!.index;
+    this.answers.push({ party: from, story: telling.story.name, message: type, event });
+    for (const [name, value] of values) for (const [fact, read] of this.foundation(value)) for (const party of to) {
+      if (this.ownerOf(read.kind, read.field) !== party) this.restsOn.set(`${party}|${fact}`, { party, told: `${type}.${name}`, event });
+    }
+  }
+
+  /** Something is made or fixed: was somebody told a value that rests on the same facts, and did they answer since? */
+  private readAgain(telling: Telling, use: string, how: Reread['how'], value: Expr, self?: string): void {
+    const found = new Map<string, Reread>();
+    for (const [fact, read] of this.foundation(value, self)) {
+      const by = this.changesOf(read);
+      if (by.length) for (const [key, { party, told, event }] of this.restsOn) {
+        if (key !== `${party}|${fact}`) continue;
+        const answer = this.answers.find((a) => a.party === party && a.story === telling.story.name && a.event > event);
+        if (!answer) continue;
+        const one = `${party}|${told}|${answer.message}`;
+        if (!found.has(one)) found.set(one, { party, told, answer: answer.message, use, how, facts: [], time: this.now, event: this.current!.index });
+        found.get(one)!.facts.push({ fact, by });
+      }
+    }
+    this.rereads.push(...found.values());
   }
 
   private ownerOf(kind: string, field: string): string | undefined {
@@ -857,7 +937,7 @@ class Runtime {
    * modules can each keep their own copy of what one message says; who does not take part keeps nothing.
    * Each thing that changes is a step of its own, right after the message.
    */
-  private keep(type: string, payload: Record<string, Value>, parties: string[], made = new Set<string>(), told = new Set<string>()): void {
+  private keep(telling: Telling | undefined, type: string, payload: Record<string, Value>, parties: string[], made = new Set<string>(), told = new Set<string>()): void {
     const def = this.model.messages.get(type);
     if (!def) return;
     const named = this.things(payload);
@@ -878,7 +958,9 @@ class Runtime {
     for (const kind of this.model.kinds.values()) for (const field of kind.fields) if (field.until === type) {
       const id = subject(kind.name);
       const owner = this.ownerOf(kind.name, field.name);
-      if (id && (!owner || parties.includes(owner))) this.lock({ entity: id, field: field.name, time: this.now, by: type });
+      if (!id || (owner && !parties.includes(owner))) continue;
+      if (telling && field.init && !this.locks.has(`${id}.${field.name}`)) this.readAgain(telling, `${id}.${field.name}`, 'fixed', field.init, id);
+      this.lock({ entity: id, field: field.name, time: this.now, by: type });
     }
     for (const lifecycle of this.model.lifecycles.values()) {
       const moves = lifecycle.transitions.filter((t) => t.on === type);
@@ -1571,7 +1653,10 @@ class Runtime {
     if (name === 'self' && env.self) return ref(env.self);
     if (env.self) {
       const self = env.view.state.get(env.self);
-      if (self && name in self.fields) return this.read({ ...env, ctx: undefined }, env.self, name);
+      if (self && name in self.fields) {
+        const own = env.ctx?.own;
+        return this.read({ ...env, ctx: own && { module: env.ctx!.module, reads: own } }, env.self, name);
+      }
       if (this.deviceNodes.has(`${env.self}.${name}`)) return ref(`${env.self}.${name}`);
     }
     if (env.view.state.has(name) || this.deviceNodes.has(name)) {

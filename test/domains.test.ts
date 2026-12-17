@@ -333,6 +333,32 @@ describe('online shop', () => {
     expect(given.model.findings.map((f) => f.detail)).toEqual([expect.stringMatching(/^is calculated .*cannot be given$/)]);
   });
 
+  describe('what somebody agreed to is read again', () => {
+    const again = (scenario: string, ...edits: [string | RegExp, string][]) => runFile(`shop/scenarios/${scenario}.pulse`, undefined, (s: string) => edits.reduce((text, [from, to]) => text.replace(from, to), s))
+      .rereads.map((r) => `${r.party} ${r.told} ${r.answer}: ${r.use} ${r.how} ${r.facts.map((f) => `${f.fact} (${f.by.join(', ')})`).join(', ')}`);
+    const items = 'Ann ShowCart.total PlaceOrder: AnnOrder.items made AnnCart.items (AddToCart)';
+
+    test('found where nothing changes, from the changes the model has', () => {
+      expect(again('ann-buys')).toEqual([items, 'Ann ShowCart.total PlaceOrder: AnnOrder.total fixed Lamp.price (ChangeProduct), Chair.price (ChangeProduct)']);
+      expect(again('ann-buys', [/from AddProduct, ChangeProduct/g, 'from AddProduct'])).toEqual([items]); // prices never change
+      expect(again('returns')).toEqual([]);
+    });
+
+    test('gone when the answer carries the value, or the value is fixed when it is shown', () => {
+      expect(again('ann-buys', ['address: symbol; }', 'address: symbol; total: EUR; }'], ['= sum(x in items: x.price) until AskForPayment', 'from PlaceOrder'], ['annHome)', 'annHome, AnnCart.total)'])).toEqual([items]);
+      expect(again('ann-buys', ['total: EUR = sum(x in items: x.price);', 'total: EUR = sum(x in items: x.price) until ShowCart;'], ['= sum(x in items: x.price) until AskForPayment', ''], ['items: AnnCart.items;', 'items: AnnCart.items; total: AnnCart.total;'])).toEqual([items]);
+    });
+
+    test('not gone when only the story copies it', () => {
+      expect(again('ann-buys', ['= sum(x in items: x.price) until AskForPayment', ''], ['items: AnnCart.items;', 'items: AnnCart.items; total: AnnCart.total;'])).toHaveLength(2);
+    });
+
+    test('also when the price was seen in another story', () => {
+      const found = again('price-goes-up', ['      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara\n', '']);
+      expect(found.filter((x) => x.startsWith('Cara'))).toEqual(['Cara ShowProduct.price PlaceOrder: CaraOrder.total fixed Lamp.price (ChangeProduct)']);
+    });
+  });
+
   test('a lock needs a calculated value, and a message that exists, says which thing it is, and reaches the owner', () => {
     const findings = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
     expect(findings('until AskForPayment;', 'until Nothing;')).toEqual(['Order.total is calculated until Nothing, which is not defined']);

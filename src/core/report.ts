@@ -93,6 +93,14 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
+/** `Ann is told ShowCart.total and answers with PlaceOrder; then AnnOrder.total is fixed from Lamp.price again, which ChangeProduct can change in between`. */
+export function rereadText({ party, told, answer, use, how, facts }: Run['rereads'][number]): string {
+  const by = [...new Set(facts.flatMap((f) => f.by))].join(' or ');
+  return `${party} is told ${told} and answers with ${answer}; then ${use} is ${how} from ${facts.map((f) => f.fact).join(', ')} again, which ${by} can change in between`;
+}
+/** Ways to design that out. */
+export const REREAD_FIXES = 'carry the value in the answer and use that; refuse an answer to an old value; or fix the value for a while';
+
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
   const { model } = run;
@@ -119,6 +127,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
     }
+    for (const r of run.rereads.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  !! ${rereadText(r)}`);
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
       out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
@@ -159,6 +168,10 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
     for (const drift of d.drifts) out.push(`      ${drift}`);
   }
+  out.push('', 'Read again after the answer (what somebody agreed to could have changed)');
+  if (!run.rereads.length) out.push('  none');
+  for (const r of run.rereads) out.push(`  ${time(r.time)} ${rereadText(r)}`);
+  if (run.rereads.length) out.push(`  Ways out: ${REREAD_FIXES}.`);
   out.push('', 'What each module has to know (from its messages and data in this run)');
   for (const { name, knows } of run.model.modules.values()) {
     const needed = mustKnow(run.model, name);

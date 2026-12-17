@@ -1,6 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
+import { REREAD_FIXES, rereadText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -123,6 +124,7 @@ function renderMarkers() {
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
     ...run.driftDecisions.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
+    ...run.rereads.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`${v.use} is read again at ${fmt(v.time)}`)}"></i>`),
     ...run.stuck.map((v) => `<i class="constraint" ${at(v.since, v.event)} title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
   ].join('');
 }
@@ -151,6 +153,7 @@ function renderTrace() {
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
+      ...run.rereads.filter((v) => v.event === e.index).map((v) => `<div class="bad" title="${esc(`Ways out: ${REREAD_FIXES}`)}">⚠ ${esc(rereadText(v))}</div>`),
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
@@ -163,6 +166,7 @@ function renderAlerts() {
   const active = run.violations.filter((v) => v.start.time <= t && v.start.moment <= now && (!v.end || v.end.time > t || v.end.moment > now));
   const recent = run.knowledgeViolations.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   const transitions = badTransitions().filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
+  const again = run.rereads.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   const decided = run.driftDecisions.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   // One box for each constraint, however many things break it.
   const broken = new Map<string, typeof active>();
@@ -172,6 +176,7 @@ function renderAlerts() {
     ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
+    ...again.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(v.use)}</b> can differ from what ${esc(v.party)} agreed to<small>${esc(rereadText(v))}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
