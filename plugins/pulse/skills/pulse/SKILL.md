@@ -92,6 +92,7 @@ Short names for what often goes wrong in a design, the same as in Pulse's README
 - **Flat knowledge**: every module knows everything.
 - **Deciding without knowing**: nobody told the module what it needs.
 - **Old copy**: the world changed, and the module wasn't told.
+- **Second look**: somebody agreed to a value, and it was looked up again after it could have changed.
 - **Module with nothing to do**: nothing would go differently without it.
 - **Wrong size**: modules so small that their messages don't matter, or so big that they hide what matters.
 - **Split by technology**: "browser" and "server" say nothing about this system.
@@ -123,11 +124,18 @@ Short names for what often goes wrong in a design, the same as in Pulse's README
 - **Symptom fix**: the problem is hidden, not solved.
 - **The fix brings new problems**: look at what it added, and play it again.
 
-### Less common, or harder to see in a small model
+### Other failures
 
-Under load or when something fails, look also for outside disturbances, wear, parts that clash, failures that spread, a single point of failure, loops that feed themselves, one cause that hits everything at once, and what changes at a hundred times the size. In the goals, look for chasing the number instead of what it measures, rewarding the wrong behavior, and improving one part at the cost of the whole.
+- **Single point of failure**: one module stops, and everything stops with it.
+- **Failure that spreads**: the card company is slow, so the checkout waits, and soon nobody can order.
+- **One cause, many failures**: the spare machine is on the same power line, so both stop together.
+- **Loop that feeds itself**: two shops each set their price a little above the other's, and both prices keep rising.
+- **Forgotten world**: machines wear out, clouds cover the sun, and roads are closed.
+- **Doesn't grow**: one person checks every order by hand, which can't work with a hundred times as many.
+- **Measure turned into the goal**: support is judged by closed tickets, so tickets are closed and the problems stay.
+- **One part wins, the whole loses**: the warehouse packs once a day to save work, and every parcel leaves a day later.
 
-In the relations between things, look for things of the wrong kind (an event treated as an object), types that overlap, relations that depend on each other, and cycles. To find more, take each message and ask: what if it doesn't come, comes twice, too late, or says something else?
+To find more, take each message and ask: what if it doesn't come, comes twice, comes too late, or is wrong?
 
 ## The rules that make it work
 
