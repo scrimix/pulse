@@ -3,7 +3,7 @@
 
 import type { Change, FieldDecl, Expr, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  carries, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
+  carries, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
   deepEqual, distance, distanceToPath, isActionRef, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -804,7 +804,7 @@ class Runtime {
     const field = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)!;
     if (field.lifecycle) return [...new Set((this.model.lifecycles.get(`${kind}.status`)?.transitions ?? []).filter((t) => t.from === value).map((t) => t.on))];
     // `AddProduct` makes one, `ChangeProduct { product: id Product; … }` says which one. A list gets one more entry each time.
-    const said = (field.from ?? []).filter((message) => field.type.t === 'list' || this.model.messages.get(message)?.fields.some((f) => refersTo(f.type) === kind));
+    const said = (field.from ?? []).filter((message) => field.type.t === 'list' || (this.model.messages.has(message) && isAbout(this.model, this.model.messages.get(message)!, kind)));
     return [...new Set(said)];
   }
 

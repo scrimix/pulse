@@ -175,6 +175,10 @@ describe('stories', () => {
     // Only what the definition says can change, by the messages it names.
     expect(findings(shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5; }'))).toEqual([]);
     expect(findings(shop('change Lamp by Catalog { price: 95; }'))).toEqual(['Lamp.price is changed without a message, but Product.price changes only from AddProduct, ChangeProduct']);
+    // What makes a new one cannot change one that is there, and the other way round.
+    const adds = findings(shop(line, ['Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog\n      ', 'Mia -> AddProduct(95, "a desk lamp") -> Catalog\n      '], ['from ChangeProduct;\n', 'from AddProduct;\n']));
+    expect(adds).toEqual(['Lamp is changed from AddProduct, which does not say which Product it is about: it can only make a new one']);
+    expect(odd(shop('new Product Lamp by Catalog from ChangeProduct;'))).toContain('Lamp already exists');
     const fixed: [string, string] = ['price: EUR from AddProduct, ChangeProduct;', 'price: EUR from AddProduct;'];
     expect(findings(shop('change Lamp by Catalog from ChangeProduct { price: 95; }', fixed))).toEqual(['Lamp.price is changed from ChangeProduct, but Product.price changes only from AddProduct']);
     expect(findings(shop('change DanCart by Checkout from ChangeProduct { customer: Cara; }'))).toContain('DanCart.customer is changed from ChangeProduct, but Cart.customer is not declared from any message');

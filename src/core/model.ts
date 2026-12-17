@@ -601,6 +601,11 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
     }
     const kept = (model.kinds.get(kind)?.fields ?? []).filter((field) => field.from?.some((message) => from.includes(message)));
     if (changes) {
+      // `AddProduct` does not say which product: it can only make a new one.
+      for (const source of from) {
+        const message = model.messages.get(source);
+        if (message && !isAbout(model, message, kind)) finding(lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: it can only make a new one`);
+      }
       if (!kept.length && !fields.length) finding(lineOf(story, loc), `${name} is changed from ${from.join(', ')}, but nothing says what changes: no field of ${kind} is kept from that`);
       for (const { name: given } of fields) {
         const field = model.kinds.get(kind)?.fields.find((f) => f.name === given);
