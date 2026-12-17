@@ -35,7 +35,7 @@ scenarios for "../shop.pulse" {
       Checkout -> ShowCart(AnnCart, AnnCart.total) -> Ann
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      new Order AnnOrder by Checkout from PlaceOrder { items: AnnCart.items; total: AnnCart.total; }
+      new Order AnnOrder by Checkout from PlaceOrder { items: AnnCart.items; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       new StockShare AnnStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout

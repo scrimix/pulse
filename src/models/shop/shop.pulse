@@ -32,9 +32,9 @@ system Shop {
       cart: id Cart from PlaceOrder;
       // Where this order goes.
       address: symbol from PlaceOrder;
-      // Both are fixed when it is placed.
       items: list id Product;
-      total: EUR;
+      // Today's prices, until the customer is asked to pay them.
+      total: EUR = sum(x in items: x.price) until AskForPayment;
       status: lifecycle;
     }
     lifecycle Order {
@@ -300,14 +300,6 @@ system Shop {
         x.parcel.status == CameBack
         and now() >= (first time (x.parcel.status == CameBack)).time + 1d
         => exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack
-    }
-  }
-
-  // Once an order is placed, its total stays.
-  constraint TotalStays {
-    kind: obligation;
-    formula {
-      forall o in Order: o.total == (o.total at (first time (o.total != none)).time)
     }
   }
 

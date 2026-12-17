@@ -32,7 +32,7 @@ scenarios for "../shop.pulse" {
       Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
       Dan -> PlaceOrder(DanCart, danHome) -> Checkout
 
-      new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; total: DanCart.total; }
+      new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       new StockShare DanStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -58,10 +58,7 @@ scenarios for "../shop.pulse" {
       Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
-      new Order CaraOrder by Checkout from PlaceOrder {
-        items: CaraCart.items;
-        total: CaraCart.total;
-      }
+      new Order CaraOrder by Checkout from PlaceOrder { items: CaraCart.items; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       new StockShare CaraStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout

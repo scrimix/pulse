@@ -391,12 +391,12 @@ function bareExpression(tokens: Tok[]): Doc {
   return inline(tokens);
 }
 
-/** `head = value`, with the `from …` or `replica of …` that can follow the value of a field. */
+/** `head = value`, with the `from …`, `until …` or `replica of …` that can follow the value of a field. */
 function assignment(tokens: Tok[], equals: number): Doc {
   const head = [inline(tokens.slice(0, equals)), ' ', printed(tokens[equals])];
   const rest = tokens.slice(equals + 1);
   if (!rest.length) return head;
-  const suffix = topLevel(rest, (t) => isName(t, 'from') || isName(t, 'replica'));
+  const suffix = topLevel(rest, (t) => isName(t, 'from') || isName(t, 'until') || isName(t, 'replica'));
   const value = suffix > 0 ? rest.slice(0, suffix) : rest;
   const body = suffix > 0 ? group([expression(value), line, inline(rest.slice(suffix))]) : expression(value);
   if (rest[0].newlines > 0) return group([head, indent([hardline, body])]);

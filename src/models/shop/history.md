@@ -155,6 +155,8 @@ What a change may not do was only a comment in `shop.pulse` (2026-12-17). It is 
 
 **Fix:** a cart says which products, and shows what they cost now (`ShowCart`). The order fixes its items and its total when it is placed. This is what WooCommerce does: the cart keeps only product ids and loads the product each time; the order gets its own name, quantity and amount per item. Amazon does not confirm a price before the order is placed. Others differ: commercetools keeps a copy in the cart until the cart is recalculated, and can freeze prices when the payment starts; Umbraco Commerce keeps the price from the moment it is added.
 
+**Then the moment got a name** (2026-12-17). The LLM had said WooCommerce fixes an order when it is placed; it can in fact reopen an unpaid one and put the changed items in. The designer: the price should be locked at some point. The total now follows today's prices until payment is asked for: `total: EUR = … until AskForPayment`, as a commercetools shop can freeze its cart when the payment starts. `TotalStays` is gone, since the total can no longer change after that.
+
 Left out: the name and price of each item in the order. Without them an invoice can only show the total.
 
 Sources: [WooCommerce, cart](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-cart-session.php) and [checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-checkout.php), [commercetools](https://docs.commercetools.com/api/carts-orders-overview), [Umbraco Commerce](https://docs.umbraco.com/umbraco-commerce/key-concepts/price-freezing), [Amazon Business pricing policy](https://digprjsurvey.amazon.com/csad/help/node/GUKKCM63WPRVL86G).

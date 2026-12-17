@@ -123,6 +123,9 @@ export interface MapEdge { from: string; to: string; device: string }
  */
 export interface Hop { thing: string; from: string; to: string; device: string | null; time: number; event: number }
 
+/** A calculated value (`… until AskForPayment`) that stays as it is from here on. `by`: the message; none when the scenario starts with it. */
+export interface Lock { entity: string; field: string; time: number; by?: string }
+
 export interface Usage {
   /** module → knowledge item → facts used (`Part.location = upperOut.end`). */
   used: Map<string, Map<string, Set<string>>>;
@@ -138,6 +141,7 @@ export interface Run {
   violations: Violation[];
   knowledgeViolations: KnowledgeViolation[];
   transitions: TransitionRecord[];
+  locks: Lock[];
   drifts: Drift[];
   driftDecisions: DriftDecision[];
   stuck: Stuck[];
@@ -223,6 +227,8 @@ class Runtime {
   /** The state that constraints were last judged in. */
   private judged?: State;
   private readonly transitions: TransitionRecord[] = [];
+  /** Calculated values that are fixed, by `thing.field`. */
+  private readonly locks = new Map<string, Lock>();
   private readonly drifts: Drift[] = [];
   private readonly openDrifts = new Map<string, Drift>();
   /** The world value an open drift's copy disagrees with right now. */
@@ -311,7 +317,7 @@ class Runtime {
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
-      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
+      transitions: this.transitions, locks: [...this.locks.values()], drifts: this.drifts, driftDecisions: this.driftDecisions, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
 
@@ -339,7 +345,10 @@ class Runtime {
     }
     for (const instance of model.instances) {
       const env: Env = { view: initial(), prev: this.state, vars: new Map(), self: instance.name };
-      for (const field of instance.fields) set(instance.name, field.name, this.eval(field.value, env));
+      for (const field of instance.fields) {
+        set(instance.name, field.name, this.eval(field.value, env));
+        if (model.kinds.get(instance.kind)!.fields.some((f) => f.name === field.name && f.until)) this.lock({ entity: instance.name, field: field.name, time: 0 });
+      }
       if (instance.in) set(instance.name, 'location', this.eval(instance.in, env));
     }
     for (const instance of model.instances) {
@@ -865,6 +874,12 @@ class Runtime {
       if (!id || told.has(id) || (owner && !parties.includes(owner)) || !carries(this.model, def, field)) continue;
       change(id, owner, () => this.keepField(id, kind.name, field, type, payload));
     }
+    // From here on it stays as the message found it.
+    for (const kind of this.model.kinds.values()) for (const field of kind.fields) if (field.until === type) {
+      const id = subject(kind.name);
+      const owner = this.ownerOf(kind.name, field.name);
+      if (id && (!owner || parties.includes(owner))) this.lock({ entity: id, field: field.name, time: this.now, by: type });
+    }
     for (const lifecycle of this.model.lifecycles.values()) {
       const moves = lifecycle.transitions.filter((t) => t.on === type);
       const id = moves.length ? subject(lifecycle.kind) : undefined;
@@ -928,6 +943,11 @@ class Runtime {
     this.queue.splice(lo, 0, entry);
   }
 
+  private lock(lock: Lock): void {
+    const key = `${lock.entity}.${lock.field}`;
+    if (!this.locks.has(key)) this.locks.set(key, lock);
+  }
+
   /** Works out the calculated fields again, until none changes (one may use another, also of another thing). */
   private calculate(): void {
     const fields = [...this.model.kinds.values()].flatMap((kind) => kind.fields.filter(isCalculated).map((field) => ({ kind: kind.name, field })));
@@ -942,7 +962,7 @@ class Runtime {
     for (let round = 0; ; round++) {
       const seen = this.current!.writes.length;
       for (const { kind, field } of fields) for (const entity of [...this.state.values()]) {
-        if (entity.kind === kind) this.write(entity.id, field.name, this.workOut(field.init!, entity.id));
+        if (entity.kind === kind && !this.locks.has(`${entity.id}.${field.name}`)) this.write(entity.id, field.name, this.workOut(field.init!, entity.id));
       }
       if (this.current!.writes.length === seen) break;
       if (round > fields.length * this.state.size) throw new EvalError(`${fields.map((f) => `${f.kind}.${f.field.name}`).join(', ')}: calculated from each other without end`);

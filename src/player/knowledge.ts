@@ -95,6 +95,7 @@ export function knowledgeTable(run: Run): string {
         const owned = fieldsOf(kind).filter((f) => itemFor(model, kind, f)?.owner === m.name);
         // Nobody writes a calculated field: its formula does, from other things (`reserved` from what StockShare goes through).
         const formulas = new Map(model.kinds.get(kind)!.fields.filter(isCalculated).map((f) => [f.name, f.init!]));
+        const until = (f: string) => { const by = model.kinds.get(kind)!.fields.find((field) => field.name === f)?.until; return by ? ` until ${by}` : ''; };
         const calculated = new Map<string, string[]>();
         for (const f of owned) if (formulas.has(f)) {
           const from = sourcesOf(model, kind, formulas.get(f)!).join(', ');
@@ -115,7 +116,7 @@ export function knowledgeTable(run: Run): string {
           ...m.knows.filter((name) => name.startsWith(`${kind}.`)).map((name) => `<span class="reads">knows only: ${esc(name.split('.')[1])}</span>`),
           needsId.length && !m.knows.includes(which) ? `<span class="outside" title="${esc(`for: ${needsId.join(', ')}`)}">must know id ${esc(kind)}</span>` : '',
           written.length ? `<span class="writes">writes: ${fields(written)}</span>` : '',
-          ...[...calculated].map(([from, names]) => `<span class="calculated" title="${esc(names.map((f) => `${f} = ${formulas.get(f)!.src}`).join('\n'))}">calculates: ${fields(names)}${from ? ` <small>from ${esc(from)}</small>` : ''}</span>`),
+          ...[...calculated].map(([from, names]) => `<span class="calculated" title="${esc(names.map((f) => `${f} = ${formulas.get(f)!.src}${until(f)}`).join('\n'))}">calculates: ${fields(names)}${from ? ` <small>from ${esc(from)}</small>` : ''}</span>`),
           moving && owned.includes(moving) ? `<span class="writes">status: ${esc(paths.get(kind)?.join(' / ') ?? 'not moved here')}</span>` : '',
           allowed.length ? `<span class="reads">reads: ${fields(allowed)}</span>` : '',
           outside.length ? `<span class="outside">reads, not allowed: ${fields(outside)}</span>` : '',

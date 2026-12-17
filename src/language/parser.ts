@@ -356,12 +356,13 @@ class Parser {
     }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
+    const until = this.optW('until') ? this.ident() : undefined;
     const sources = this.optW('from') ? this.list(() => this.fact()) : undefined;
     const from = sources?.map((source) => source.kind);
     const picks = Object.fromEntries((sources ?? []).flatMap((source) => (source.field ? [[source.kind, source.field]] : [])));
     const replicaOf = this.optW('replica') ? (this.word('of'), this.expr()) : undefined;
     this.punct(';');
-    return { name, type, state: state || Boolean(from), key, init, replicaOf, from, ...(Object.keys(picks).length ? { picks } : {}), at };
+    return { name, type, state: state || Boolean(from), key, init, ...(until ? { until } : {}), replicaOf, from, ...(Object.keys(picks).length ? { picks } : {}), at };
   }
 
   private type(): TypeRef {

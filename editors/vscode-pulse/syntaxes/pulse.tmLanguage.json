@@ -395,7 +395,7 @@
               }
             },
             {
-              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"
@@ -452,7 +452,7 @@
               }
             },
             {
-              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"
@@ -509,7 +509,7 @@
               }
             },
             {
-              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"

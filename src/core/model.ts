@@ -524,6 +524,8 @@ function checkCalculated(model: Model, finding: (subject: string, detail: string
   const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
+    // What is there from the start may have been fixed before: `Order AnnOrder { total: 180; }`.
+    if (field?.until && !told.includes(instance)) continue;
     if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
   }
 }
@@ -695,6 +697,11 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
   };
   for (const lifecycle of model.lifecycles.values()) {
     for (const message of new Set(lifecycle.transitions.map((t) => t.on))) keeps(lifecycle.kind, lifecycle.field, message);
+  }
+  for (const kind of model.kinds.values()) for (const field of kind.fields) if (field.until) {
+    if (!isCalculated(field)) finding(`${kind.name}.${field.name}`, `is not calculated, so there is nothing to fix with until ${field.until}`);
+    else if (!model.messages.has(field.until)) finding(`${kind.name}.${field.name}`, `is calculated until ${field.until}, which is not defined`);
+    else keeps(kind.name, field.name, field.until);
   }
   for (const kind of model.kinds.values()) for (const field of kind.fields) for (const message of field.from ?? []) {
     keeps(kind.name, field.name, message, keepers(message));

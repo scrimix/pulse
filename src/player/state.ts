@@ -72,6 +72,8 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
   const drift = new Map<string, string>();
   for (const d of run.drifts) if (lasts(d)) drift.set(`${d.entity}.${d.field}`, driftValue(run, d, d.actual));
 
+  const fixed = new Map(run.locks.filter((lock) => lock.time <= t).map((lock) => [`${lock.entity}.${lock.field}`, lock.by ? `fixed by ${lock.by}` : 'fixed before this starts']));
+
   const tableHtml = ({ kind, fields, ids, widths }: Table): string => {
     const things = ids.filter((id) => current.state.has(id));
     if (!things.length) return '';
@@ -82,7 +84,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
         const value = fieldAt(run, id, f, t, last);
         const text = changes.has(key) ? changeText(run, changes.get(key)!, value, knownField(model, kind, f), current.state) : valueText(run, value, knownField(model, kind, f), current.state);
         const cls = [changes.has(key) ? 'recent' : '', drift.has(key) ? 'drift' : ''].join(' ').trim();
-        return `<td class="${cls}" title="${esc(key)}"><span>${esc(text)}</span>${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;
+        return `<td class="${cls}" title="${esc(fixed.has(key) ? `${key}: ${fixed.get(key)}` : key)}"><span>${esc(text)}</span>${fixed.has(key) ? ' <small>fixed</small>' : ''}${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;
       }).join('');
       const cls = [named.has(id) ? 'named' : '', broken.has(id) ? 'broken' : ''].join(' ').trim();
       return `<tr class="${cls}"><th class="row">${esc(id)}</th>${cells}</tr>`;
