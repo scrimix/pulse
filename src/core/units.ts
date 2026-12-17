@@ -12,6 +12,11 @@ type Powers = Record<string, number>;
 
 export interface Quantity {
   powers: Powers;
+  /**
+   * The same with each unit that is a product kept whole (by what it is made of): `EUR / MWh` has one `MW^1 s^1` below
+   * the line, `EUR / MW / h` a MW and a time. Equal in physics, but a price for energy is not one for power kept ready.
+   */
+  form: Powers;
   /** How many base units one of it is. */
   size: number;
   /** As the model writes it; none when it is worked out. */
@@ -27,24 +32,57 @@ export interface Quantity {
 /** What is known of a value; nothing when it is not a number, a thing or a list of them. */
 export type Known = { quantity: Quantity } | { list: Known } | { map: Known } | { thing: string } | { kind: string } | undefined;
 
-const number: Quantity = { powers: {}, size: 1, label: 'Number' };
-const duration: Quantity = { powers: { s: 1 }, size: 1, label: 'Duration' };
-const moment: Quantity = { powers: { s: 1 }, size: 1, label: 'Time', moment: true };
-const builtin: Record<string, Quantity> = { Number: number, Duration: duration, Time: moment, Length: { powers: { Length: 1 }, size: 1, label: 'Length' } };
+const number: Quantity = { powers: {}, form: {}, size: 1, label: 'Number' };
+const duration: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Duration' };
+const moment: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Time', moment: true };
+const builtin: Record<string, Quantity> = { Number: number, Duration: duration, Time: moment, Length: { powers: { Length: 1 }, form: { Length: 1 }, size: 1, label: 'Length' } };
 
 const keyOf = (powers: Powers) => Object.entries(powers).filter(([, n]) => n).sort(([a], [b]) => a.localeCompare(b)).map(([base, n]) => `${base}^${n}`).join(' ');
-const sameMeasure = (a: Quantity, b: Quantity) => keyOf(a.powers) === keyOf(b.powers);
+/** What a whole unit (`MW^1 s^1`) is made of; a base unit is made of nothing else. */
+const partsOf = (unit: string): Powers | undefined => (unit.includes('^') ? Object.fromEntries(unit.split(' ').map((part) => { const [base, n] = part.split('^'); return [base, Number(n)]; })) : undefined);
+
+function plus(a: Powers, b: Powers, n: number): Powers {
+  const sum = { ...a };
+  for (const [base, power] of Object.entries(b)) sum[base] = (sum[base] ?? 0) + n * power;
+  return sum;
+}
+
+/** MWh / MW is a time, and EUR / MWh * MW is EUR / h: a whole unit comes apart when a part of it stands on the other side. */
+function reduce(form: Powers): Powers {
+  for (const [unit, n] of Object.entries(form)) {
+    const parts = n ? partsOf(unit) : undefined;
+    if (parts && Object.keys(parts).some((base) => (form[base] ?? 0) * n < 0)) return reduce(plus(plus(form, { [unit]: 1 }, -Math.sign(n)), parts, Math.sign(n)));
+  }
+  return form;
+}
+
+/** What is compared. Above the line MW * h is MWh; below it, per MWh is not per MW and per h. */
+function measureOf(q: Quantity): string {
+  let form = q.form;
+  for (const [unit, n] of Object.entries(form)) {
+    const parts = n > 0 ? partsOf(unit) : undefined;
+    if (parts) form = plus(plus(form, { [unit]: 1 }, -n), parts, n);
+  }
+  return keyOf(form);
+}
+const sameMeasure = (a: Quantity, b: Quantity) => measureOf(a) === measureOf(b);
+/** Has a whole unit (MWh) on this side of the line, and is `other` per its parts, or made of them, on the opposite one? */
+const partsMeet = (q: Quantity, side: 1 | -1, other: Quantity, otherSide: 1 | -1) => Object.entries(q.form).some(([unit, n]) => {
+  const parts = n * side > 0 ? partsOf(unit) : undefined;
+  return parts && Object.entries(parts).every(([base, p]) => (other.form[base] ?? 0) * otherSide >= p);
+});
+const hasWhole = (q: Quantity) => Object.entries(q.form).some(([unit, n]) => n > 0 && partsOf(unit));
 const isNumber = (q: Quantity) => keyOf(q.powers) === '';
 const isTime = (q: Quantity) => keyOf(q.powers) === 's^1';
 /** A number with nothing said about what it measures: `5`. */
 const isBare = (q: Quantity) => Boolean(q.written) && isNumber(q);
 
 function times(a: Quantity, b: Quantity, sign: 1 | -1): Quantity {
-  const powers = { ...a.powers };
-  for (const [base, n] of Object.entries(b.powers)) powers[base] = (powers[base] ?? 0) + sign * n;
+  const powers = plus(a.powers, b.powers, sign);
+  const form = reduce(plus(a.form, b.form, sign));
   // Two of something is still that something; anything else has the unit it works out to.
   const kept = isNumber(b) ? a : isNumber(a) && sign === 1 ? b : undefined;
-  return { powers, size: kept?.size ?? 1, label: kept?.label, written: a.written && b.written };
+  return { powers, form, size: kept?.size ?? 1, label: kept?.label, written: a.written && b.written };
 }
 
 /** The units of a model, those of time included. `undefined`: it cannot be worked out, and a finding says so. */
@@ -52,10 +90,13 @@ function unitOf(model: Model, name: string, seen: string[] = []): Quantity | und
   if (Object.hasOwn(timeUnits, name)) return { ...duration, size: timeUnits[name], label: name };
   if (Object.hasOwn(builtin, name) && name !== 'Time') return builtin[name];
   if (!model.units.has(name) || seen.includes(name)) return undefined;
-  const of = model.units.get(name);
-  if (!of) return { powers: { [name]: 1 }, size: 1, label: name };
+  const { of, count } = model.units.get(name)!;
+  if (!of) return { powers: { [name]: 1 }, form: { [name]: 1 }, size: 1, label: name };
   const made = measure(model, of, [...seen, name]);
-  return made && { ...made, label: name };
+  // A product of units is a unit of its own (MWh); one divided by another is only written shorter.
+  const parts = made ? Object.values(made.powers).filter(Boolean) : [];
+  const whole = parts.every((n) => n > 0) && parts.reduce((a, b) => a + b, 0) > 1;
+  return made && { ...made, form: whole ? { [keyOf(made.powers)]: 1 } : made.form, size: made.size * count, label: name };
 }
 
 /** What a type measures, if it is a kind of number. */
@@ -96,7 +137,7 @@ export const knownField = (model: Model, kind: string | undefined, field: string
 /** What a number type measures, as text to compare: `MW^1 s^1`. Nothing for other types. */
 export function measureKey(model: Model, type: TypeRef): string | undefined {
   const q = measure(model, type);
-  return q && `${q.moment ? 'at ' : ''}${keyOf(q.powers)}`;
+  return q && `${q.moment ? 'at ' : ''}${measureOf(q)}`;
 }
 
 // ------------------------------------------------------------------ as text
@@ -123,8 +164,14 @@ function shownIn(model: Model, q: Quantity): { size: number; label: string } {
     const unit = unitOf(model, name);
     if (unit && sameMeasure(unit, q)) return { size: unit.size, label: name };
   }
-  const part = (sign: number) => Object.entries(q.powers).filter(([, n]) => n * sign > 0).flatMap(([base, n]) => Array<string>(Math.abs(n)).fill(base));
-  return { size: 1, label: [part(1).join('*') || '1', ...part(-1)].join('/') };
+  let size = 1;
+  const part = (sign: number) => Object.entries(q.form).filter(([, n]) => n * sign > 0).flatMap(([base, n]) => {
+    const whole = partsOf(base) && [...model.units.keys()].map((name) => unitOf(model, name)).find((unit) => unit?.form[base] === 1 && keyOf(unit.form) === `${base}^1`);
+    if (whole) size *= whole.size ** n;
+    return Array<string>(Math.abs(n)).fill(whole ? whole.label! : base);
+  });
+  const label = [part(1).join('*') || '1', ...part(-1)].join('/');
+  return { size, label };
 }
 
 const nameOf = (model: Model, q: Quantity) => (isNumber(q) ? 'Number' : isTime(q) ? (q.moment ? 'Time' : 'Duration') : shownIn(model, q).label);
@@ -175,7 +222,7 @@ class UnitCheck {
 
   all(): void {
     const { model } = this;
-    for (const [name, of] of model.units) {
+    for (const [name, { of }] of model.units) {
       this.where = `unit ${name}`;
       if (Object.hasOwn(timeUnits, name) || Object.hasOwn(builtin, name)) this.say(`${name} is already a unit`);
       else if (model.kinds.has(name) || model.types.has(name)) this.say(`${name} is also a type`);
@@ -331,7 +378,8 @@ class UnitCheck {
       else this.say(`${e.src}: ${verb} ${this.name(x)} and ${this.name(y)}`);
       return undefined;
     }
-    return x.written ? b : a;
+    // Added to MWh, MW * h is MWh.
+    return x.written || (hasWhole(y) && !hasWhole(x)) ? b : a;
   }
 
   private work(e: Expr, scope: Scope): Known {
@@ -403,6 +451,11 @@ class UnitCheck {
     if (!a || !b || !('quantity' in a) || !('quantity' in b)) return undefined;
     const [x, y] = [a.quantity, b.quantity];
     const written = x.written && y.written;
+    // EUR / MW / h times MWh would come out as EUR, and is wrong.
+    if ((e.op === '*' && (partsMeet(x, 1, y, -1) || partsMeet(y, 1, x, -1))) || (e.op === '/' && (partsMeet(x, -1, y, -1) || partsMeet(y, -1, x, -1)))) {
+      this.say(`${e.src}: ${this.name(x)} does not go with ${this.name(y)}`);
+      return undefined;
+    }
     switch (e.op) {
       case '*': return { quantity: times({ ...x, moment: false }, { ...y, moment: false }, 1) };
       case '/': return { quantity: times({ ...x, moment: false }, { ...y, moment: false }, -1) };

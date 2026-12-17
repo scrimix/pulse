@@ -67,8 +67,8 @@ export interface Model {
   name: string;
   kinds: Map<string, Kind>;
   types: Map<string, Decl & ({ d: 'type' } | { d: 'enum' })>;
-  /** The units it declares, and what they are made of (`MW * h`). */
-  units: Map<string, TypeRef | undefined>;
+  /** The units it declares, and what they are made of: `MW * h`, or a `count` of another. */
+  units: Map<string, { of?: TypeRef; count: number }>;
   /** What an expression measures, as far as that can be told: for showing its value in the right unit. */
   measures: WeakMap<Expr, NonNullable<Known>>;
   domains: Map<string, DomainDef>;
@@ -139,7 +139,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
-      case 'unit': model.units.set(decl.name, decl.of); break;
+      case 'unit': model.units.set(decl.name, { of: decl.of, count: decl.count }); break;
       case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;

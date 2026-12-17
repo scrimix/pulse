@@ -167,9 +167,18 @@ class Parser {
         return { ...base, d: 'enum', values };
       }
       case 'unit': {
-        const of = this.optP('=') ? this.type() : undefined;
+        let of: TypeRef | undefined;
+        let count = 1;
+        if (this.optP('=')) {
+          if (this.current?.kind === 'number') {
+            count = Number(this.current.text);
+            if (!count) this.fail('a unit cannot be 0 of another');
+            this.i++;
+          }
+          of = this.type();
+        }
         this.punct(';');
-        return { ...base, d: 'unit', of };
+        return { ...base, d: 'unit', of, count };
       }
       case 'node': case 'device': case 'entity':
         return this.kindDecl(keyword, base);

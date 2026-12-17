@@ -67,6 +67,40 @@ describe('units', () => {
     expect(findings({ fields: 'x: Number = floor(capacity);' })).toEqual(['floor(capacity): whole what? Divide MWh by a unit first']);
   });
 
+  test('a unit can be a number of others', () => {
+    const of = (type: string, formula: string) => {
+      const model = battery({ more: 'unit kW = 0.001 MW; unit kWh = kW * h; unit GWh = 1000 MWh; unit cent = 0.01 EUR; constraint Never { kind: quality; formula { forall b in Battery: b.x != b.x } }', fields: `x: ${type} = ${formula};`, lines: 'A -> Reading(Big, 500 kWh, now()) -> B' });
+      expect(model.findings).toEqual([]);
+      return /b\.x != b\.x: (.*) != /.exec(simulate(model).violations.map((v) => v.detail).join())![1];
+    };
+    expect(of('kWh', 'capacity')).toBe('6000 kWh');
+    expect(of('MWh', '250 kW * 2h')).toBe('0.5 MWh');
+    expect(of('GWh', '500 MWh')).toBe('0.5 GWh');
+    expect(of('cent / kWh', 'price')).toBe('10 cent/kWh');
+    expect(of('EUR', '40 kWh * 10 cent / kWh')).toBe('4 EUR');
+    expect(findings({ more: 'unit kW = 0.001 MW;', fields: 'x: MWh = 5 kW;' })).toEqual(['is MWh; given kW (5 kW)']);
+  });
+
+  test('a price for energy is not a price for power kept ready', () => {
+    const reserve = (fields: string) => findings({ fields: `ready: EUR / MW / h; ${fields}` });
+    expect(reserve('x: EUR / MWh = ready;')).toEqual(['is EUR/MWh; given EUR/MW/h (ready)']);
+    expect(reserve('x: Bool = ready > price;')).toEqual(['ready > price: compares EUR/MW/h and EUR/MWh']);
+    expect(reserve('x: EUR = capacity * ready;')).toEqual(['capacity * ready: MWh does not go with EUR/MW/h']);
+    expect(reserve('x: EUR = (power * 2h - capacity) * ready;')).toEqual(['(power * 2h - capacity) * ready: MWh does not go with EUR/MW/h']);
+    expect(reserve('x: Number = ready / price;')).toEqual(['ready / price: EUR/MW/h does not go with EUR/MWh']);
+    // Each with what it is for, in any order.
+    expect(reserve('x: EUR = power * 2h * ready; y: EUR = ready * power * 2h; z: EUR = ready * 2h * power;')).toEqual([]);
+    expect(reserve('x: EUR = power * price * 2h; y: EUR = power * 2h * price; z: EUR / h = price * power;')).toEqual([]);
+    expect(reserve('x: Number = capacity / power / 2h; y: Number = capacity / (power * 2h); z: MW = capacity / 2h;')).toEqual([]);
+    // What one costs for an hour can be compared.
+    expect(reserve('x: EUR / MW = max(ready * 1h, price * 1h);')).toEqual([]);
+  });
+
+  test('energy is not power per hour', () => {
+    expect(findings({ fields: 'ramp: MW / h; x: MWh = ramp;' })).toEqual(['is MWh; given MW/h (ramp)']);
+    expect(findings({ fields: 'ramp: MW / h; x: MW = ramp * 15min;' })).toEqual([]);
+  });
+
   test('a moment is not a length of time', () => {
     expect(findings({ fields: 'x: Duration = now() - readAt;' })).toEqual([]);
     expect(findings({ fields: 'x: Time = now() + readAt;' })).toEqual(['now() + readAt: adds two moments']);

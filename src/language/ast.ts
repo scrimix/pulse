@@ -78,8 +78,8 @@ export interface Transition { from: string; to: string; on: string; src: string;
 export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
   | { d: 'enum'; values: string[] }
-  /** `unit MW;`, or `unit MWh = MW * h;`, made of others. */
-  | { d: 'unit'; of?: TypeRef }
+  /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
+  | { d: 'unit'; of?: TypeRef; count: number }
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; body: Decl[] }

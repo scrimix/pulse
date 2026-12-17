@@ -212,7 +212,7 @@ system BatteryTrading {
       metered: MWh = last(map(l in MeterLog: l.energy))[position.number];
       missing: MWh = if metered == none then 0 else max(0, promised - metered);
       // Reserve that was taken back, and what was called and did not come.
-      reserveMissing: MWh = sum(
+      reserveMissing: MW * h = sum(
           r in Reserve where r.lostFrom != none and r.lostFrom <= position.start and position.start < r.end:
             r.lost
         ) * 15min + min(missing, called * 15min);
@@ -229,13 +229,17 @@ system BatteryTrading {
       dayAheadPrice: list EUR / MWh;
       imbalancePrice: list EUR / MWh;
       imbalanceCost: EUR = sum(d in Delivery: d.missing * imbalancePrice[d.position.number]);
-      reserveMissing: MWh = sum(d in Delivery: d.reserveMissing);
+      reserveMissing: MW * h = sum(d in Delivery: d.reserveMissing);
       reservePaid: EUR = (
           reserve.power * (reserve.end - reserve.start) - reserveMissing
         ) * reserve.price;
-      // Twice the reserve price, or the day-ahead price if that is more.
+      // For a MW missing for an hour: twice the reserve price, or what its energy costs day-ahead if that is more.
       penalty: EUR = sum(
-          d in Delivery: d.reserveMissing * max(2 * reserve.price, dayAheadPrice[d.position.number])
+          d in Delivery:
+            d.reserveMissing / 1h * max(
+              2 * reserve.price * 1h,
+              dayAheadPrice[d.position.number] * 1h
+            )
         );
     }
 

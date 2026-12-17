@@ -137,6 +137,10 @@ What the evening shows:
 
 The numbers have units since 2026-12-16 (the designer: "everything is a number, you can't define MWh"). Until then "energy in MWh, power in MW" was a comment, and the formulas had `* 3600` and `/ 4` in them. No number of the run changed.
 
+**Wrong:** the bill multiplied missing MWh by the reserve price, and compared that price with the day-ahead price as if both were for energy. One is for a MW kept ready for an hour, the other for a MWh. The numbers came out right only because the hour is the same in both.
+
+**Fix:** (2026-12-17) the language keeps the two prices apart, since mixing them has been a real bug in real systems. Missing reserve is counted in MW for a time, and the penalty compares what a MW costs for an hour.
+
 The tests also let the trader offer the extra sun in every period, past the cable: the offer is found at 15:00, and two calls later half a MWh is missing (155 euros of imbalance). They play it without the controller during the cloud, with nobody saying that a part broke, and with too little noon sun: the next charge reading then shows which evening quarters are sold without energy.
 
 Decided by Claude, for review:
