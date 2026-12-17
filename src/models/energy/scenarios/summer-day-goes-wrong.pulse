@@ -50,9 +50,9 @@ scenarios for "../battery-trading.pulse" {
 
     // The auction closes at 13:00. Sun and battery together; with the reserve, cable and battery are sold out.
     story Day1SellsEnergy at 12h + 30min {
-      new Sale AuctionSale {
+      new Sale AuctionSale by Trader from AfterReserve {
         market: DayAhead;
-        power: planSale(AfterReserve) = [4, 4, 4, 4, 3, 3, 3, 3];
+        power: [4, 4, 4, 4, 3, 3, 3, 3];
       }
       Trader -> OfferSale(AuctionSale) -> PowerExchange
       wait 90min;
@@ -84,9 +84,9 @@ scenarios for "../battery-trading.pulse" {
       Forecaster -> SolarForecast(SameDay) -> Dispatcher
       new Availability WithMoreSun;
       Dispatcher -> ParkIsAvailable(WithMoreSun) -> Trader
-      new Sale ExtraSun {
+      new Sale ExtraSun by Trader from WithMoreSun {
         market: Intraday;
-        power: planSale(WithMoreSun) = [0, 0, 0, 0, 1, 1, 1, 1];
+        power: [0, 0, 0, 0, 1, 1, 1, 1];
       }
       Trader -> OfferSale(ExtraSun) -> PowerExchange
       PowerExchange -> SaleMade(ExtraSun, [120, 125, 130, 135, 150, 150, 140, 130]) -> Trader

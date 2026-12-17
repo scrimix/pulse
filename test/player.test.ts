@@ -241,7 +241,7 @@ describe('views for any model', () => {
       // Payments makes the payment just before that, a step of its own, and looks the total up.
       const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
       renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
-      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from AskForPaymenttotalAnnOrder.total = 180 EUR {2}from Checkout$/);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPaymenttotalAnnOrder.total = 180 EUR {2}from Checkout$/);
       expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
       expect(svg.innerHTML).toMatch(/data-module="Payments"><rect[^>]*stroke="#3fd0c9"/);
       // Nor does it look as if the provider answered with what Payments has on record: an id is all that is sent.

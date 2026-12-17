@@ -13,8 +13,6 @@ export type Expr = (
   | { k: 'member'; target: Expr; field: string }
   | { k: 'index'; target: Expr; index: Expr }
   | { k: 'call'; fn: string; args: Expr[] }
-  /** `planSale(AfterReserve) = [4, 3]`: in a story, what was made from what; how is left open. */
-  | { k: 'made'; fn: string; args: Expr[]; value: Expr }
   | { k: 'unary'; op: '-' | 'not'; e: Expr }
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }
@@ -101,8 +99,8 @@ export interface Instance {
   name: string;
   /** `Payment DanPayment by Payments`: who makes it, in a story. */
   by?: string;
-  /** `Product Lamp by Catalog from AddProduct`: the message it is made out of. Its fields kept `from` that message get their values. */
-  from?: string;
+  /** `from AddProduct` or `from AfterReserve, Evening`: the messages and things it is made out of. Fields kept `from` such a message get their values. */
+  from?: string[];
   at?: Expr;
   in?: Expr;
   fields: { name: string; value: Expr }[];
@@ -110,7 +108,7 @@ export interface Instance {
 }
 
 /** What a story says happens to a thing that is there. `by`, `from` and `fields` are as for a new one. */
-export interface Change { name: string; by: string; from?: string; fields: { name: string; value: Expr }[]; loc: SourceLocation }
+export interface Change { name: string; by: string; from?: string[]; fields: { name: string; value: Expr }[]; loc: SourceLocation }
 
 /** `a, b -> c, d by device;` in a layout `map`: device moves things from each `from` to each `to`. */
 export interface Edge { from: Expr[]; to: Expr[]; by: Expr; src: string; at: SourceLocation }

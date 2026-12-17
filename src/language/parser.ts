@@ -540,7 +540,7 @@ class Parser {
     const name = this.ident();
     const instance: Instance = { kind, name, fields: [], loc };
     if (made && this.optW('by')) instance.by = this.ident();
-    if (instance.by && this.optW('from')) instance.from = this.ident();
+    if (instance.by && this.optW('from')) instance.from = this.names();
     if (this.optW('at')) instance.at = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
     if (this.optP(';')) return instance;
@@ -556,9 +556,9 @@ class Parser {
     if (!this.isW('by')) this.fail(`say who changes it: change ${name} by …`);
     this.word('by');
     const change: Change = { name, by: this.ident(), fields: [], loc };
-    if (this.optW('from')) change.from = this.ident();
+    if (this.optW('from')) change.from = this.names();
     if (this.optP(';')) {
-      if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message, or { field: value; }`);
+      if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;
     }
     change.fields = this.recordFields();
@@ -571,7 +571,7 @@ class Parser {
     while (!this.isP('}')) {
       const name = this.ident();
       this.punct(':');
-      fields.push({ name, value: this.given() });
+      fields.push({ name, value: this.expr() });
       if (!this.optP(';')) break;
     }
     this.punct('}');
@@ -648,23 +648,9 @@ class Parser {
     return { name, doc, start, after, every, until, lines, at };
   }
 
-  /** A value that a story or layout gives: `planSale(AfterReserve) = [4, 3]` says what it was made from, and what came out. */
-  private given(): Expr {
-    const start = this.i;
-    const value = this.expr();
-    if (!this.isP('=')) {
-      if (value.k === 'call' && !functions.has(value.fn)) this.fail(`${value.src} has no result; say what came out: ${value.src} = …`);
-      return value;
-    }
-    if (value.k !== 'call') this.fail('before "=" stands what made the value: planSale(AfterReserve) = 4');
-    if (functions.has(value.fn)) this.fail(`${value.fn} works out its result itself; give the function a name of its own`);
-    this.i++;
-    return this.node(start, { k: 'made', fn: value.fn, args: value.args, value: this.expr() });
-  }
-
   /** A value of a message; `10 Lamp.parts` is two values, the thing and how many. `10 Lamp` looks like `10 MWh` here: the model knows which it is. */
   private storyValue(): Expr[] {
-    const value = this.given();
+    const value = this.expr();
     if (value.k !== 'num' || this.current?.kind !== 'name') return [value];
     return [this.expr(), value];
   }

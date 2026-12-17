@@ -34,7 +34,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
       Checkout -> AskForPayment(DanOrder) -> Payments
 
-      new Payment DanPayment by Payments from AskForPayment { total: DanOrder.total; }
+      new Payment DanPayment by Payments { total: DanOrder.total; }
       new OrderPayment DanOrderPayment by Payments from AskForPayment { payment: DanPayment; }
       Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
       PaymentProvider -> HoldRefused(DanPayment, "not enough money") -> Payments
@@ -105,7 +105,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(CaraNewOrder) -> Checkout
       Checkout -> AskForPayment(CaraNewOrder) -> Payments
 
-      new Payment CaraNewPayment by Payments from AskForPayment { total: CaraNewOrder.total; }
+      new Payment CaraNewPayment by Payments { total: CaraNewOrder.total; }
       new OrderPayment CaraNewOrderPayment by Payments from AskForPayment {
         payment: CaraNewPayment;
       }

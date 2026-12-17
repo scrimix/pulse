@@ -282,7 +282,7 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
     const maker = boxes.get(event.module ?? event.device ?? '');
     const by: P = maker ? center(maker) : [width / 2, height / 2];
     const { name, kind, from } = (event.born ?? event.changed)!;
-    box(`${event.born ? `new ${kind}` : 'change'} ${name}${from ? ` from ${from}` : ''}`, [by, by]);
+    box(`${event.born ? `new ${kind}` : 'change'} ${name}${from ? ` from ${from.join(', ')}` : ''}`, [by, by]);
   }
 
   for (const name of people(run)) {

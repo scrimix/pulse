@@ -335,11 +335,6 @@ class UnitCheck {
   private give(e: Expr, expected: Known, scope: Scope, what = ''): void {
     if (!expected) { this.infer(e, scope); return; }
     this.keep(e, expected);
-    if (e.k === 'made') {
-      e.args.forEach((arg) => this.infer(arg, scope));
-      this.give(e.value, expected, scope, what);
-      return;
-    }
     if (e.k === 'if') {
       this.infer(e.cond, scope);
       this.give(e.then, expected, scope, what);
@@ -447,7 +442,6 @@ class UnitCheck {
       }
       case 'record': e.fields.forEach((f) => one(f.value)); return undefined;
       case 'call': return this.call(e, scope);
-      case 'made': e.args.forEach(one); return one(e.value);
       default: return undefined;
     }
   }

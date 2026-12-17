@@ -199,7 +199,6 @@ const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : un
 
 /** Type of a value in a story: the kind of the thing it names, or what a number or text is. */
 function valueType(model: Model, value: Expr): TypeRef {
-  if (value.k === 'made') return valueType(model, value.value);
   if (value.k === 'num') return { t: 'named', name: 'Number' };
   if (value.k === 'str') return { t: 'named', name: 'Text' };
   // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
@@ -536,7 +535,7 @@ function isKnowable(model: Model, name: string): boolean {
   return name.startsWith('id ') ? model.kinds.has(name.slice(3)) : model.domains.has(name);
 }
 
-/** What a value is made of: `AnnOrder.total` → Order.total, and the things a named function was given: `planSale(AfterReserve)` → Availability. */
+/** What a value is made of: `AnnOrder.total` → Order.total. */
 function madeOf(model: Model, value: Expr): string[] {
   const found = new Set<string>();
   const visit = (node: unknown): void => {
@@ -547,7 +546,6 @@ function madeOf(model: Model, value: Expr): string[] {
       const kind = refersTo(valueType(model, e.target));
       if (model.kinds.has(kind) && fieldType(model, kind, e.field)) found.add(`${kind}.${e.field}`);
     }
-    if (e.k === 'made') for (const arg of e.args) if (arg.k === 'name' && instanceKind(model, arg.name)) found.add(instanceKind(model, arg.name)!);
     Object.values(e).forEach(visit);
   };
   visit(value);
@@ -573,6 +571,11 @@ function makes(model: Model, module: string): [string, string][] {
       const { kind } = given;
       if ((given.by ?? itemFor(model, kind, name)?.owner) === module) add(value, domainOf(model, kind, 'names'), `${kind}.${name}`);
     }
+    // `from AfterReserve`: made out of the whole thing.
+    if (given?.by === module) for (const source of given.from ?? []) {
+      const from = instanceKind(model, source);
+      if (from && domainOf(model, from, 'names') !== domainOf(model, given.kind, 'names')) made.push([from, given.kind]);
+    }
     if (line.l === 'message' && line.from === module) line.values.forEach((value, k) => {
       add(value, domainOf(model, line.message, 'messages'), `${line.message}.${model.messages.get(line.message)?.fields[k]?.name ?? k + 1}`);
     });
@@ -585,17 +588,18 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
   for (const story of model.scenario.stories) for (const line of story.lines) {
     const thing = givenIn(model, line);
     if (!thing?.by) continue;
-    const { by, from, kind, name, fields, loc } = thing;
+    const { by, from = [], kind, name, fields, loc } = thing;
     const changes = line.l === 'change';
     if (!kind) { finding(lineOf(story, loc), `${name} is changed, but no such thing is there or comes into being`); continue; }
-    if (from) {
-      const before = story.lines.slice(0, story.lines.indexOf(line));
-      if (!model.messages.has(from)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${from}, which is not defined`);
-      else if (!before.some((l) => l.l === 'message' && l.message === from && l.to.includes(by))) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${from}, which it has not heard`);
+    const before = story.lines.slice(0, story.lines.indexOf(line));
+    for (const source of from) {
+      if (!model.messages.has(source)) {
+        if (!instanceKind(model, source)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${source}, which is not a message or a thing`);
+      } else if (!before.some((l) => l.l === 'message' && l.message === source && l.to.includes(by))) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
     }
-    const kept = (model.kinds.get(kind)?.fields ?? []).filter((field) => from && field.from?.includes(from));
+    const kept = (model.kinds.get(kind)?.fields ?? []).filter((field) => field.from?.some((message) => from.includes(message)));
     if (changes) {
-      if (from && model.messages.has(from) && !kept.length && !fields.length) finding(lineOf(story, loc), `${name} is changed from ${from}, but no field of ${kind} is kept from ${from}`);
+      if (!kept.length && !fields.length) finding(lineOf(story, loc), `${name} is changed from ${from.join(', ')}, but nothing says what changes: no field of ${kind} is kept from that`);
       for (const { name: given } of fields) {
         const field = model.kinds.get(kind)?.fields.find((f) => f.name === given);
         if (!field) finding(lineOf(story, loc), `${kind} has no ${given}`);
@@ -643,7 +647,6 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     else fields.slice(0, line.values.length).forEach((field, k) => {
       const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
       const check = (type: TypeRef, value: Expr) => {
-        if (value.k === 'made') { check(type, value.value); return; }
         // A list that is written out (`[lower, upper]`) is checked one by one.
         if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
@@ -679,7 +682,7 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     const flows = model.flows.filter((flow) => flow.message === message);
     if (!def || !flows.length) return; // this scenario does not play it
     // Nothing to name yet, when it is made from the message.
-    const makesIt = model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'new' && line.instance.kind === kind && line.instance.from === message));
+    const makesIt = model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'new' && line.instance.kind === kind && line.instance.from?.includes(message)));
     if (!makesIt && !isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
     const owner = itemFor(model, kind, field)?.owner;
     if (!owner) finding(`${kind}.${field}`, 'has no owner');

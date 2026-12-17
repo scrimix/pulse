@@ -122,15 +122,15 @@ $&`);
     });
   });
 
-  test('a function that a story names: its sources are known, and the same gives the same', () => {
+  test('a thing is made out of others: whoever makes it knows them, and looks at what is in them', () => {
     const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...r.model.findings.map((f) => f.detail), ...r.knowledgeViolations.flatMap((v) => v.problems)]; };
+    const sale = (from: string) => (text: string) => text.replace('AuctionSale by Trader from AfterReserve', `AuctionSale by Trader from ${from}`);
     expect(odd(String)).toEqual([]);
-    // What the function is given is looked at, all of it.
-    expect(odd((text) => text.replace('reads: Availability, Reserve;', 'reads: Reserve;').replace('planSale(AfterReserve)', 'planSale(DayBefore)'))).toEqual(expect.arrayContaining([expect.stringMatching(/^must know Sun: makes Sale.power from Forecast/), expect.stringMatching(/^reads DayBefore.power/)]));
-    expect(odd((text) => text.replace('planSale(WithMoreSun)', 'planSale(AfterReserve)'))).toEqual(['planSale(AfterReserve) gave [4, 4, 4, 4, 3, 3, 3, 3] before, and now [0, 0, 0, 0, 1, 1, 1, 1]: it depends on something that is not named']);
-    expect(() => odd((text) => text.replace('planSale(WithMoreSun) = [0, 0, 0, 0, 1, 1, 1, 1]', 'planSale(WithMoreSun)'))).toThrow('planSale(WithMoreSun) has no result; say what came out: planSale(WithMoreSun) = …');
-    expect(() => odd((text) => text.replace('planSale(WithMoreSun) =', 'sum(WithMoreSun.power) ='))).toThrow('sum works out its result itself');
-    expect(() => odd((text) => text.replace('planSale(WithMoreSun) =', 'WithMoreSun ='))).toThrow('before "=" stands what made the value');
+    expect(odd(sale('AfterReserve, Evening'))).toEqual([]); // several
+    expect(odd(sale('AfterReserve, DayBefore'))).toEqual(expect.arrayContaining([expect.stringMatching(/^must know Sun: makes Sale from Forecast/), expect.stringMatching(/^reads DayBefore.power/)]));
+    expect(odd(sale('WithMoreSun'))).toContain('makes AuctionSale from WithMoreSun, which is not there yet');
+    expect(odd(sale('Nothing'))).toContain('AuctionSale is made from Nothing, which is not a message or a thing');
+    expect(runFile(file, undefined, sale('AfterReserve, Evening')).events.find((e) => e.born?.name === 'AuctionSale')!.label).toMatch(/ from AfterReserve, Evening$/);
   });
 
   test('a value given in a story is read by whoever works it out, and needs knowing like any other', () => {

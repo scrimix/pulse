@@ -104,8 +104,8 @@ describe('stories', () => {
     // Also when it was told the value, so that it looks nothing up.
     const told: [string, string][] = [['AskForPayment { order: id Order; }', 'AskForPayment { order: id Order; total: EUR; }'], ['AskForPayment(AnnOrder)', 'AskForPayment(AnnOrder, AnnOrder.total)'], ['reads: Order.total;', '']];
     expect(shop(forgets, ...told)).toEqual(['must know Order.total: makes Payment.total from Order.total']);
-    // Calculated, or made by a function that is only named.
-    for (const value of ['AnnOrder.total * 1.2', 'priceOf(AnnOrder.total) = 120 EUR']) expect(shop(forgets, ['total: AnnOrder.total;', `total: ${value};`])).toContain('must know Order.total: makes Payment.total from Order.total, reads Order.total');
+    // Calculated.
+    expect(shop(forgets, ['total: AnnOrder.total;', 'total: AnnOrder.total * 1.2;'])).toContain('must know Order.total: makes Payment.total from Order.total, reads Order.total');
   });
 
   test('a new thing is a step of its own, just before the message, and says how it was made', () => {
@@ -113,15 +113,13 @@ describe('stories', () => {
     const r = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys');
     const k = r.events.findIndex((e) => e.born?.name === 'AnnPayment');
     expect(steps(r).slice(k, k + 3)).toEqual([
-      ['new', 'Payments', 'Payment AnnPayment { total: AnnOrder.total = 180 EUR } from AskForPayment'],
+      ['new', 'Payments', 'Payment AnnPayment { total: AnnOrder.total = 180 EUR }'],
       ['new', 'Payments', 'OrderPayment AnnOrderPayment { order: AnnOrder, payment: AnnPayment } from AskForPayment'],
       ['message', 'Payments', expect.stringContaining('HoldMoney')],
     ]);
     expect(new Set(r.events.slice(k, k + 3).map((e) => e.time)).size).toBe(1);
     expect([r.views[k - 1], r.views[k]].map((v) => v.state.has('AnnPayment'))).toEqual([false, true]);
     expect(r.violations).toEqual([]); // stock that is not supplied yet is not judged before the message that supplies it
-    const made = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace('total: AnnOrder.total;', 'total: priceOf(AnnOrder.total) = 180 EUR;'));
-    expect(steps(made)[k][2]).toBe('Payment AnnPayment { total: priceOf(AnnOrder.total) = 180 EUR } from AskForPayment');
   });
 
   test('a new thing says who makes it; a module gives values only to what it writes', () => {
@@ -134,7 +132,7 @@ describe('stories', () => {
     expect(findings(shop('AnnPayment by Payments', 'AnnPayment by Checkout'))).toContain('makes AnnPayment and gives it total, which Payments writes');
     expect(findings(shop('AnnPayment by Payments', 'AnnPayment by Nobody'))).toContain('AnnPayment is made by Nobody, which is not a module, a person or a device');
     // Nobody is guessed when the story does not say.
-    expect(maker(shop('AnnPayment by Payments from AskForPayment', 'AnnPayment'), 'AnnPayment')).toBeUndefined();
+    expect(maker(shop('AnnPayment by Payments', 'AnnPayment'), 'AnnPayment')).toBeUndefined();
   });
 
   test('a new thing is made from the message that its maker heard', () => {
@@ -146,12 +144,9 @@ describe('stories', () => {
     expect(made(r, 'Lamp')).toBe('Product Lamp { description: a desk lamp, price: 80 EUR } from AddProduct');
     expect(made(r, 'LampStock')).toBe('Stock LampStock { product: Lamp, supplied: SupplyDelivered.quantity = [10] } from SupplyDelivered'); // not counted twice
     expect(made(r, 'AnnStockShare')).toBe('StockShare AnnStockShare { order: AnnOrder } from ReserveItems');
-    // A computation on what the message said, plain or only named.
+    // A computation on what the message said.
     const line = 'Product Lamp by Catalog from AddProduct;';
     expect(made(shop([line, 'Product Lamp by Catalog from AddProduct { price: AddProduct.price * 1.2; }']), 'Lamp')).toContain('price: AddProduct.price * 1.2 = 96 EUR');
-    const named = shop([line, 'Product Lamp by Catalog from AddProduct { price: withVat(AddProduct.price) = 96 EUR; }']);
-    expect(made(named, 'Lamp')).toContain('price: withVat(AddProduct.price) = 96 EUR');
-    expect([odd(named), named.views.at(-1)!.state.get('Lamp')!.fields.price]).toEqual([[], 96]);
     // Other names on either side: the line says which is which.
     const cost: [string, string][] = [['message AddProduct { price: EUR;', 'message AddProduct { cost: EUR;'], ['price: EUR from AddProduct, ChangeProduct;', 'price: EUR from ChangeProduct;'], [line, 'Product Lamp by Catalog from AddProduct { price: AddProduct.cost; }'], ['Product Chair by Catalog from AddProduct;', 'Product Chair by Catalog from AddProduct { price: AddProduct.cost; }']];
     expect([odd(shop(...cost)), made(shop(...cost), 'Lamp')]).toEqual([[], 'Product Lamp { description: a desk lamp, price: AddProduct.cost = 80 EUR } from AddProduct']);
@@ -171,9 +166,9 @@ describe('stories', () => {
     const odd = (r: Run) => [...findings(r), ...r.knowledgeViolations.flatMap((v) => v.problems)];
     const lamp = (r: Run) => r.events.filter((e) => e.changed?.name === 'Lamp').map((e) => [e.kind, e.module, e.label]);
     expect([odd(shop()), lamp(shop())]).toEqual([[], [['change', 'Catalog', 'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct']]]);
-    // Worked out, plain or only named.
+    // Worked out.
     expect(lamp(shop('change Lamp by Catalog { price: Lamp.price / 2; }'))[1][2]).toBe('Lamp { price: Lamp.price / 2 = 47.5 EUR, was 95 EUR }');
-    expect(lamp(shop('change Lamp by Catalog from ChangeProduct { price: discounted(ChangeProduct.price) = 60; }'))[0][2]).toContain('price: discounted(ChangeProduct.price) = 60, was 80 EUR');
+    expect(lamp(shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5; }'))[0][2]).toBe('Lamp { price: ChangeProduct.price - 5 = 90 EUR, was 80 EUR } from ChangeProduct');
     expect(odd(shop('change Lamp by Checkout from ChangeProduct;'))).toEqual(expect.arrayContaining([expect.stringContaining('Checkout changes Lamp from ChangeProduct, which it has not heard'), 'changes Lamp and gives it price, which Catalog writes']));
     expect(odd(shop('change Lamb by Catalog from ChangeProduct;'))).toContain('Lamb is changed, but no such thing is there or comes into being');
     expect(odd(shop('change Lamp by Catalog { colour: 3; }'))).toContain('Product has no colour');

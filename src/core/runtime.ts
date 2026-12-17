@@ -37,9 +37,9 @@ export interface TraceEvent {
   /** Data a module read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
   reads?: EventRead[];
   /** The new thing, and how each value it was given was worked out: `DanOrder.total = 80 EUR`. */
-  born?: { name: string; kind: string; from?: string; fields: { name: string; text: string }[] };
+  born?: { name: string; kind: string; from?: string[]; fields: { name: string; text: string }[] };
   /** The thing that changed, what each value is now, and what it was. */
-  changed?: { name: string; kind: string; from?: string; fields: { name: string; text: string; was: string }[] };
+  changed?: { name: string; kind: string; from?: string[]; fields: { name: string; text: string; was: string }[] };
 }
 
 /** `module`: who read it. */
@@ -218,12 +218,10 @@ class Runtime {
   private halfway = false;
   /** What the message that is being told changes: steps of their own, right after it. */
   private following: { meta: EventMeta; run: () => void | boolean }[] = [];
-  /** The message that a thing is being made from, by name. */
+  /** The messages that a thing is being made from, by name. */
   private hearing = new Map<string, Value>();
   /** The state that constraints were last judged in. */
   private judged?: State;
-  /** What each named function gave for what it was given. */
-  private readonly made = new Map<string, { result: Value; src: string }>();
   private readonly transitions: TransitionRecord[] = [];
   private readonly drifts: Drift[] = [];
   private readonly openDrifts = new Map<string, Drift>();
@@ -541,16 +539,13 @@ class Runtime {
       }
       // What it is made of is as it is now.
       this.calculate();
-      const heard = from === undefined ? undefined : telling.said.get(`${from}|${by}`);
-      if (from && !heard) this.knowledgeViolations.push({ module: by!, rule: event.label, time: this.now, event: event.index, problems: [`makes ${name} from ${from}, which it has not heard`] });
-      // `AddProduct.price` is what the message said.
-      this.hearing = heard ? new Map([[from!, heard]]) : new Map();
-      const kept = heard ? this.keptFrom(from!, instance) : [];
-      const fields = [...kept, ...instance.fields];
+      this.takeFrom(telling, name, by, from, 'makes');
+      const fields = [...instance.fields];
+      for (const message of this.hearing.keys()) fields.unshift(...this.keptFrom(message, { ...instance, fields }));
       this.create({ ...instance, fields });
       for (const w of event.writes) if (w.entity === name) w.module = this.ownerOf(kind, w.field);
       event.born = { name, kind, from, fields: fields.map((field) => ({ name: field.name, text: this.workedOut(name, field) })) };
-      event.label = `${kind} ${name}${fields.length ? ` { ${event.born.fields.map((field) => `${field.name}: ${field.text}`).join(', ')} }` : ''}${from ? ` from ${from}` : ''}`;
+      event.label = `${kind} ${name}${fields.length ? ` { ${event.born.fields.map((field) => `${field.name}: ${field.text}`).join(', ')} }` : ''}${from ? ` from ${from.join(', ')}` : ''}`;
       for (const field of model.kinds.get(kind)?.fields ?? []) {
         if (field.init && !isCalculated(field) && !fields.some((f) => f.name === field.name)) this.checkFormula(name, field.name);
       }
@@ -565,6 +560,30 @@ class Runtime {
     });
   }
 
+  /**
+   * `by Trader from AfterReserve`, `by Catalog from AddProduct`: what it was made out of. A message has to be
+   * heard, and is there as `AddProduct.price`. Whoever makes something out of a thing looks at what is in it.
+   */
+  private takeFrom(telling: Telling, name: string, by: string | undefined, from: string[] = [], does: 'makes' | 'changes'): void {
+    this.hearing = new Map();
+    const problems: string[] = [];
+    const ctx: Ctx | undefined = by !== undefined && this.model.modules.has(by) ? { module: by, reads: [] } : undefined;
+    for (const source of from) {
+      const said = telling.said.get(`${source}|${by}`);
+      const thing = this.state.get(source);
+      if (said) this.hearing.set(source, said);
+      else if (this.model.messages.has(source)) problems.push(`${does} ${name} from ${source}, which it has not heard`);
+      else if (!thing) problems.push(`${does} ${name} from ${source}, which is not there yet`);
+      else for (const field of this.model.kinds.get(thing.kind)?.fields ?? []) if (ctx && !field.lifecycle) {
+        const read = { entity: source, kind: thing.kind, field: field.name, value: thing.fields[field.name] ?? null };
+        if (this.ownerOf(thing.kind, field.name) !== by && !this.onlyTold(by!, read)) ctx.reads.push(read);
+      }
+    }
+    const rule = `${does} ${name} from ${from.join(', ')}`;
+    if (ctx) this.checkKnowledge(rule, ctx, problems);
+    else if (problems.length) this.knowledgeViolations.push({ module: by ?? name, rule, time: this.now, event: this.current!.index, problems });
+  }
+
   /** `change Lamp by Catalog from ChangeProduct;`: the same thing gets other values, as a step of its own. */
   private alter(change: Change, time: number, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
@@ -576,13 +595,11 @@ class Runtime {
       if (!this.state.has(name)) { odd(`${name} is not there yet`); return; }
       this.calculate();
       const { kind } = this.state.get(name)!;
-      const heard = from === undefined ? undefined : telling.said.get(`${from}|${by}`);
-      if (from && !heard) odd(`changes ${name} from ${from}, which it has not heard`);
-      if (heard) {
-        const about = this.subjectOf(this.things(heard), kind);
-        if (about && about !== name) odd(`changes ${name} from ${from}, which is about ${about}`);
+      this.takeFrom(telling, name, by, from, 'changes');
+      for (const [message, said] of this.hearing) {
+        const about = this.subjectOf(this.things(said as Record<string, Value>), kind);
+        if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
       }
-      this.hearing = heard ? new Map([[from!, heard]]) : new Map();
       const before = this.state.get(name)!.fields;
       const env = this.live(new Map(this.hearing));
       // All values are worked out from how things were before the change.
@@ -590,8 +607,8 @@ class Runtime {
       const instance = { ...change, kind };
       if (maker) this.checkGiven(instance, () => maker);
       const fields = this.model.kinds.get(kind)!.fields;
-      if (heard) for (const field of fields) {
-        if (field.from?.includes(from!) && !change.fields.some((f) => f.name === field.name)) this.keepField(name, kind, field, from!, heard);
+      for (const [message, said] of this.hearing) for (const field of fields) {
+        if (field.from?.includes(message) && !change.fields.some((f) => f.name === field.name)) this.keepField(name, kind, field, message, said as Record<string, Value>);
       }
       for (const [field, value] of given) {
         const decl = fields.find((f) => f.name === field.name);
@@ -604,7 +621,7 @@ class Runtime {
   }
 
   /** What this event changed about the thing, for the trace: `Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct`. */
-  private sayChanged(name: string, from: string | undefined, before: Record<string, Value>, given: { name: string; value: Expr }[] = []): void {
+  private sayChanged(name: string, from: string[] | undefined, before: Record<string, Value>, given: { name: string; value: Expr }[] = []): void {
     const event = this.current!;
     const { kind, fields: now } = this.state.get(name)!;
     const names = [...new Set(event.writes.filter((w) => w.entity === name).map((w) => w.field))].filter((field) => !deepEqual(before[field] ?? null, now[field] ?? null));
@@ -613,7 +630,7 @@ class Runtime {
       return { name: field, text: said ? this.workedOut(name, said) : this.showField(name, field, now[field] ?? null), was: this.showField(name, field, before[field] ?? null) };
     });
     event.changed = { name, kind, from, fields };
-    event.label = `${name} ${fields.length ? `{ ${fields.map((f) => `${f.name}: ${f.text}, was ${f.was}`).join('; ')} }` : 'stays as it was'}${from ? ` from ${from}` : ''}`;
+    event.label = `${name} ${fields.length ? `{ ${fields.map((f) => `${f.name}: ${f.text}, was ${f.was}`).join('; ')} }` : 'stays as it was'}${from ? ` from ${from.join(', ')}` : ''}`;
   }
 
   /** The fields that the definition keeps `from` this message, as the message said them; what the story gives instead comes first. */
@@ -633,7 +650,7 @@ class Runtime {
     const kinds = new Set<string>();
     for (const next of story.lines.slice(story.lines.indexOf(line) + 1)) {
       if (next.l === 'message' && next.message === line.message) break;
-      if (next.l === 'new' && next.instance.from === line.message) kinds.add(next.instance.kind);
+      if (next.l === 'new' && next.instance.from?.includes(line.message)) kinds.add(next.instance.kind);
     }
     return kinds;
   }
@@ -643,7 +660,7 @@ class Runtime {
     const things = new Set<string>();
     for (const next of story.lines.slice(story.lines.indexOf(line) + 1)) {
       if (next.l === 'message' && next.message === line.message) break;
-      if (next.l === 'change' && next.change.from === line.message) things.add(next.change.name);
+      if (next.l === 'change' && next.change.from?.includes(line.message)) things.add(next.change.name);
     }
     return things;
   }
@@ -655,7 +672,7 @@ class Runtime {
     // Kept as the message said it; under another name, both are shown: `supplied: SupplyDelivered.quantity = [2]`.
     const part = field.value.k === 'list' && field.value.items.length === 1 ? field.value.items[0] : field.value;
     if (part.k === 'member' && part.target.k === 'name' && this.hearing.has(part.target.name)) return part.field === field.name ? value : `${src} = ${value}`;
-    if (k === 'made' || k === 'name' || k === 'str' || value === src) return src;
+    if (k === 'name' || k === 'str' || value === src) return src;
     return k === 'num' || k === 'list' ? value : `${src} = ${value}`;
   }
 
@@ -716,7 +733,6 @@ class Runtime {
         else this.command(receiver, type, def.fields.map((f) => payload[f.name] ?? null), ctx?.module);
       }
       if (ctx) {
-        line.values.forEach((value, k) => this.checkMade(ctx.module, value, `${type}.${def?.fields[k]?.name ?? k + 1}`, problems));
         this.checkKnowledge(line.src, ctx, problems);
         this.checkDriftReads(line.src, from, quoted!.reads);
       } else if (problems.length) this.knowledgeViolations.push({ module: from, rule: line.src, time: this.now, event: this.current!.index, problems });
@@ -869,7 +885,7 @@ class Runtime {
         const problems = this.transitions.length + this.knowledgeViolations.length;
         for (const part of parts) part();
         if (!this.current!.writes.length && this.transitions.length + this.knowledgeViolations.length === problems) return false;
-        this.sayChanged(id, type, before);
+        this.sayChanged(id, [type], before);
       } });
     }
   }
@@ -959,10 +975,9 @@ class Runtime {
       if (!module) continue;
       const ctx: Ctx = { module, reads: [] };
       this.workOut(value, undefined, ctx);
-      ctx.reads = ctx.reads.filter((read) => !this.onlyTold(module, read));
-      const problems: string[] = [];
-      this.checkMade(module, value, `${instance.kind}.${name}`, problems);
-      this.checkKnowledge(`${instance.name}.${name} = ${value.src}`, ctx, problems);
+      // What it was made `from` is looked at already.
+      ctx.reads = ctx.reads.filter((read) => !this.onlyTold(module, read) && !(module === instance.by && instance.from?.includes(read.entity)));
+      this.checkKnowledge(`${instance.name}.${name} = ${value.src}`, ctx, []);
     }
   }
 
@@ -1677,32 +1692,7 @@ class Runtime {
         return null;
       }
       case 'call': return this.call(e.fn, e.args, env);
-      case 'made': {
-        for (const arg of e.args) this.lookInside(this.eval(arg, env), env);
-        return this.eval(e.value, env);
-      }
     }
-  }
-
-  /** Who makes a value from a whole thing (`planSale(AfterReserve)`) looks at what is in it. */
-  private lookInside(value: Value, env: Env): void {
-    if (Array.isArray(value)) value.forEach((item) => this.lookInside(item, env));
-    const thing = isRef(value) && !value.copy ? env.view.state.get(value.ref) : undefined;
-    for (const field of (thing && this.model.kinds.get(thing.kind)?.fields) ?? []) if (!field.lifecycle) this.read(env, thing!.id, field.name);
-  }
-
-  /** The same function given the same gives the same; if not, it depends on something that the story does not name. */
-  private checkMade(module: string, value: Expr, to: string, problems: string[]): void {
-    if (value.k !== 'made') return;
-    const inside = (v: Value): unknown => {
-      if (Array.isArray(v)) return v.map(inside);
-      return isRef(v) ? [v.ref, v.copy ?? this.state.get(v.ref)?.fields] : v;
-    };
-    const key = `${module}|${value.fn}|${to}|${JSON.stringify(value.args.map((arg) => inside(this.workOut(arg))))}`;
-    const result = this.workOut(value.value);
-    const before = this.made.get(key);
-    if (!before) this.made.set(key, { result, src: value.value.src });
-    else if (!deepEqual(before.result, result)) problems.push(`${value.fn}(${value.args.map((arg) => arg.src).join(', ')}) gave ${before.src} before, and now ${value.value.src}: it depends on something that is not named`);
   }
 
   private binary(op: string, left: Expr, right: Expr, env: Env): Value {

@@ -60,7 +60,7 @@ Checkout -> ReserveItems(AnnOrder) -> Warehouse
 new StockShare AnnStockShare by Warehouse from ReserveItems;
 Warehouse -> ItemsReserved(AnnOrder) -> Checkout
 Checkout -> AskForPayment(AnnOrder) -> Payments
-new Payment AnnPayment by Payments from AskForPayment { total: AnnOrder.total; }
+new Payment AnnPayment by Payments { total: AnnOrder.total; }
 new OrderPayment AnnOrderPayment by Payments from AskForPayment { payment: AnnPayment; }
 Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
 ```
