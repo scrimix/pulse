@@ -62,7 +62,7 @@ describe('Pulse language', () => {
     expect(system('entity E { mood: lifecycle; }')).toThrow(/only `status` is a lifecycle, not mood/);
     expect(system('lifecycle E { }')).toThrow(/lifecycle E needs transitions/);
     expect(model.lifecycles.get('Shipment.status')).toMatchObject({ states: ['Planned', 'ShieldLaid', 'Stacked', 'OnChariot'], transitions: [{ on: 'Shifted' }, { on: 'CargoStacked' }, { on: 'Shifted' }] });
-    expect(findings(/(zone: id PalletizationZone;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
+    expect(findings(/(zone: id PalletizationZone from ShipCargo;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
     expect(findings(/lifecycle Shipment \{[^}]*\}/, '')).toContain('there is no `lifecycle Shipment { … }`');
     expect(findings('ShieldLaid -> Stacked on CargoStacked;', 'ShieldLaid -> Stacked on CargoStaked;')).toContain('ShieldLaid -> Stacked on CargoStaked: unknown message CargoStaked');
   });

@@ -119,7 +119,7 @@ system FurnitureLine {
 
     // The warehouse's own record of a part: it sees no shelf, only what its robots report.
     entity StoredPart {
-      part: id Part;
+      part: id Part from PartIn;
       slot: id ShelfSlot;
       status: lifecycle;
       believedAt: id ShelfSlot? = if status == Stored then slot else none replica of part.location;
@@ -176,7 +176,7 @@ system FurnitureLine {
 
     // One part of a cargo, asked from the warehouse; a split does not change which cargo asked.
     entity PartRequest {
-      cargo: id Cargo;
+      cargo: id Cargo from MillParts;
       article: id Article;
       part: id Part from PartReserved;
       side: PlantSide from PartReserved;
@@ -239,9 +239,9 @@ system FurnitureLine {
     entity Shield located;
     // One cargo on its way out: on which stack, and how far it is.
     entity Shipment {
-      cargo: id Cargo;
+      cargo: id Cargo from ShipCargo;
       stack: id Stack;
-      zone: id PalletizationZone;
+      zone: id PalletizationZone from ShipCargo;
       status: lifecycle;
     }
     lifecycle Shipment {

@@ -716,6 +716,12 @@ class Runtime {
       for (const { instance } of born.filter((thing) => thing.l === 'new')) if (this.state.has(instance.name) && theirs(instance)) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
       // What the line itself looks up counts as read, unless somebody told the sender.
       const lookedUp = (quoted?.reads ?? []).filter((read) => !this.onlyTold(from, read));
+      // Who is named in what the sender looks up is known to it from there (`BenReferral.patient`).
+      if (quoted?.reads.length) {
+        const known = this.heard.get(from) ?? new Set<string>();
+        for (const read of quoted.reads) for (const id of this.things({ value: read.value })) known.add(id);
+        this.heard.set(from, known);
+      }
       // What a device reports, and what somebody does with their own hands, needs no telling.
       this.judgeTelling(from, to, type, payload, ctx, said || alone ? [] : problems);
       // Quoting a fact (`AskForPayment(AnnOrder, AnnOrder.total)`) tells it to who hears the line.

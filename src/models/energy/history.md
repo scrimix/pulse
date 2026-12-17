@@ -141,6 +141,10 @@ The numbers have units since 2026-12-16 (the designer: "everything is a number, 
 
 **Fix:** (2026-12-17) the language keeps the two prices apart, since mixing them has been a real bug in real systems. Missing reserve is counted in MW for a time, and the penalty compares what a MW costs for an hour.
 
+**Wrong:** the grid balancer owned everything about a reserve, also how much is offered and when. That showed when the story had to say who makes it.
+
+**Fix:** (2026-12-17) the trader writes the offer (start, end, power); the balancer writes the price, whether it is ordered, and what is lost.
+
 The tests also let the trader offer the extra sun in every period, past the cable: the offer is found at 15:00, and two calls later half a MWh is missing (155 euros of imbalance). They play it without the controller during the cloud, with nobody saying that a part broke, and with too little noon sun: the next charge reading then shows which evening quarters are sold without energy.
 
 Decided by Claude, for review:

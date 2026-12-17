@@ -269,7 +269,7 @@ system BatteryTrading {
   // Decides what to sell, where, and how much to offer as reserve; sees the park only as what is available.
   module Trader {
     knows: Planning, Trading, Reserves, Delivering, Settling;
-    writes: Position, Sale;
+    writes: Position, Sale, Reserve.start, Reserve.end, Reserve.power;
     reads: Availability, Reserve;
     receives: ParkIsAvailable, ReserveOrdered, SaleMade, SettleEvening;
     sends: OfferReserve, KeepReserve, OfferSale, EnergyIsSold;
@@ -295,7 +295,7 @@ system BatteryTrading {
   module GridBalancer {
     knows: Reserves, Delivering;
     writes: Reserve, Activation, MeterLog, Delivery;
-    reads: Position;
+    reads: Position, Reserve.end;
     receives: OfferReserve, MeterReading, ReserveUnavailable;
     sends: ReserveOrdered, CallReserve;
   }

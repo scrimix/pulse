@@ -159,15 +159,20 @@ scenarios for "../furniture-line.pulse" {
 
     // That the top does not hold comes from the palletization algorithm.
     story SplitCargo after MillRight, StackLeft {
-      new Cargo TopCargo { set: Cabinet600; articles: [CAB600T]; side: upper; pattern: columns; }
+      new Cargo TopCargo by Palletization from CabinetCargo {
+        set: Cabinet600;
+        articles: [CAB600T];
+        side: upper;
+        pattern: columns;
+      }
       Palletization -> CargoSplit(CabinetCargo, TopCargo, [CAB600T]) -> Machining
       Palletization -> CargoStacked(CabinetCargo) -> Shipping
       Palletization -> ShipCargo(TopCargo, zone2) -> Shipping
+      new Shipment TopShipment by Shipping from ShipCargo { stack: Stack02; }
     }
 
     // The chariot brings the new shield before it takes the first stack out.
     story LaySecondShield after SplitCargo {
-      new Shipment TopShipment { cargo: TopCargo; stack: Stack02; zone: zone2; }
       Shipping -> drive(shieldPickup1) -> chariot
       chariot -> StoppedAt(shieldPickup1) -> Shipping
       Shipping -> carry(ShieldZone2, chariot.deck) -> gantry1

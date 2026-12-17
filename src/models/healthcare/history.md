@@ -116,6 +116,17 @@ The first version of that had the family doctor diagnose asthma on day 1, and re
 
 **Fix:** a diagnosis starts as `Suspected`. The family doctor writes down two, asks the specialist which it is, and confirms one and rules out the other when the answer is read.
 
+Then who makes each record. The stories created things just before the message that named them, with nobody behind them:
+
+```
+new Prescription BenWarfarin { patient: Ben; drug: Warfarin; }
+Specialist -> Prescribe(BenWarfarin) -> PrescriptionCentre
+```
+
+**Wrong:** Ben asked for a visit by naming a visit record he cannot have, and the doctor sent a prescription that only the Prescription Centre keeps.
+
+**Fix:** the message says what is wanted, and whoever keeps the record makes it: `Prescribe(BenReferral.patient, Warfarin)`, then `new Prescription BenWarfarin by PrescriptionCentre from Prescribe;`. Three gaps showed at once: the specialist never opened the referral to see who the patient is, the family doctor extended a sick leave it had no way to look up, and the pharmacy sold drugs it could not see.
+
 What the case shows:
 - Day 14: the Prescription Centre knows of the warfarin before the family doctor does, and its warning stops the ibuprofen.
 - Day 16: the answer to the referral is in the system, but the family doctor opens it on day 21.
@@ -131,6 +142,7 @@ Assumptions not found in the sources, to check:
 - That one referral can hold a place in the queue while a second visit is booked with it; how long a referral is valid.
 - The numbers: day 75 for the queue, and 120 euros for the paid visit (the 20 euro fee is the official maximum).
 - What the employer can state when somebody came back before the sick leave ended. A guide for doctors mentions a mark for "worked during the sick leave".
+- That a family doctor can look up the sick leaves at the fund, and not only their own.
 - That a pharmacist selling ibuprofen does not look at the patient's other prescriptions.
 - How a patient joins a doctor's list, and how a correction in a record looks.
 - "Within 30 days" is counted by the fund from the employer's data; here it is counted from the end of the sick leave.

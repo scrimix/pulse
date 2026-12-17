@@ -21,7 +21,7 @@ system FamilyDoctor {
     enum Illness { Asthma, AtrialFibrillation }
     entity Patient;
     // Opened when a patient joins the doctor's list.
-    entity PatientRecord { patient: id Patient; address: symbol from JoinList; }
+    entity PatientRecord { patient: id Patient from JoinList; address: symbol from JoinList; }
     // The patient signs up with a complaint, in their own words.
     entity DoctorVisit {
       record: id PatientRecord;
@@ -41,7 +41,7 @@ system FamilyDoctor {
 
     message JoinList { patient: id Patient; address: symbol; }
     message Joined { record: id PatientRecord; }
-    message AskForVisit { visit: id DoctorVisit; complaint: Text; }
+    message AskForVisit { patient: id Patient; complaint: Text; }
     message ConfirmVisit { visit: id DoctorVisit; day: Number; }
     message ComeToDoctor { visit: id DoctorVisit; }
     message TellSuspicion { diagnosis: id Diagnosis; illness: Illness; }
@@ -52,16 +52,16 @@ system FamilyDoctor {
   // A referral names a specialty, not a specialist: the patient finds one.
   knowledge Referrals {
     entity Referral {
-      patient: id Patient;
-      specialty: Specialty;
-      question: Text;
+      patient: id Patient from WriteReferral;
+      specialty: Specialty from WriteReferral;
+      question: Text from WriteReferral;
       illness: Illness from AnswerReferral;
       answer: Text from AnswerReferral;
       status: lifecycle;
     }
     lifecycle Referral { Written -> Answered on AnswerReferral; }
 
-    message WriteReferral { referral: Referral; }
+    message WriteReferral { patient: id Patient; specialty: Specialty; question: Text; }
     message GiveReferral { referral: id Referral; specialty: Specialty; }
     message AnswerReferral { referral: id Referral; illness: Illness; answer: Text; }
   }
@@ -91,19 +91,25 @@ system FamilyDoctor {
 
   // Digital prescriptions: written by a doctor, found by any pharmacy.
   knowledge Prescriptions {
-    entity Prescription { patient: id Patient; drug: Drug; status: lifecycle; }
+    entity Prescription {
+      patient: id Patient from Prescribe;
+      drug: id Drug from Prescribe;
+      status: lifecycle;
+    }
     lifecycle Prescription {
       Valid -> Bought on PrescriptionUsed;
       Valid -> Withdrawn on WithdrawPrescription;
     }
     // What a pharmacy sold, with or without a prescription.
-    entity Purchase { patient: id Patient; drug: Drug; }
+    entity Purchase { patient: id Patient from AskForDrug; drug: id Drug from AskForDrug; }
 
-    message Prescribe { prescription: Prescription; }
+    message Prescribe { patient: id Patient; drug: id Drug; }
     // Shown to the doctor: this drug is dangerous with one the patient was prescribed before.
     message InteractionWarning { prescription: id Prescription; with: id Drug; }
     message WithdrawPrescription { prescription: id Prescription; }
     message TakeThis { drug: id Drug; }
+    // What needs no prescription stands on the shelf.
+    message ShowDrug { drug: id Drug; }
     message AskForDrug { patient: id Patient; drug: id Drug; }
     message SellDrug { purchase: id Purchase; }
     message PrescriptionUsed { prescription: id Prescription; }
@@ -113,7 +119,7 @@ system FamilyDoctor {
   knowledge SickLeaves {
     // Days are counted from the start of the story.
     entity SickLeave {
-      patient: id Patient;
+      patient: id Patient from OpenSickLeave;
       firstDay: Number from OpenSickLeave;
       // While it is open, the day the doctor expects it to end.
       lastDay: Number from OpenSickLeave, ExtendSickLeave, CloseSickLeave;
@@ -127,7 +133,7 @@ system FamilyDoctor {
 
     // In the employer's own system, as the employee registered it.
     entity Absence {
-      patient: id Patient;
+      patient: id Patient from RegisterAbsence;
       firstDay: Number from RegisterAbsence;
       lastDay: Number from RegisterAbsence, ChangeAbsence;
     }
@@ -139,7 +145,7 @@ system FamilyDoctor {
       days: Number from PayBenefit;
     }
 
-    message OpenSickLeave { leave: id SickLeave; firstDay: Number; lastDay: Number; }
+    message OpenSickLeave { patient: id Patient; firstDay: Number; lastDay: Number; }
     message ExtendSickLeave { leave: id SickLeave; lastDay: Number; }
     message CloseSickLeave { leave: id SickLeave; lastDay: Number; }
     message StayHome { patient: id Patient; until: Number; }
@@ -147,7 +153,7 @@ system FamilyDoctor {
     message SickLeaveOpened { leave: id SickLeave; }
     message SickLeaveClosed { leave: id SickLeave; }
 
-    message RegisterAbsence { absence: id Absence; firstDay: Number; lastDay: Number; }
+    message RegisterAbsence { patient: id Patient; firstDay: Number; lastDay: Number; }
     message ChangeAbsence { absence: id Absence; lastDay: Number; }
 
     message PaySickDays { leave: id SickLeave; paidDays: Number; }
@@ -161,7 +167,7 @@ system FamilyDoctor {
   module FamilyDoctor {
     knows: Medicines, Patients, Referrals, Visits, Prescriptions, SickLeaves;
     writes: PatientRecord, DoctorVisit, Diagnosis;
-    reads: Referral;
+    reads: Referral, SickLeave;
     receives: JoinList, AskForVisit, ComeToDoctor, InteractionWarning;
     sends: Joined, ConfirmVisit, TellSuspicion, WriteReferral, GiveReferral, OpenSickLeave,
       StayHome, ExtendSickLeave, Prescribe, WithdrawPrescription, TakeThis, ConfirmDiagnosis,
@@ -211,9 +217,9 @@ system FamilyDoctor {
   module Pharmacy {
     knows: Medicines, Prescriptions, id Patient;
     writes: Purchase;
-    reads: Prescription;
+    reads: Prescription, Drug.withoutPrescription;
     receives: AskForDrug;
-    sends: SellDrug, PrescriptionUsed;
+    sends: ShowDrug, SellDrug, PrescriptionUsed;
   }
 
   // Has a list of absences of its own, and sees its employees' sick leaves at the fund, without the illness.

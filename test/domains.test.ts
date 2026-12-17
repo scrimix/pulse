@@ -94,7 +94,7 @@ $&`);
 
   describe('an offer is checked against what is available, when it is made', () => {
     const complaints = (patch: (text: string) => string) => violated(evening(patch)).filter((v) => v.startsWith('Offered'));
-    const reserve = (power: number) => (text: string) => text.replace('Reserve Evening { power: 1;', `Reserve Evening { power: ${power};`);
+    const reserve = (power: number) => (text: string) => text.replace('Reserve Evening by Trader from FirstLook { power: 1;', `Reserve Evening by Trader from FirstLook { power: ${power};`);
     const auction = (power: string) => (text: string) => text.replace('[4, 4, 4, 4, 3, 3, 3, 3];', `${power};`);
 
     test('what the dispatcher says is left', () => {
@@ -175,7 +175,7 @@ $&`));
   });
 
   test('the balancer may call all that was offered, whether it can be delivered or not, but no more', () => {
-    const calls = (power: number) => (text: string) => text.replace('FirstCall { start: 1d + 17h + 30min; power: 1; }', `FirstCall { start: 1d + 17h + 30min; power: ${power}; }`);
+    const calls = (power: number) => (text: string) => text.replace('FirstCall by GridBalancer { start: 1d + 17h + 30min; power: 1; }', `FirstCall by GridBalancer { start: 1d + 17h + 30min; power: ${power}; }`);
     expect(broken(evening(calls(2)))).toContain('CalledIsOffered');
     const r = evening(sellsTooMuch);
     expect(violated(r)).toContain('PromisedIsDelivered/D1730');
@@ -267,7 +267,7 @@ describe('family doctor: one case, told by two national registers and an employe
   });
 
   test('something created on the last line of a story still comes into being', () => {
-    const r = ben((text) => text.replace(/ *Ben -> AskForVisit\(\s*BenLastVisit[^]*-> PayBenefit.*\n/, ''));
+    const r = ben((text) => text.replace(/( *new DoctorVisit BenLastVisit.*\n)[^]*-> PayBenefit.*\n/, '$1'));
     expect(r.views.at(-1)!.state.get('BenLastVisit')).toMatchObject({ kind: 'DoctorVisit' });
   });
 });
