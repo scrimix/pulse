@@ -1,7 +1,7 @@
 // Data flow: people, devices and modules, a line between those who talk, and
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
-import { partyOf, type Model } from '../core/model.ts';
+import { madeFrom, partyOf, type Model } from '../core/model.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
 import { known, knownField, showAs, type Known } from '../core/units.ts';
 import { deepEqual, isRef, type Ref, type Value } from '../core/values.ts';
@@ -35,33 +35,72 @@ const carried = (model: Model, message: string, field: string): Known => known(m
 /** The message with what it carried, by field. */
 export function messageText(run: Run, event: TraceEvent): string {
   const message = run.messages[event.message!];
-  return `${message.type} { ${Object.entries(message.payload).map(([k, v]) => `${k}: ${showList(run.model, v, carried(run.model, message.type, k))}`).join(', ')} }`;
+  return `${message.type} { ${Object.entries(message.payload).filter(([, v]) => v !== null).map(([k, v]) => `${k}: ${showList(run.model, v, carried(run.model, message.type, k))}`).join(', ')} }`;
 }
 
-/** A line of the message box. Looked up: not in the message, which carries only the id. */
-interface Line { name: string; value: string; kind: 'sent' | 'inside' | 'lookedUp' }
+/** A line of the message box. `from`: whose data it was read from for this message. */
+interface Line { name: string; value: string; kind: 'sent' | 'inside' | 'read'; from?: string }
 
-/** What the message carried, and what is in the things it names at that moment. */
-function messageLines(run: Run, event: TraceEvent): Line[] {
+/** What modules read from the data of others at this event. */
+function lookups(run: Run, event: TraceEvent): { reader: string; keeper: string; kind: string; field: string }[] {
   const { model } = run;
-  const message = run.messages[event.message!];
-  const state = run.views[event.index].state;
-  const text = (v: Value, as: Known) => showList(model, v, as, state);
-  return Object.entries(message.payload).flatMap(([name, value]): Line[] => {
-    const id = model.messages.get(message.type)?.fields.find((f) => f.name === name)?.type.t === 'id';
-    const thing = isRef(value) ? state.get(value.ref) : undefined;
-    return [
-      { name, value: `${id ? 'id ' : ''}${text(value, carried(model, message.type, name))}`, kind: 'sent' },
-      ...Object.entries(thing?.fields ?? {}).filter(([k, v]) => v !== null && !(id && k in message.payload)).map(([k, v]): Line => ({ name: k, value: text(v, knownField(model, thing?.kind, k)), kind: id ? 'lookedUp' : 'inside' })),
-    ];
+  return (event.reads ?? []).flatMap((read) => {
+    const keeper = read.item === undefined ? undefined : model.data.get(read.item)?.owner;
+    if (!keeper || keeper === read.module || !model.modules.has(keeper) || !model.modules.get(read.module)?.reads.includes(read.item!)) return [];
+    const [kind, ...field] = read.fact.split('.');
+    return [{ reader: read.module, keeper, kind, field: field.join('.') }];
   });
 }
 
-const indent = (l: Line) => (l.kind === 'sent' ? 0 : 2 * CHAR);
+/** What the message carried, with what is in the things it carried whole. Of an id, nothing more is sent. */
+function messageLines(run: Run, event: TraceEvent): Line[] {
+  const { model } = run;
+  const message = event.message === undefined ? undefined : run.messages[event.message];
+  const state = run.views[event.index].state;
+  const text = (v: Value, as: Known) => showList(model, v, as, state);
+  const left = new Set(lookups(run, event));
+  // Each lookup is shown once, at the field that it filled.
+  const source = (matches: (kind: string, field: string) => boolean): string | undefined => {
+    const found = [...left].filter((l) => matches(l.kind, l.field));
+    for (const l of found) left.delete(l);
+    return found[0]?.keeper;
+  };
+  const quotes = [...(event.label ?? '').matchAll(/(\w+)\.(\w+)/g)].map(([, id, field]) => ({ kind: state.get(id)?.kind, field, value: state.get(id)?.fields[field] }));
+  // Something new or changed: how each value it was given was worked out, and whose data that took.
+  const { born, changed } = event;
+  const given = born ?? (changed && { ...changed, fields: changed.fields.map(({ name, text: now, was }) => ({ name, text: `${now}, was ${was}` })) });
+  const lines = given ? given.fields.map(({ name, text }): Line => {
+    const sources = madeFrom(model, given.kind, name);
+    return { name, value: text, kind: 'sent', from: source((kind, field) => sources.includes(`${kind}.${field}`)) };
+  }) : Object.entries(message?.payload ?? {}).filter(([, v]) => v !== null).flatMap(([name, value]): Line[] => {
+    const id = model.messages.get(message!.type)?.fields.find((f) => f.name === name)?.type.t === 'id';
+    const thing = isRef(value) ? state.get(value.ref) : undefined;
+    return [
+      { name, value: `${id ? 'id ' : ''}${text(value, carried(model, message!.type, name))}`, kind: 'sent', from: source((kind, field) => quotes.some((q) => deepEqual(q.value ?? null, value) && ((q.kind === kind && q.field === field) || madeFrom(model, q.kind, q.field).includes(`${kind}.${field}`)))) },
+      ...Object.entries((!id && thing?.fields) || {}).filter(([, v]) => v !== null).map(([k, v]): Line => ({ name: k, value: text(v, knownField(model, thing?.kind, k)), kind: 'inside', from: source((kind, field) => kind === thing!.kind && field === k) })),
+    ];
+  });
+  // What was read for something that is not in the message: a line per module it came from.
+  const others = new Map<string, Line>();
+  let before = '';
+  for (const { reader, keeper, kind, field } of [...left].sort((a, b) => `${a.reader}|${a.keeper}|${a.kind}`.localeCompare(`${b.reader}|${b.keeper}|${b.kind}`))) {
+    const key = `${reader}|${keeper}`;
+    const line = others.get(key);
+    // The thing is named once: `Position.number, .sold`.
+    const name = before === `${key}|${kind}` ? `.${field}` : `${kind}.${field}`;
+    if (line) line.value += `, ${name}`;
+    else others.set(key, { name: `from ${keeper}`, value: `${reader === (message?.from ?? event.module) ? '' : `${reader} reads `}${name}`, kind: 'read' });
+    before = `${key}|${kind}`;
+  }
+  return [...lines, ...others.values()];
+}
+
+const indent = (l: Line) => (l.kind === 'sent' || l.kind === 'read' ? 0 : 2 * CHAR);
+const sourceOf = (l: Line) => (l.from ? `  from ${l.from}` : '');
 /** The size of a message box, and where its values start. */
 function boxSize(type: string, lines: Line[]): { w: number; h: number; column: number } {
   const column = Math.max(0, ...lines.map((l) => indent(l) + l.name.length * CHAR)) + CARD.column;
-  return { column, w: 2 * CARD.pad + Math.max(type.length * 7.6, ...lines.map((l) => column + l.value.length * CHAR)), h: 26 + lines.length * 15 + 5 };
+  return { column, w: 2 * CARD.pad + Math.max(type.length * 7.6, ...lines.map((l) => column + (l.value + sourceOf(l)).length * CHAR)), h: 26 + lines.length * 15 + 5 };
 }
 
 const people = (run: Run) => [...new Set(run.messages.flatMap((m) => [m.from, m.to]))].filter((end) => !run.model.modules.has(end));
@@ -76,7 +115,7 @@ function dataOf(model: Model, module: string): string[] {
     if (k && `${last} ${word}`.length > 28) return [...lines, word];
     return [...lines.slice(0, -1), `${last} ${word}`];
   }, [verb]);
-  const { writes, reads } = model.modules.get(module)!;
+  const { writes, mayRead: reads } = model.modules.get(module)!;
   return [...(writes.length ? wrapped('writes', writes) : []), ...(reads.length ? wrapped('reads', reads) : [])];
 }
 const cardOf = (model: Model, module: string) => {
@@ -167,7 +206,7 @@ const mix = (a: P, b: P, f: number): P => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1
 
 function tooltip(model: Model, module: string): string {
   const def = model.modules.get(module)!;
-  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.reads.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
+  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.mayRead.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
 }
 
 /** `last`: the last event that has happened, when several share the time. `along`: how far the message has got. */
@@ -176,11 +215,11 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   const event = run.events.filter((e) => isTold(e) && e.time <= t + 1e-9 && e.index <= last).at(-1);
   const message = event?.message !== undefined ? run.messages[event.message] : undefined;
-  const talking = new Set(message ? [message.from, ...(event!.to ?? [message.to])] : []);
+  const talking = new Set(message ? [message.from, ...(event!.to ?? [message.to])] : event?.born || event?.changed ? [event.module ?? event.device ?? ''] : []);
   const out: string[] = [
-    '<style>.sn{fill:#e6e6e6;font-size:13px;font-weight:650}.sk{fill:#8b8e96;font-size:10px}.sr{font:11px ui-monospace,monospace;fill:#c9ccd2}.sf{fill:#7fb5b1}.sl{fill:#8ea0a3}',
+    '<style>.sn{fill:#e6e6e6;font-size:13px;font-weight:650}.sk{fill:#8b8e96;font-size:10px}.sr{font:11px ui-monospace,monospace;fill:#c9ccd2}.sf{fill:#7fb5b1}',
     '.sm{font:600 11.5px ui-monospace,monospace;fill:#eafffd}.dim{opacity:.15}.mod{cursor:pointer}</style>',
-    '<defs><marker id="st-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3fd0c9"/></marker><marker id="st-read" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f0b445"/></marker></defs>',
+    '<defs><marker id="st-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3fd0c9"/></marker></defs>',
   ];
 
   for (const [a, b] of links) {
@@ -192,28 +231,44 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
     out.push(`<path d="M${s[0]},${s[1]} L${e[0]},${e[1]}" stroke="${mine ? '#8b95a1' : '#3a4048'}" stroke-width="${mine ? 2 : 1.4}"${focus.length && !mine ? ' class="dim"' : ''}><title>${esc(tip)}</title></path>`);
   }
 
-  // Who looks things up where: dashed, lit with what was read when this message used it. Where they also
-  // talk, the line is there already.
-  const labels: { box: Box; text: string }[] = [];
+  // Who looks things up where: dashed, and lit when this message used it. No arrow, since nothing is sent: the
+  // message box says what was read. Where they also talk, the line is there already.
+  const lookedUp = event ? lookups(run, event) : [];
   for (const { reader, keeper, items } of lookupsOf(run.model)) {
-    const talk = links.some((l) => l.includes(reader) && l.includes(keeper));
-    const used = (event?.reads ?? []).filter((read) => read.module === reader && read.item !== undefined && items.includes(read.item)).map((read) => read.fact.split('.').slice(1).join('.'));
-    if (talk && !used.length) continue;
+    if (links.some((l) => l.includes(reader) && l.includes(keeper))) continue;
+    const used = lookedUp.some((l) => l.reader === reader && l.keeper === keeper);
     const [from, to] = [boxes.get(keeper)!, boxes.get(reader)!];
-    const [s, e] = [edge(from, center(to)), edge(to, center(from), used.length ? 3 : 0)];
+    const [s, e] = [edge(from, center(to)), edge(to, center(from))];
     const mine = focus.includes(reader) || focus.includes(keeper);
     const tip = `${reader} reads ${items.join(', ')} from ${keeper}`;
-    out.push(`<path d="M${s[0]},${s[1]} L${e[0]},${e[1]}" class="read${focus.length && !mine ? ' dim' : ''}" stroke="${used.length ? '#f0b445' : mine ? '#8b95a1' : '#4a525c'}" stroke-width="${used.length ? 2.2 : 1.4}" stroke-dasharray="6 5"${used.length ? ' marker-end="url(#st-read)"' : ''}><title>${esc(tip)}</title></path>`);
-    if (!used.length) continue;
-    const text = used.join(', ');
-    const w = text.length * CHAR + 12;
-    const places = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map((f): Box => { const [x, y] = mix(s, e, f); return { x: Math.max(4, Math.min(width - w - 4, x - w / 2)), y: y - 9, w, h: 18 }; });
-    const clear = places.find((p) => ![...boxes.values()].some((c) => p.x < c.x + c.w + 4 && c.x < p.x + p.w + 4 && p.y < c.y + c.h + 4 && c.y < p.y + p.h + 4));
-    labels.push({ text, box: clear ?? places[0] });
+    out.push(`<path d="M${s[0]},${s[1]} L${e[0]},${e[1]}" class="read${focus.length && !mine ? ' dim' : ''}" stroke="${used ? '#f0b445' : mine ? '#8b95a1' : '#4a525c'}" stroke-width="${used ? 2.2 : 1.4}" stroke-dasharray="6 5"><title>${esc(tip)}</title></path>`);
   }
 
-  // The message of the moment, under the cards except for its text.
+  // The message of the moment, under the cards except for its text; or the new thing, next to who makes it.
   let label = '';
+  const box = (title: string, along: [P, P]) => {
+    const [s, e] = along;
+    const lines = messageLines(run, event!);
+    const { w, h, column } = boxSize(title, lines);
+    const covers = (b: Box) => [...boxes.values()].reduce((sum, c) => sum + Math.max(0, Math.min(b.x + b.w, c.x + c.w + 4) - Math.max(b.x, c.x - 4)) * Math.max(0, Math.min(b.y + b.h, c.y + c.h + 4) - Math.max(b.y, c.y - 4)), 0);
+    const middle = mix(s, e, 0.5);
+    let b: Box = { x: 0, y: 0, w, h };
+    let least = Infinity;
+    // By its line, where it covers no card and not the arrow, if there is such a place.
+    for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) for (let dx = -6; dx <= 6; dx += 0.25) for (let dy = -3; dy <= 3; dy += 0.25) {
+      const p = mix(s, e, f);
+      const c: P = [p[0] + dx * (w / 2 + 10), p[1] + dy * (h / 2 + 10)];
+      const at: Box = { x: Math.max(4, Math.min(width - w - 4, c[0] - w / 2)), y: Math.max(4, Math.min(height - h - 4, c[1] - h / 2)), w, h };
+      const cost = 20 * covers(at) + (through(s, e, center(at), w / 2, h / 2) ? 300 : 0) + Math.hypot(center(at)[0] - middle[0], center(at)[1] - middle[1]);
+      if (cost < least) [b, least] = [at, cost];
+    }
+    out.push(`<path d="M${middle[0]},${middle[1]} L${center(b)[0]},${center(b)[1]}" class="now" stroke="#3fd0c9" stroke-dasharray="3 3"/>`);
+    label = `<g class="now"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="6" fill="#173836" stroke="#3fd0c9"/><text x="${b.x + CARD.pad}" y="${b.y + 17}" class="sm">${esc(title)}</text>`
+      + lines.map((l, n) => {
+        const y = b.y + 34 + n * 15;
+        return `<text x="${b.x + CARD.pad + indent(l)}" y="${y}" class="sr sf"${l.kind === 'read' ? ' style="fill:#f0b445"' : ''}>${esc(l.name)}</text><text x="${b.x + CARD.pad + column}" y="${y}" class="sr">${esc(l.value)}${l.from ? `<tspan fill="#f0b445" xml:space="preserve">${esc(sourceOf(l))}</tspan>` : ''}</text>`;
+      }).join('') + '</g>';
+  };
   if (message && event) {
     const receivers = event.to ?? [message.to];
     receivers.forEach((to, k) => {
@@ -221,29 +276,13 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
       const [s, e] = [edge(from, center(into)), edge(into, center(from), 3)];
       out.push(`<path class="now" d="M${s[0]},${s[1]} L${e[0]},${e[1]}" stroke="#3fd0c9" stroke-width="3" marker-end="url(#st-arrow)"/>`);
       if (along > 0 && along < 1) { const p = mix(s, e, along); out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="#3fd0c9"/>`); }
-      if (k) return;
-      // By its line, where it covers no card and not the arrow, if there is such a place.
-      const lines = messageLines(run, event);
-      const { w, h, column } = boxSize(message.type, lines);
-      const covers = (b: Box) => [...boxes.values(), ...labels.map((l) => l.box)].reduce((sum, c) => sum + Math.max(0, Math.min(b.x + b.w, c.x + c.w + 4) - Math.max(b.x, c.x - 4)) * Math.max(0, Math.min(b.y + b.h, c.y + c.h + 4) - Math.max(b.y, c.y - 4)), 0);
-      const middle = mix(s, e, 0.5);
-      let b: Box = { x: 0, y: 0, w, h };
-      let least = Infinity;
-      for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) for (let dx = -6; dx <= 6; dx += 0.25) for (let dy = -3; dy <= 3; dy += 0.25) {
-        const p = mix(s, e, f);
-        const c: P = [p[0] + dx * (w / 2 + 10), p[1] + dy * (h / 2 + 10)];
-        const at: Box = { x: Math.max(4, Math.min(width - w - 4, c[0] - w / 2)), y: Math.max(4, Math.min(height - h - 4, c[1] - h / 2)), w, h };
-        const cost = 20 * covers(at) + (through(s, e, center(at), w / 2, h / 2) ? 300 : 0) + Math.hypot(center(at)[0] - middle[0], center(at)[1] - middle[1]);
-        if (cost < least) [b, least] = [at, cost];
-      }
-      out.push(`<path d="M${middle[0]},${middle[1]} L${center(b)[0]},${center(b)[1]}" class="now" stroke="#3fd0c9" stroke-dasharray="3 3"/>`);
-      label = `<g class="now"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="6" fill="#173836" stroke="#3fd0c9"/><text x="${b.x + CARD.pad}" y="${b.y + 17}" class="sm">${esc(message.type)}</text>`
-        + lines.map((l, n) => {
-          const grey = l.kind === 'lookedUp';
-          const y = b.y + 34 + n * 15;
-          return `<text x="${b.x + CARD.pad + indent(l)}" y="${y}" class="sr ${grey ? 'sl' : 'sf'}">${esc(l.name)}</text><text x="${b.x + CARD.pad + column}" y="${y}" class="sr${grey ? ' sl' : ''}">${esc(l.value)}</text>`;
-        }).join('') + '</g>';
+      if (!k) box(message.type, [s, e]);
     });
+  } else if (event?.born || event?.changed) {
+    const maker = boxes.get(event.module ?? event.device ?? '');
+    const by: P = maker ? center(maker) : [width / 2, height / 2];
+    const { name, kind, from } = (event.born ?? event.changed)!;
+    box(`${event.born ? `new ${kind}` : 'change'} ${name}${from ? ` from ${from}` : ''}`, [by, by]);
   }
 
   for (const name of people(run)) {
@@ -265,7 +304,6 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
     data.forEach((line, k) => out.push(`<text x="${b.x + b.w / 2}" y="${b.y + 35 + k * 14}" class="sk" text-anchor="middle">${esc(line)}</text>`));
     out.push('</g>');
   }
-  for (const { box, text } of labels) out.push(`<g class="looked"><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="4" fill="#2a2417"/><text x="${box.x + 6}" y="${box.y + 13}" class="sr" style="fill:#f0b445">${esc(text)}</text></g>`);
   out.push(label);
   svg.innerHTML = out.join('');
 }

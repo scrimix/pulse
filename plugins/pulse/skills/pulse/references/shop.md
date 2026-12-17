@@ -6,7 +6,7 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 
 | File | Read it for |
 |---|---|
-| `shop.pulse` | the grain to aim for: six knowledge blocks, eight thin modules, five constraints |
+| `shop.pulse` | the grain to aim for: nine knowledge blocks, eight thin modules, five constraints |
 | `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
 | `scenarios/returns.pulse` | goods sent back; it states that they were delivered, and starts at the return |
 | `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, a price change, one cancellation in time and one too late |
@@ -17,36 +17,52 @@ Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own.
 ## What it looks like
 
 ```pulse
-// Paying by card: the bank first holds the money, and the shop takes it when the order ships.
+// A payment by card: the bank first holds the money, and it is taken later. It says nothing about orders.
 knowledge CardPayment {
-  entity Payment { order: id Order; amount: EUR; status: lifecycle; }
+  entity Payment { total: EUR; status: lifecycle; }
   lifecycle Payment {
     NotAsked -> Asked on HoldMoney;
     Asked -> Held on MoneyHeld;
     Asked -> Refused on HoldRefused;
     Held -> Taken on MoneyTaken;
   }
-  message HoldMoney { order: id Order; amount: EUR; }
-  message MoneyHeld { order: id Order; }
-  message HoldRefused { order: id Order; reason: Text; }
-  message MoneyTaken { order: id Order; }
+  message HoldMoney { payment: id Payment; total: EUR; }
+  message MoneyHeld { payment: id Payment; }
+  message HoldRefused { payment: id Payment; reason: Text; }
+  message MoneyTaken { payment: id Payment; }
+}
+
+// Which payment is for which order.
+knowledge OrderPayments {
+  entity OrderPayment { order: id Order from AskForPayment; payment: id Payment; }
+}
+
+// Makes a payment out of an order, and remembers which is for which.
+module Payments {
+  knows: Paying, CardPayment, OrderPayments, id Order, Order.total;
+  writes: Payment.total, OrderPayment;
+  reads: Order.total;
 }
 
 // Another company: holds, takes and returns money on customers' cards.
 module PaymentProvider {
   knows: CardPayment;
-  writes: Payment;
+  writes: Payment.status;
   receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
   sends: MoneyHeld, HoldRefused, MoneyTaken, MoneyReturned;
 }
 ```
 
 ```pulse
-Order AnnOrder { cart: AnnCart; address: annHome; }
-StockShare AnnStockShare { order: AnnOrder; }
+Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+new Order AnnOrder by Checkout from PlaceOrder { cart: AnnCart; }
 Checkout -> ReserveItems(AnnOrder) -> Warehouse
+new StockShare AnnStockShare by Warehouse from ReserveItems;
 Warehouse -> ItemsReserved(AnnOrder) -> Checkout
-Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+Checkout -> AskForPayment(AnnOrder) -> Payments
+new Payment AnnPayment by Payments from AskForPayment { total: AnnOrder.total; }
+new OrderPayment AnnOrderPayment by Payments from AskForPayment { payment: AnnPayment; }
+Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
 ```
 
 ## How the design moved
@@ -58,6 +74,7 @@ Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 | Shipped first, money taken afterwards | The bank's hold ran out: shipped and never paid | Ready to ship, take the money, then ship |
 | Payment and reservation as fields of the order | Other modules, even another company, wrote into it | `Payment` and `StockShare`, one writer each |
 | Payments and Warehouse talking to each other | Each had to know the other's domain | The module that handles the order passes it on, and has to know both |
+| The payment provider was sent orders, and answered about orders | Another company has nothing to do with them; every run was clean all the same | It is sent a payment's id and the total; which order it is for is an `OrderPayment`, which only Payments knows |
 | A `Website` module | It only showed others' data; without it nobody has to know more | Catalog and Warehouse show their own data |
 | Checkout did everything until the last refund | Two jobs | `Checkout` until the order is accepted, `OrderDesk` after |
 | `OrderDesk` had 24 kinds of message | They fell into two groups that shared none: until the order is shipped, and after | `ReturnsDesk`, with a `Return` that has a status of its own |

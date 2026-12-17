@@ -1,10 +1,10 @@
-// Copies the repository's formatter (and the lexer it imports) into the extension as one CommonJS
+// Copies the repository's formatter (with the lexer it imports, and what finds the things in a file) into the extension as one CommonJS
 // file, with TypeScript types stripped. No bundler needed.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
 const read = (path) => readFileSync(new URL(`../../src/language/${path}`, import.meta.url), 'utf8');
-const sources = [read('lexer.ts'), read('format.ts')];
+const sources = [read('lexer.ts'), read('format.ts'), read('things.ts')];
 const exported = sources.flatMap((source) => [...source.matchAll(/^export (?:const|function|class) (\w+)/gm)].map((m) => m[1]));
 const body = sources
   .map((source) => stripTypeScriptTypes(source).replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''))
@@ -12,6 +12,6 @@ const body = sources
 mkdirSync(new URL('./out/', import.meta.url), { recursive: true });
 writeFileSync(
   new URL('./out/format.js', import.meta.url),
-  `'use strict';\n// Generated from src/language/{lexer,format}.ts by build.mjs. Do not edit.\n${body}\nmodule.exports = { ${exported.join(', ')} };\n`,
+  `'use strict';\n// Generated from src/language/{lexer,format,things}.ts by build.mjs. Do not edit.\n${body}\nmodule.exports = { ${exported.join(', ')} };\n`,
 );
 console.log(`out/format.js: ${exported.join(', ')}`);

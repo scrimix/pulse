@@ -10,10 +10,10 @@ scenarios for "../shop.pulse" {
     Customer Dan;
 
     story Supply at 0s {
-      Product Lamp;
+      new Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
 
-      Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
@@ -21,18 +21,18 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Dan
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Dan
 
-      Cart DanCart { customer: Dan; }
+      new Cart DanCart { customer: Dan; }
       Dan -> AddToCart(DanCart, Lamp) -> Checkout
       wait 1min;
       Dan -> PlaceOrder(DanCart, danHome) -> Checkout
 
-      Order DanOrder { cart: DanCart; address: danHome; }
-      StockShare DanStockShare { order: DanOrder; }
+      new Order DanOrder { cart: DanCart; address: danHome; }
+      new StockShare DanStockShare { order: DanOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
       Checkout -> AskForPayment(DanOrder, DanOrder.total) -> Payments
 
-      Payment DanPayment { order: DanOrder; amount: DanOrder.total; }
+      new Payment DanPayment { order: DanOrder; amount: DanOrder.total; }
       Payments -> HoldMoney(DanOrder, DanPayment.amount) -> PaymentProvider
       PaymentProvider -> HoldRefused(DanOrder, "not enough money") -> Payments
       Payments -> PaymentFailed(DanOrder) -> Dan
@@ -62,7 +62,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> SendInvoice(DanOrder) -> Dan
       OrderDesk -> ShipOrder(DanOrder) -> Warehouse
 
-      Parcel DanParcel { order: DanOrder; }
+      new Parcel DanParcel { order: DanOrder; }
       Warehouse -> BookDelivery(DanParcel, DanOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(DanParcel) -> Dan
       wait 1d;

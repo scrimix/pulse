@@ -14,7 +14,7 @@ system Shop {
       price: EUR from AddProduct, ChangeProduct;
     }
 
-    message AddProduct { product: id Product; price: EUR; description: Text; }
+    message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
     message ShowProduct { product: id Product; price: EUR; description: Text; }
   }
@@ -25,12 +25,12 @@ system Shop {
     entity Cart {
       customer: Customer;
       // Each product as it was when it was added: later changes do not touch it.
-      items: list Product from AddToCart;
+      items: list Product from AddToCart.product;
     }
     entity Order {
       cart: Cart;
       // Where this order goes.
-      address: symbol;
+      address: symbol from PlaceOrder;
       items: list Product = cart.items;
       total: EUR = sum(x in items: x.price);
       status: lifecycle;
@@ -44,7 +44,8 @@ system Shop {
       Packed -> Shipped on ShipOrder;
     }
 
-    message AddToCart { cart: id Cart; product: id Product; }
+    // Without a cart, it starts one.
+    message AddToCart { product: id Product; cart: id Cart?; }
     message PlaceOrder { cart: id Cart; address: symbol; }
     message OrderConfirmed { order: id Order; }
     message OrderRefused { order: id Order; reason: Text; }
@@ -58,7 +59,7 @@ system Shop {
 
   // Goods that come back, and the money for them.
   knowledge Returns {
-    entity Return { order: id Order; status: lifecycle; }
+    entity Return { order: id Order from ReturnItem; status: lifecycle; }
     lifecycle Return {
       Open -> Expected on ReturnExpected;
       Expected -> Refunded on Refunded;
@@ -74,22 +75,22 @@ system Shop {
     enum Availability { InStock, FewLeft, NoneLeft }
 
     entity Stock {
-      product: id Product;
+      product: id Product from SupplyDelivered;
       // One entry per delivery.
-      supplied: list Number from SupplyDelivered;
+      supplied: list Number from SupplyDelivered.quantity;
       // Held while the customer pays.
       reserved: Number = sum(
-          s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
-        );
+        s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
+      );
       // What came back stays here: it is not for sale again.
-      sold: Number = sum(
-          s in StockShare where s.status == Sold: count(x in s.order.items where x == product)
-        );
+      sold: Number =
+        sum(s in StockShare where s.status == Sold: count(x in s.order.items where x == product));
       left: Number = sum(supplied) - reserved - sold;
-      availability: Availability = if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
+      availability: Availability =
+        if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
     // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare { order: id Order; status: lifecycle; }
+    entity StockShare { order: id Order from ReserveItems; status: lifecycle; }
     lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;
@@ -118,13 +119,9 @@ system Shop {
     message RefundDue { order: id Order; reason: Text; }
   }
 
-  // Paying by card: the bank first holds the money, and the shop takes it when the order ships.
+  // A payment by card: the bank first holds the money, and it is taken later. It says nothing about orders.
   knowledge CardPayment {
-    entity Payment {
-      order: id Order;
-      amount: EUR;
-      status: lifecycle;
-    }
+    entity Payment { total: EUR; status: lifecycle; }
     lifecycle Payment {
       NotAsked -> Asked on HoldMoney;
       Refused -> Asked on HoldMoney;
@@ -135,8 +132,19 @@ system Shop {
       Taken -> GivenBack on MoneyReturned;
     }
 
-    // Between the shop and its customer.
-    message AskForPayment { order: id Order; amount: EUR; }
+    message HoldMoney { payment: id Payment; total: EUR; }
+    message MoneyHeld { payment: id Payment; }
+    message HoldRefused { payment: id Payment; reason: Text; }
+    message ReleaseHold { payment: id Payment; }
+    message TakeMoney { payment: id Payment; }
+    message MoneyTaken { payment: id Payment; }
+    message ReturnMoney { payment: id Payment; }
+    message MoneyReturned { payment: id Payment; }
+  }
+
+  // What the shop and its customer say about paying for an order.
+  knowledge Paying {
+    message AskForPayment { order: id Order; }
     message PaymentFailed { order: id Order; }
     message TryAgain { order: id Order; card: symbol; }
     message PaymentSecured { order: id Order; }
@@ -146,24 +154,16 @@ system Shop {
     // All of it: only whole orders come back.
     message RefundPayment { order: id Order; }
     message PaymentReturned { order: id Order; }
-
-    // Between the shop and the payment provider.
-    message HoldMoney { order: id Order; amount: EUR; }
-    message MoneyHeld { order: id Order; }
-    message HoldRefused { order: id Order; reason: Text; }
-    message ReleaseHold { order: id Order; }
-    message TakeMoney { order: id Order; amount: EUR; }
-    message MoneyTaken { order: id Order; }
-    message ReturnMoney { order: id Order; amount: EUR; }
-    message MoneyReturned { order: id Order; }
   }
 
-  // Parcels on their way to a customer and back.
+  // Which payment is for which order.
+  knowledge OrderPayments {
+    entity OrderPayment { order: id Order from AskForPayment; payment: id Payment; }
+  }
+
+  // Parcels on their way to a customer and back. What is in them is the shop's business.
   knowledge Delivery {
-    entity Parcel {
-      order: id Order;
-      status: lifecycle;
-    }
+    entity Parcel { status: lifecycle; }
     lifecycle Parcel {
       Packed -> OnTheWay on BookDelivery;
       OnTheWay -> Delivered on ParcelDelivered;
@@ -178,6 +178,11 @@ system Shop {
     message ParcelReturned { parcel: id Parcel; }
   }
 
+  // Which parcel has which order in it.
+  knowledge OrderParcels {
+    entity OrderParcel { order: id Order; parcel: id Parcel; }
+  }
+
   // ------------------------------------------------------------------ who knows it, and whose data it is
 
   // Decides what is sold and for how much, and shows it.
@@ -190,7 +195,7 @@ system Shop {
 
   // The moment of buying: turns a cart into an accepted order.
   module Checkout {
-    knows: Products, Orders, Warehousing, CardPayment;
+    knows: Products, Orders, Warehousing, Paying;
     writes: Cart, Order;
     reads: Product;
     receives: AddToCart, PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
@@ -199,7 +204,7 @@ system Shop {
 
   // Gets an accepted order packed, paid and shipped, or cancels it.
   module OrderDesk {
-    knows: Products, Orders, Warehousing, CardPayment;
+    knows: Products, Orders, Warehousing, Paying;
     writes: Order.status;
     reads: Order;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
@@ -210,17 +215,18 @@ system Shop {
 
   // After shipping: takes goods back and returns the money.
   module ReturnsDesk {
-    knows: Orders, Returns, Warehousing, CardPayment;
+    knows: Orders, Returns, Warehousing, Paying, id Product;
     writes: Return;
     reads: Order;
     receives: ReturnItem, RefundDue, PaymentReturned;
     sends: ReturnExpected, RefundPayment, Refunded;
   }
 
-  // The shop's side of the payment provider.
+  // Makes a payment out of an order, and remembers which is for which.
   module Payments {
-    knows: CardPayment;
-    reads: Payment;
+    knows: Paying, CardPayment, OrderPayments, id Order, Order.total;
+    writes: Payment.total, OrderPayment;
+    reads: Order.total;
     receives: MoneyReturned, AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused,
       TryAgain, StopPayment, RefundPayment;
     sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
@@ -229,8 +235,8 @@ system Shop {
 
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
-    knows: Orders, Warehousing, Delivery;
-    writes: Stock, StockShare, Parcel.order;
+    knows: Orders, Warehousing, Delivery, OrderParcels, id Product;
+    writes: Stock, StockShare, OrderParcel;
     reads: Order;
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned;
@@ -241,7 +247,7 @@ system Shop {
   // Another company: holds, takes and returns money on customers' cards.
   module PaymentProvider {
     knows: CardPayment;
-    writes: Payment;
+    writes: Payment.status;
     receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
     sends: MoneyReturned, MoneyHeld, MoneyTaken, HoldRefused;
   }
@@ -260,9 +266,9 @@ system Shop {
   constraint ShippedIsPaid {
     kind: obligation;
     formula {
-      forall x in Parcel:
-        x.status == OnTheWay
-        => exists p in Payment where p.order == x.order: p.status in [Taken, GivenBack]
+      forall x in OrderParcel:
+        x.parcel.status == OnTheWay
+        => exists p in OrderPayment where p.order == x.order: p.payment.status in [Taken, GivenBack]
     }
   }
 
@@ -271,7 +277,8 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        became(o.status == Accepted) => exists p in Payment where p.order == o: p.status == Held
+        became(o.status == Accepted)
+        => exists p in OrderPayment where p.order == o: p.payment.status == Held
     }
   }
 
@@ -285,15 +292,16 @@ system Shop {
   constraint NoGoodsNoMoney {
     kind: obligation;
     formula {
-      forall x in Parcel:
-        x.status == CameBack and now() >= (first time (x.status == CameBack)).time + 1d
-        => exists p in Payment where p.order == x.order: p.status == GivenBack
+      forall x in OrderParcel:
+        x.parcel.status == CameBack
+        and now() >= (first time (x.parcel.status == CameBack)).time + 1d
+        => exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack
     }
   }
 
   // The card is charged what the order costs.
   constraint ChargedTheTotal {
     kind: obligation;
-    formula { forall p in Payment: p.amount == p.order.total }
+    formula { forall p in OrderPayment: p.payment.total == p.order.total }
   }
 }

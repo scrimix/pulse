@@ -107,7 +107,13 @@ export function knowledgeTable(run: Run): string {
         const fields = (names: string[]) => esc(names.join(', '));
         const allowed = [...ids, ...looked.filter(([, outside]) => !outside).map(([f]) => f)];
         const outside = looked.filter(([, out]) => out).map(([f]) => f);
+        // `knows: id Order`: which one is meant, and nothing about it.
+        const which = `id ${kind}`;
+        const needsId = [...(why.get(m.name)!.get(which) ?? [])];
         const parts = [
+          m.knows.includes(which) ? `<span class="reads" title="${esc(needsId.length ? `for: ${needsId.join(', ')}` : 'nothing in this scenario needs it')}">knows only which one (id)</span>` : '',
+          ...m.knows.filter((name) => name.startsWith(`${kind}.`)).map((name) => `<span class="reads">knows only: ${esc(name.split('.')[1])}</span>`),
+          needsId.length && !m.knows.includes(which) ? `<span class="outside" title="${esc(`for: ${needsId.join(', ')}`)}">must know id ${esc(kind)}</span>` : '',
           written.length ? `<span class="writes">writes: ${fields(written)}</span>` : '',
           ...[...calculated].map(([from, names]) => `<span class="calculated" title="${esc(names.map((f) => `${f} = ${formulas.get(f)!.src}`).join('\n'))}">calculates: ${fields(names)}${from ? ` <small>from ${esc(from)}</small>` : ''}</span>`),
           moving && owned.includes(moving) ? `<span class="writes">status: ${esc(paths.get(kind)?.join(' / ') ?? 'not moved here')}</span>` : '',

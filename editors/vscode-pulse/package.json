@@ -2,7 +2,7 @@
   "name": "pulse-language",
   "displayName": "Pulse Language",
   "description": "Syntax highlighting and formatting for Pulse system and scenario files",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "pulse-local",
   "engines": {
     "vscode": "^1.85.0"
@@ -32,9 +32,20 @@
         "path": "./syntaxes/pulse.tmLanguage.json"
       }
     ],
+    "semanticTokenScopes": [
+      {
+        "language": "pulse",
+        "scopes": {
+          "variable.readonly": [
+            "variable.other.constant.pulse"
+          ]
+        }
+      }
+    ],
     "configurationDefaults": {
       "[pulse]": {
-        "editor.defaultFormatter": "pulse-local.pulse-language"
+        "editor.defaultFormatter": "pulse-local.pulse-language",
+        "editor.semanticHighlighting.enabled": true
       }
     }
   },

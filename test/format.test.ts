@@ -85,6 +85,117 @@ describe('Pulse formatter', () => {
     ].join('\n'));
   });
 
+  /** Formats one field of an entity, or one formula, written on one line, and checks that formatting it again changes nothing. */
+  const laidOut = (before: string, body: string, after: string, depth: number): string[] => {
+    const source = `${before}\n${body}\n${after}\n`;
+    const formatted = formatPulse(source);
+    expect(pulseTokens(formatted)).toEqual(pulseTokens(source));
+    expect(formatPulse(formatted)).toBe(formatted);
+    const edge = after.split('\n').length;
+    return formatted.trimEnd().split('\n').slice(edge, -edge).map((l) => l.slice(depth));
+  };
+  const field = (body: string) => laidOut('entity E {', body, '}', 2);
+  const formula = (body: string) => laidOut('constraint C {\nformula {', body, '}\n}', 4);
+
+  test('a field value breaks after = and at each let', () => {
+    expect(field('b: Number = let sold = sum(t in ImportedTrade where t.mtu == mtu: t.power) in let taken = sold + sum(b in Bid where b.mtu == mtu: b.held) in min(taken, sold);')).toEqual([
+      'b: Number =',
+      '  let sold = sum(t in ImportedTrade where t.mtu == mtu: t.power) in',
+      '  let taken = sold + sum(b in Bid where b.mtu == mtu: b.held) in',
+      '  min(taken, sold);',
+    ]);
+  });
+
+  test('breaks before + and -, not inside the brackets', () => {
+    expect(formula('let sold = sum(o in Order where o.mtu == c.mtu and o.traded != none: o.traded) + sum(t in ManualTrade where t.mtu == c.mtu: t.power) in sold <= c.limit')).toEqual([
+      'let sold =',
+      '  sum(o in Order where o.mtu == c.mtu and o.traded != none: o.traded)',
+      '  + sum(t in ManualTrade where t.mtu == c.mtu: t.power) in',
+      'sold <= c.limit',
+    ]);
+  });
+
+  test('breaks at the loosest operator first, and never at a sign', () => {
+    const [a, b] = ['first', 'second'].map((name) => `sum(order in ${name}Orders: order.power)`);
+    expect(formula(`${a} + ${b} <= -maxPower * ${a} - -${b}`)).toEqual([
+      `${a} + ${b}`,
+      `<= -maxPower * ${a} - -${b}`,
+    ]);
+    expect(field(`x: Number = -${a} * -maxPower + ${b} - ${a};`)).toEqual([
+      'x: Number =',
+      `  -${a} * -maxPower`,
+      `  + ${b}`,
+      `  - ${a};`,
+    ]);
+  });
+
+  test('a single call moves below = only when it fits there whole', () => {
+    const [short, long] = [18, 50].map((length) => 'x'.repeat(length));
+    expect(field(`reserved: Number = sum(s in StockShare where s.status == Reserved: s.${short} * s.${short});`)).toEqual([
+      'reserved: Number =',
+      `  sum(s in StockShare where s.status == Reserved: s.${short} * s.${short});`,
+    ]);
+    expect(field(`reserved: Number = sum(s in StockShare where s.status == Reserved: s.${long});`)).toEqual([
+      'reserved: Number = sum(',
+      `  s in StockShare where s.status == Reserved: s.${long}`,
+      ');',
+    ]);
+  });
+
+  test('breaks before each else', () => {
+    expect(field('open: Number = if status == Imported then 0 else if traded == none then max(0, powerOfTheOrder) else traded + something;')).toEqual([
+      'open: Number =',
+      '  if status == Imported then 0',
+      '  else if traded == none then max(0, powerOfTheOrder)',
+      '  else traded + something;',
+    ]);
+  });
+
+  test('an if inside a branch keeps its own else, and an `and` in a condition stays there', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => `${name}${'x'.repeat(24)}`);
+    expect(field(`y: Number = if ${a} and ${b} then if ${b} then ${a} else ${c} else ${b};`)).toEqual([
+      'y: Number =',
+      `  if ${a} and ${b} then`,
+      `    if ${b} then ${a} else ${c}`,
+      `  else ${b};`,
+    ]);
+  });
+
+  test('keeps a line break after =, and puts replica of after the value', () => {
+    expect(field('a: Number =\n b + c;')).toEqual(['a: Number =', '  b + c;']);
+    expect(formula('let a =\n b + c in a > 0')).toEqual(['let a =', '  b + c in', 'a > 0']);
+    const place = 'x'.repeat(40);
+    expect(field(`at: id Slot = if status == Stored then ${place} else none replica of part.${place};`)).toEqual([
+      'at: id Slot =',
+      `  if status == Stored then ${place} else none`,
+      `  replica of part.${place};`,
+    ]);
+  });
+
+  test('keeps comments inside a formula where they are', () => {
+    const lines = [
+      '// before everything',
+      'forall d in Delivery: // each period',
+      '  // what was sold',
+      '  let sold = sum(d.sold) in // all of it',
+      '  d.metered != none // not read yet',
+      '  // a small difference is fine',
+      '  and d.missing <= 0.01 MWh // rounding',
+      '// after everything',
+    ];
+    expect(formula(lines.join('\n'))).toEqual(lines);
+    expect(formula('a +\n// why\nb')).toEqual(['a', '+', '  // why', '  b']);
+    expect(formatPulse('constraint C { formula { a > 0 // why\n} }')).toBe('constraint C {\n  formula {\n    a > 0 // why\n  }\n}\n');
+  });
+
+  test.each(files)('%s: narrow lines keep the tokens, and formatting twice changes nothing', (_name, source) => {
+    for (const width of [30, 60]) {
+      const narrow = formatPulse(source, width);
+      expect(pulseTokens(narrow)).toEqual(pulseTokens(source));
+      expect(formatPulse(narrow, width)).toBe(narrow);
+    }
+  });
+
   test('reports text it cannot place', () => {
     expect(() => formatPulse('system S {\n  entity A { x: Y;\n')).toThrow(PulseFormatError);
     expect(() => formatPulse('system S { # }')).toThrow(/unexpected character/);

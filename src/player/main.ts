@@ -2,6 +2,7 @@
 
 import { fmt } from './time.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
+import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
 import { HELP } from './help.ts';
 import { highlight } from './highlight.ts';
@@ -151,7 +152,9 @@ function renderTrace() {
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
     ].join('');
-    return `<div class="ev${isTold(e) ? '' : ' device'}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span>${who(e)}</span><span>${esc(e.to && e.message !== undefined ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
+    const told = e.to && e.message !== undefined;
+    const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
+    return `<div class="ev${isTold(e) ? '' : ' device'}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span>${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
 }
 
@@ -265,7 +268,7 @@ function renderCode() {
   const files = codeFiles(sources);
   const file = files.find((f) => f.what === codeFile) ?? files[0];
   $('code-files').innerHTML = files.map((f) => `<button type="button" data-file="${f.what}"${f === file ? ' class="on"' : ''}>${esc(f.name)}</button>`).join('');
-  $('code-text').innerHTML = codeLines(file.text);
+  $('code-text').innerHTML = codeLines(file.text, thingsIn(files.filter((f) => f.what !== 'system').map((f) => f.text).join('\n')));
   shownPath = file.what === 'scenarios' ? undefined : file.what.startsWith('start') && file.path;
   $('code').scrollTop = 0;
   shownLine = undefined;

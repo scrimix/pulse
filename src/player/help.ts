@@ -105,7 +105,7 @@ export const HELP: { title: string; page: string }[] = [
 
   story Latte at 1min {
     Ann -&gt; PlaceOrder(Latte, card) -&gt; Cashier
-    Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
+    new Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
     Cashier -&gt; OrderPaid(AnnOrder) -&gt; Barista
     Barista -&gt; DrinkReady(Latte) -&gt; Ann
   }
@@ -172,12 +172,12 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 
   story AnnCalls at 10min {
     Ann -&gt; AskForTable(19h, 21h) -&gt; FrontDesk
-    Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
+    new Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -&gt; Booked(Window) -&gt; Ann
   }
   story BenClicks at 12min {
     Ben -&gt; AskForTable(20h, 22h) -&gt; Website
-    Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
+    new Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -&gt; Booked(Window) -&gt; Ben
   }
 }</pre>
@@ -350,7 +350,7 @@ story CheckStock at 8h every 1h {
 <tr><th>unit</th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
 <tr><th>lifecycle</th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
 <tr><th>message</th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
+<tr><th>module</th><td>A part of the system that takes care of something: the knowledge it works with (knows; "id Order" is only which order), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th>constraint</th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th>device</th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
 <tr><th>scenario</th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>

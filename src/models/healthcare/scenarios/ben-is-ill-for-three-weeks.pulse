@@ -20,10 +20,10 @@ scenarios for "../family-doctor.pulse" {
     }
 
     story Day1FirstVisit at 8h {
-      PatientRecord BenRecord { patient: Ben; }
+      new PatientRecord BenRecord { patient: Ben; }
       Ben -> JoinList(Ben, benHome) -> FamilyDoctor
       FamilyDoctor -> Joined(BenRecord) -> Ben
-      DoctorVisit BenFirstVisit { record: BenRecord; }
+      new DoctorVisit BenFirstVisit { record: BenRecord; }
       Ben -> AskForVisit(
         BenFirstVisit,
         "dizzy, short of breath, had asthma as a child"
@@ -33,24 +33,24 @@ scenarios for "../family-doctor.pulse" {
       wait 1h;
       Ben -> ComeToDoctor(BenFirstVisit) -> FamilyDoctor
       // It could be the old asthma or the heart; the family doctor is not sure.
-      Diagnosis BenAsthma { record: BenRecord; illness: Asthma; }
+      new Diagnosis BenAsthma { record: BenRecord; illness: Asthma; }
       FamilyDoctor -> TellSuspicion(BenAsthma, Asthma) -> Ben
-      Diagnosis BenHeart { record: BenRecord; illness: AtrialFibrillation; }
+      new Diagnosis BenHeart { record: BenRecord; illness: AtrialFibrillation; }
       FamilyDoctor -> TellSuspicion(BenHeart, AtrialFibrillation) -> Ben
-      Referral BenReferral {
+      new Referral BenReferral {
         patient: Ben;
         specialty: Cardiology;
         question: "an uneven heartbeat: the heart, or asthma?";
       }
       FamilyDoctor -> WriteReferral(BenReferral) -> HealthInformationSystem
       FamilyDoctor -> GiveReferral(BenReferral, Cardiology) -> Ben
-      SickLeave BenLeave { patient: Ben; }
-      Benefit BenBenefit { leave: BenLeave; }
+      new SickLeave BenLeave { patient: Ben; }
+      new Benefit BenBenefit { leave: BenLeave; }
       FamilyDoctor -> OpenSickLeave(BenLeave, 1, 14) -> HealthInsuranceFund
       FamilyDoctor -> StayHome(Ben, 14) -> Ben
 
       wait 1h;
-      Absence BenAbsence { patient: Ben; }
+      new Absence BenAbsence { patient: Ben; }
       Ben -> RegisterAbsence(BenAbsence, 1, 14) -> Employer
       wait 1d;
       HealthInsuranceFund -> SickLeaveOpened(BenLeave) -> Employer
@@ -72,20 +72,20 @@ scenarios for "../family-doctor.pulse" {
 
     story Day10Specialist at 9d + 10h {
       Ben -> ComeToSpecialist(OutsideTheQueue) -> Specialist
-      Prescription BenWarfarin { patient: Ben; drug: Warfarin; }
+      new Prescription BenWarfarin { patient: Ben; drug: Warfarin; }
       Specialist -> Prescribe(BenWarfarin) -> PrescriptionCentre
       Specialist -> TakeThis(Warfarin) -> Ben
 
       wait 1h;
       Ben -> AskForDrug(Ben, Warfarin) -> Pharmacy
-      Purchase BenBuysWarfarin { patient: Ben; drug: Warfarin; }
+      new Purchase BenBuysWarfarin { patient: Ben; drug: Warfarin; }
       Pharmacy -> SellDrug(BenBuysWarfarin) -> Ben
       Pharmacy -> PrescriptionUsed(BenWarfarin) -> PrescriptionCentre
     }
 
     // The specialist has not answered the referral yet, so the family doctor does not know of the warfarin.
     story Day14NotWellYet at 13d + 8h {
-      DoctorVisit BenSecondVisit { record: BenRecord; }
+      new DoctorVisit BenSecondVisit { record: BenRecord; }
       Ben -> AskForVisit(BenSecondVisit, "still dizzy, and a sore back") -> FamilyDoctor
       FamilyDoctor -> ConfirmVisit(BenSecondVisit, 14) -> Ben
 
@@ -95,7 +95,7 @@ scenarios for "../family-doctor.pulse" {
       FamilyDoctor -> StayHome(Ben, 21) -> Ben
       Ben -> ChangeAbsence(BenAbsence, 21) -> Employer
 
-      Prescription BenIbuprofen { patient: Ben; drug: Ibuprofen; }
+      new Prescription BenIbuprofen { patient: Ben; drug: Ibuprofen; }
       FamilyDoctor -> Prescribe(BenIbuprofen) -> PrescriptionCentre
       PrescriptionCentre -> InteractionWarning(BenIbuprofen, Warfarin) -> FamilyDoctor
       FamilyDoctor -> WithdrawPrescription(BenIbuprofen) -> PrescriptionCentre
@@ -103,7 +103,7 @@ scenarios for "../family-doctor.pulse" {
 
       wait 1h;
       Ben -> AskForDrug(Ben, Paracetamol) -> Pharmacy
-      Purchase BenBuysParacetamol { patient: Ben; drug: Paracetamol; }
+      new Purchase BenBuysParacetamol { patient: Ben; drug: Paracetamol; }
       Pharmacy -> SellDrug(BenBuysParacetamol) -> Ben
     }
 
@@ -119,7 +119,7 @@ scenarios for "../family-doctor.pulse" {
     // Goes wrong: ibuprofen needs no prescription, so nothing compares it with the warfarin.
     story Day17BackStillHurts at 16d + 18h {
       Ben -> AskForDrug(Ben, Ibuprofen) -> Pharmacy
-      Purchase BenBuysIbuprofen { patient: Ben; drug: Ibuprofen; }
+      new Purchase BenBuysIbuprofen { patient: Ben; drug: Ibuprofen; }
       Pharmacy -> SellDrug(BenBuysIbuprofen) -> Ben
     }
 
@@ -129,7 +129,7 @@ scenarios for "../family-doctor.pulse" {
     }
 
     story Day21SickLeaveEnds at 20d + 8h {
-      DoctorVisit BenLastVisit { record: BenRecord; }
+      new DoctorVisit BenLastVisit { record: BenRecord; }
       Ben -> AskForVisit(BenLastVisit, "well again") -> FamilyDoctor
       FamilyDoctor -> ConfirmVisit(BenLastVisit, 21) -> Ben
 

@@ -2,6 +2,7 @@
 
 import { layoutBeside, startedFrom, type Sources } from '../core/compile.ts';
 import { parseScenarios } from '../language/parser.ts';
+import { thingsIn } from '../language/things.ts';
 import { highlight } from './highlight.ts';
 
 /** `start`: a file the scenarios start from; the second one is `start2`. */
@@ -16,5 +17,5 @@ export function codeFiles({ files, scenarioFile }: Sources): { what: CodeFile; n
 }
 
 /** A numbered line each. Coloured line by line: nothing in Pulse goes over the end of one. A long line goes on below, further in than it began. */
-export const codeLines = (text: string): string => text.trimEnd().split('\n')
-  .map((line, k) => `<div class="line" data-line="${k + 1}" style="--in: ${line.search(/\S|$/) + 4}ch">${highlight(line)}\n</div>`).join('');
+export const codeLines = (text: string, things = thingsIn(text)): string => text.trimEnd().split('\n')
+  .map((line, k) => `<div class="line" data-line="${k + 1}" style="--in: ${line.search(/\S|$/) + 4}ch">${highlight(line, things)}\n</div>`).join('');

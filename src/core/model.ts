@@ -1,7 +1,7 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 import type { SourceLocation } from '../language/lexer.ts';
@@ -37,10 +37,12 @@ export interface DomainDef { name: string; doc: string; names: Set<string>; mess
 export interface ModuleDef {
   name: string;
   doc: string;
-  /** The domains it understands. */
+  /** The domains it understands, and `id Order`: that there are orders and which one is meant, nothing more. */
   knows: string[];
   writes: string[];
   reads: string[];
+  /** The same as its definition says it: `Order.total` allows that field only, though the item that holds it is `Order`. */
+  mayRead: string[];
   /** The messages it hears and sends in this scenario. */
   receives: string[];
   sends: string[];
@@ -140,7 +142,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         });
         break;
       case 'unit': model.units.set(decl.name, { of: decl.of, count: decl.count }); break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, mayRead: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
     }
@@ -197,6 +199,7 @@ const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : un
 
 /** Type of a value in a story: the kind of the thing it names, or what a number or text is. */
 function valueType(model: Model, value: Expr): TypeRef {
+  if (value.k === 'made') return valueType(model, value.value);
   if (value.k === 'num') return { t: 'named', name: 'Number' };
   if (value.k === 'str') return { t: 'named', name: 'Text' };
   // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
@@ -212,12 +215,19 @@ function valueType(model: Model, value: Expr): TypeRef {
     if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return { t: 'named', name: 'Node' };
     return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'symbol' };
   }
-  const kind = value.k === 'name' ? instanceKind(model, value.name) : undefined;
+  // `AddProduct.price`, in a thing made from that message.
+  const kind = value.k === 'name' ? instanceKind(model, value.name) ?? (model.messages.has(value.name) ? value.name : undefined) : undefined;
   return kind ? { t: 'named', name: kind } : { t: 'symbol' };
 }
 
 /** The kind of a thing in the layout, the scenario or a story. */
-const instanceKind = (model: Model, name: string) => model.created.get(name) ?? model.instances.find((i) => i.name === name)?.kind;
+/** What a story line gives values to: something new, or something that changes. */
+export function givenIn(model: Model, line: StoryLine): Instance | undefined {
+  if (line.l === 'new') return line.instance;
+  return line.l === 'change' ? { ...line.change, kind: instanceKind(model, line.change.name) ?? '' } : undefined;
+}
+
+export const instanceKind = (model: Model, name: string) => model.created.get(name) ?? model.instances.find((i) => i.name === name)?.kind;
 
 /** What a device or node says by itself (`emit`), in its actions and its physics. */
 function says(kind: Kind): Set<string> {
@@ -262,9 +272,16 @@ function contents(model: Model, type: TypeRef, into = new Set<string>()): Set<st
   return into;
 }
 
+/** `Order` for `id Order`, also in a list or when optional. */
+function idOf(type: TypeRef): string | undefined {
+  if (type.t === 'id') return type.of;
+  return type.t === 'list' || type.t === 'optional' ? idOf(type.of) : undefined;
+}
+
 /**
  * What each module has to understand, and why: the domain of every message it sends or hears, here or by its definition, the
- * domain of everything such a message carries in full, and the domain of the data it reads or writes.
+ * domain of everything such a message carries in full, and the domain of the data it reads or writes. Where one of
+ * these only names a thing (`order: id Order`), it has to know `id Order`, unless it knows the domain.
  */
 export function mustKnow(model: Model, module: string): Map<string, Set<string>> {
   const needed = new Map<string, Set<string>>();
@@ -272,17 +289,46 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
     if (domain) needed.set(domain, (needed.get(domain) ?? new Set()).add(why));
   };
   const def = model.modules.get(module)!;
+  const names = (type: TypeRef, own: string | undefined, why: string) => {
+    const kind = idOf(type);
+    const domain = kind && domainOf(model, kind, 'names');
+    if (domain && domain !== own && !def.knows.includes(domain)) because(`id ${kind}`, why);
+  };
   for (const name of new Set([...def.sends, ...def.receives, ...def.declared.sends, ...def.declared.receives])) {
     const own = domainOf(model, name, 'messages');
     because(own, name);
-    for (const field of model.messages.get(name)?.fields ?? []) for (const type of contents(model, field.type)) {
-      const domain = domainOf(model, type, 'names');
-      if (domain !== own) because(domain, `${name} carries ${type}`);
+    for (const field of model.messages.get(name)?.fields ?? []) {
+      names(field.type, own, name);
+      for (const type of contents(model, field.type)) {
+        const domain = domainOf(model, type, 'names');
+        if (domain !== own) because(domain, `${name} carries ${type}`);
+        for (const inside of model.kinds.get(type)?.fields ?? []) names(inside.type, domain, `${name} carries ${type}.${inside.name}`);
+      }
     }
   }
-  for (const [verb, items] of [['writes', def.writes], ['reads', def.reads]] as const) for (const item of items) {
-    const fact = model.data.get(item)?.fact;
-    if (fact) because(domainOf(model, fact.kind, 'names'), `${verb} ${item}`);
+  // Who knows a part of the domain knows what its things and messages name.
+  for (const domain of def.knows.map((name) => model.domains.get(name))) if (domain) {
+    const by = new Map<string, Set<string>>();
+    for (const name of [...domain.names, ...domain.messages]) for (const field of (model.kinds.get(name) ?? model.messages.get(name))?.fields ?? []) {
+      const kind = idOf(field.type);
+      if (kind) by.set(kind, (by.get(kind) ?? new Set()).add(name));
+    }
+    for (const [kind, users] of by) names({ t: 'id', of: kind }, domain.name, `${domain.name} speaks of it (${[...users].join(', ')})`);
+  }
+  // One field can be known without the rest of its domain: `knows: Order.total`.
+  const field = (name: string, why: string) => {
+    const domain = domainOf(model, name.split('.')[0], 'names');
+    because(domain && name.includes('.') && !def.knows.includes(domain) ? name : domain, why);
+  };
+  for (const [from, to] of makes(model, module)) field(from, `makes ${to} from ${from}`);
+  for (const [verb, items] of [['writes', def.writes], ['reads', def.mayRead]] as const) for (const item of items) {
+    const [kind, only] = item.split('.');
+    const fact = { kind, field: only as string | undefined };
+    if (!model.kinds.has(kind)) continue;
+    const own = domainOf(model, fact.kind, 'names');
+    if (verb === 'reads' && fact.field) field(item, `reads ${item}`);
+    else because(own, `${verb} ${item}`);
+    for (const field of model.kinds.get(fact.kind)?.fields ?? []) if (!fact.field || fact.field === field.name) names(field.type, own, `${verb} ${fact.kind}.${field.name}`);
   }
   return needed;
 }
@@ -308,14 +354,15 @@ function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
   return Boolean(to && kind) && (isSubtype(model, kind, to) || (kind === 'Node' && to === 'Location'));
 }
 
-/** The values of a message that a field kept `from` it could take: the one of the same name, else by type. */
-export function carries(model: Model, message: MessageDef, field: FieldDecl): string[] {
+/**
+ * The value of a message that a field kept `from` it takes: the one of the same name, or the one that is written
+ * (`from SupplyDelivered.quantity`). Never another one because its type happens to fit.
+ */
+export function carries(model: Model, message: MessageDef, field: FieldDecl): string | undefined {
+  const value = message.fields.find((f) => f.name === (field.picks?.[message.name] ?? field.name));
+  if (!value) return undefined;
   // A list that is said whole (a price for each quarter of an hour) is kept whole; else a list collects one value per message.
-  const whole = field.type.t === 'list' ? message.fields.filter((f) => sameType(model, f.type, field.type)).map((f) => f.name) : [];
-  if (whole.length) return whole.includes(field.name) ? [field.name] : whole;
-  const type = field.type.t === 'list' ? field.type.of : field.type;
-  const fits = message.fields.filter((f) => sameType(model, f.type, type)).map((f) => f.name);
-  return fits.includes(field.name) ? [field.name] : fits;
+  return sameType(model, value.type, field.type) || (field.type.t === 'list' && sameType(model, value.type, field.type.of)) ? value.name : undefined;
 }
 
 /** Where a story line is, for findings: in which file too, when it is not the one that is played. */
@@ -398,7 +445,7 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
 export function fieldType(model: Model, kind: string, field: string): TypeRef | undefined {
   if (field === 'location' && (isLocated(model, kind) || kind === 'Entity')) return { t: 'named', name: 'Location' };
   const record = model.types.get(kind);
-  const fields = model.kinds.get(kind)?.fields ?? (record?.d === 'type' ? record.fields : undefined);
+  const fields = model.kinds.get(kind)?.fields ?? model.messages.get(kind)?.fields ?? (record?.d === 'type' ? record.fields : undefined);
   return fields?.find((decl) => decl.name === field)?.type;
 }
 
@@ -469,15 +516,100 @@ function check(model: Model): void {
     }
   }
   checkCalculated(model, (subject, detail) => finding('model', subject, detail));
+  checkMakers(model, (subject, detail) => finding('model', subject, detail));
   checkFlows(model, (subject, detail) => finding('model', subject, detail));
 }
 
 /** A calculated field is worked out; nobody gives it a value. */
 function checkCalculated(model: Model, finding: (subject: string, detail: string) => void): void {
-  const born = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => (line.l === 'new' ? [line.instance] : [])));
-  for (const instance of [...model.instances, ...born]) for (const given of instance.fields) {
+  const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
+  for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
     if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
+  }
+}
+
+/** `Orders`, `id Order` or `Order.total`. */
+function isKnowable(model: Model, name: string): boolean {
+  const [kind, field] = name.split('.');
+  if (field) return Boolean(fieldType(model, kind, field));
+  return name.startsWith('id ') ? model.kinds.has(name.slice(3)) : model.domains.has(name);
+}
+
+/** What a value is made of: `AnnOrder.total` → Order.total, and the things a named function was given: `planSale(AfterReserve)` → Availability. */
+function madeOf(model: Model, value: Expr): string[] {
+  const found = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    if (typeof node !== 'object' || node === null) return;
+    const e = node as Expr;
+    if (e.k === 'member') {
+      const kind = refersTo(valueType(model, e.target));
+      if (model.kinds.has(kind) && fieldType(model, kind, e.field)) found.add(`${kind}.${e.field}`);
+    }
+    if (e.k === 'made') for (const arg of e.args) if (arg.k === 'name' && instanceKind(model, arg.name)) found.add(instanceKind(model, arg.name)!);
+    Object.values(e).forEach(visit);
+  };
+  visit(value);
+  return [...found];
+}
+
+/** What the stories make a field of such a thing out of: Payment, total → Order.total. */
+export const madeFrom = (model: Model, kind: string | undefined, field: string): string[] => model.scenario.stories.flatMap((story) => story.lines)
+  .flatMap((line) => { const given = givenIn(model, line); return given && given.kind === kind ? given.fields : []; }).filter((given) => given.name === field).flatMap((given) => madeOf(model, given.value));
+
+/**
+ * What a module makes in the stories out of things of another part of the domain (a payment's total out of an
+ * order's), as `[source, what it makes]`. Whoever makes a value has to know its sources; who is sent it does not.
+ */
+function makes(model: Model, module: string): [string, string][] {
+  const made: [string, string][] = [];
+  const add = (value: Expr, own: string | undefined, to: string) => {
+    for (const from of madeOf(model, value)) if (domainOf(model, from.split('.')[0], 'names') !== own) made.push([from, to]);
+  };
+  for (const story of model.scenario.stories) for (const line of story.lines) {
+    const given = givenIn(model, line);
+    if (given) for (const { name, value } of given.fields) {
+      const { kind } = given;
+      if ((given.by ?? itemFor(model, kind, name)?.owner) === module) add(value, domainOf(model, kind, 'names'), `${kind}.${name}`);
+    }
+    if (line.l === 'message' && line.from === module) line.values.forEach((value, k) => {
+      add(value, domainOf(model, line.message, 'messages'), `${line.message}.${model.messages.get(line.message)?.fields[k]?.name ?? k + 1}`);
+    });
+  }
+  return made;
+}
+
+/** `new Payment DanPayment by Payments`, `change Lamp by Catalog`: somebody who exists, and a module gives values only to what it writes. */
+function checkMakers(model: Model, finding: (subject: string, detail: string) => void): void {
+  for (const story of model.scenario.stories) for (const line of story.lines) {
+    const thing = givenIn(model, line);
+    if (!thing?.by) continue;
+    const { by, from, kind, name, fields, loc } = thing;
+    const changes = line.l === 'change';
+    if (!kind) { finding(lineOf(story, loc), `${name} is changed, but no such thing is there or comes into being`); continue; }
+    if (from) {
+      const before = story.lines.slice(0, story.lines.indexOf(line));
+      if (!model.messages.has(from)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${from}, which is not defined`);
+      else if (!before.some((l) => l.l === 'message' && l.message === from && l.to.includes(by))) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${from}, which it has not heard`);
+    }
+    const kept = (model.kinds.get(kind)?.fields ?? []).filter((field) => from && field.from?.includes(from));
+    if (changes) {
+      if (from && model.messages.has(from) && !kept.length && !fields.length) finding(lineOf(story, loc), `${name} is changed from ${from}, but no field of ${kind} is kept from ${from}`);
+      for (const { name: given } of fields) {
+        const field = model.kinds.get(kind)?.fields.find((f) => f.name === given);
+        if (!field) finding(lineOf(story, loc), `${kind} has no ${given}`);
+        else if (model.lifecycles.get(kind)?.field === given) finding(lineOf(story, loc), `${name}.${given} goes through its lifecycle: the messages move it`);
+      }
+    }
+    if (!model.modules.has(by)) {
+      if (!instanceKind(model, by)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
+      continue;
+    }
+    for (const field of [...kept, ...fields]) {
+      const owner = itemFor(model, kind, field.name)?.owner;
+      if (owner !== by) finding(by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field.name}, which ${owner ? `${owner} writes` : 'no module writes'}`);
+    }
   }
 }
 
@@ -505,10 +637,13 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     // A device that reports things is waited for, so a report it never makes is a mistake.
     const sender = model.kinds.get(partyOf(model, line.from));
     if (!actor && sender?.tag === 'device' && says(sender).size && !says(sender).has(line.message)) finding(where, `${sender.name} never says ${line.message}; it says ${[...says(sender)].join(', ')}`);
-    if (fields.length !== line.values.length) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
-    else fields.forEach((field, k) => {
+    // What is optional at the end can be left out.
+    const enough = line.values.length <= fields.length && fields.slice(line.values.length).every((field) => field.type.t === 'optional');
+    if (!enough) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
+    else fields.slice(0, line.values.length).forEach((field, k) => {
       const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
       const check = (type: TypeRef, value: Expr) => {
+        if (value.k === 'made') { check(type, value.value); return; }
         // A list that is written out (`[lower, upper]`) is checked one by one.
         if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
@@ -531,7 +666,7 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) finding(module.name, `${verb} ${name}, which its definition does not list`);
   }
   for (const module of model.modules.values()) {
-    for (const name of module.knows) if (!model.domains.has(name)) finding(module.name, `knows ${name}, which is not described`);
+    for (const name of module.knows) if (!isKnowable(model, name)) finding(module.name, `knows ${name}, which is not described`);
     for (const [domain, why] of mustKnow(model, module.name)) {
       if (!module.knows.includes(domain)) model.findings.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
     }
@@ -543,7 +678,9 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     const def = model.messages.get(message);
     const flows = model.flows.filter((flow) => flow.message === message);
     if (!def || !flows.length) return; // this scenario does not play it
-    if (!isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
+    // Nothing to name yet, when it is made from the message.
+    const makesIt = model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'new' && line.instance.kind === kind && line.instance.from === message));
+    if (!makesIt && !isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
     const owner = itemFor(model, kind, field)?.owner;
     if (!owner) finding(`${kind}.${field}`, 'has no owner');
     else {
@@ -559,7 +696,8 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
   for (const kind of model.kinds.values()) for (const field of kind.fields) for (const message of field.from ?? []) {
     keeps(kind.name, field.name, message, keepers(message));
     const def = model.messages.get(message);
-    const values = def ? carries(model, def, field).length : 1;
-    if (values !== 1) finding(`${kind.name}.${field.name}`, `${message} carries ${values || 'no'} values it could keep; one is needed`);
+    const wanted = field.picks?.[message] ?? field.name;
+    if (def && !def.fields.some((f) => f.name === wanted)) finding(`${kind.name}.${field.name}`, `${message} has no ${wanted}${def.fields.length ? `, only ${def.fields.map((f) => f.name).join(', ')}; write which one it keeps: from ${message}.…` : ''}`);
+    else if (def && !carries(model, def, field)) finding(`${kind.name}.${field.name}`, `${message}.${wanted} is of another type`);
   }
 }

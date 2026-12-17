@@ -192,7 +192,7 @@ scenario AnnBuysALatte {
 
   story Latte at 1min {
     Ann -> PlaceOrder(Latte, card) -> Cashier
-    Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
+    new Order AnnOrder { drink: Latte; price: 4; paidBy: card; }
     Cashier -> OrderPaid(AnnOrder) -> Barista
     Barista -> DrinkReady(Latte) -> Ann
   }
@@ -286,12 +286,12 @@ scenario BothWantTheWindow {
 
   story AnnCalls at 10min {
     Ann -> AskForTable(19h, 21h) -> FrontDesk
-    Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
+    new Booking AnnBooking { table: Window; begins: 19h; ends: 21h; }
     FrontDesk -> Booked(Window) -> Ann
   }
   story BenClicks at 12min {
     Ben -> AskForTable(20h, 22h) -> Website
-    Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
+    new Booking BenBooking { table: Window; begins: 20h; ends: 22h; }
     Website -> Booked(Window) -> Ben
   }
 }
@@ -527,7 +527,7 @@ Each element makes you answer a question about the real system. An answer you do
 | `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `module` | A part of the system that takes care of something: the knowledge it works with (knows), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
+| `module` | A part of the system that takes care of something: the knowledge it works with (knows; "id Order" is only which order), the data it is responsible for (writes), the data of others it looks up (reads), and the messages it can receive and send (receives, sends). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (`extends SetUp from "set-up.pulse"`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |

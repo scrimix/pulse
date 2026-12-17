@@ -122,7 +122,7 @@ system FurnitureLine {
       part: id Part;
       slot: id ShelfSlot;
       status: lifecycle;
-      believedAt: id ShelfSlot? = if status == Stored then slot else none mirrors part.location;
+      believedAt: id ShelfSlot? = if status == Stored then slot else none replica of part.location;
     }
     lifecycle StoredPart {
       OnItsWay -> Stored on TransferDone;
@@ -216,7 +216,7 @@ system FurnitureLine {
       articles: list id Article;
       side: PlantSide;
       // Could not be milled.
-      skipped: list id Article from PartFailed;
+      skipped: list id Article from PartFailed.article;
     }
 
     message ShipCargo { cargo: id Cargo; zone: id PalletizationZone; }
@@ -319,7 +319,7 @@ system FurnitureLine {
 
   // Chooses a slot and a robot for each part, reserves parts and brings them out.
   module Warehouse {
-    knows: Parts, Moving, Storage, PlantStop;
+    knows: Parts, Moving, Storage, PlantStop, id PartRequest;
     writes: StoredPart;
     receives: RequestPart, PartIn, Arrived, TransferDone, Ready, Deliver, PartLifted, PartPut,
       PartComesBack, DeviceFailed, PlantRestarted;
@@ -328,7 +328,7 @@ system FurnitureLine {
 
   // Gets the parts of a cargo from the warehouse, and keeps the CNC lines fed and loaded.
   module Machining {
-    knows: Parts, Moving, Storage, Milling, Packing, PlantStop;
+    knows: Parts, Moving, Storage, Milling, Packing, PlantStop, id FurnitureSet;
     writes: PartRequest;
     receives: MillParts, PartReserved, StartMilling, TakenIn, Milled, JobFailed, CargoSplit,
       DeviceFailed, PlantRestarted;
@@ -337,7 +337,7 @@ system FurnitureLine {
 
   // Lays a shield for each cargo when its stacking starts, and drives it out.
   module Shipping {
-    knows: Packing, Dispatch, PlantStop;
+    knows: Packing, Dispatch, PlantStop, id FurnitureSet, id Article;
     writes: Shipment;
     receives: ShipCargo, Carried, StoppedAt, Shifted, CargoStacked, DeviceFailed, PlantRestarted;
     sends: carry, drive, shift, ShieldInPlace;

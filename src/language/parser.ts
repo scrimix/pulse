@@ -1,7 +1,7 @@
 // Recursive-descent parser for .pulse model, layout and scenario files.
 
 import type {
-  ActionDecl, BinaryOp, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
+  ActionDecl, BinaryOp, Change, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
   DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
@@ -30,7 +30,9 @@ export function parseExpression(source: string, sourceName = '<input>'): Expr {
 /** Units of time, in seconds. A model declares the other units itself. */
 export const timeUnits: Record<string, number> = { ms: 0.001, s: 1, min: 60, h: 3600, d: 86400 };
 /** Words that can follow a number, so they are no units. */
-const notUnits = new Set('and or not in is of where at to over along when on after move wait if then else from every until by outline mirrors story'.split(' '));
+const notUnits = new Set('and or not in is of where at to over along when on after move wait if then else from every until by outline replica story'.split(' '));
+/** What formulas can call. Any other name in a story is a function of the design, told with its result. */
+const functions = new Set('point now abs floor sum min max distance length distanceToPath pathLength first last became continuous entryOrder actions hops edges nextNode top carried members edge running start'.split(' '));
 const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', '~=']);
 
 class Parser {
@@ -195,7 +197,7 @@ class Parser {
       case 'module': {
         const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[] };
         this.entries({
-          knows: () => { module.knows = this.names(); },
+          knows: () => { module.knows = this.list(() => (this.isW('id') && this.peek()?.kind === 'name' ? `${this.ident()} ${this.ident()}` : this.fact().src)); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
           reads: () => { module.reads = this.list(() => this.fact().src); },
           receives: () => { module.receives = this.names(); },
@@ -354,10 +356,12 @@ class Parser {
     }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
-    const from = this.optW('from') ? this.names() : undefined;
-    const mirrors = this.optW('mirrors') ? this.expr() : undefined;
+    const sources = this.optW('from') ? this.list(() => this.fact()) : undefined;
+    const from = sources?.map((source) => source.kind);
+    const picks = Object.fromEntries((sources ?? []).flatMap((source) => (source.field ? [[source.kind, source.field]] : [])));
+    const replicaOf = this.optW('replica') ? (this.word('of'), this.expr()) : undefined;
     this.punct(';');
-    return { name, type, state: state || Boolean(from), key, init, mirrors, from, at };
+    return { name, type, state: state || Boolean(from), key, init, replicaOf, from, ...(Object.keys(picks).length ? { picks } : {}), at };
   }
 
   private type(): TypeRef {
@@ -529,16 +533,36 @@ class Parser {
     return places;
   }
 
-  private instance(): Instance {
+  /** `made`: in a story, where somebody makes it. */
+  private instance(made = false): Instance {
     const loc = this.loc();
     const kind = this.ident();
     const name = this.ident();
     const instance: Instance = { kind, name, fields: [], loc };
+    if (made && this.optW('by')) instance.by = this.ident();
+    if (instance.by && this.optW('from')) instance.from = this.ident();
     if (this.optW('at')) instance.at = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
     if (this.optP(';')) return instance;
     instance.fields = this.recordFields();
     return instance;
+  }
+
+  /** `change Lamp by Catalog from ChangeProduct { price: 60; }` */
+  private change(): Change {
+    const loc = this.loc();
+    this.word('change');
+    const name = this.ident();
+    if (!this.isW('by')) this.fail(`say who changes it: change ${name} by …`);
+    this.word('by');
+    const change: Change = { name, by: this.ident(), fields: [], loc };
+    if (this.optW('from')) change.from = this.ident();
+    if (this.optP(';')) {
+      if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message, or { field: value; }`);
+      return change;
+    }
+    change.fields = this.recordFields();
+    return change;
   }
 
   private recordFields(): { name: string; value: Expr }[] {
@@ -547,7 +571,7 @@ class Parser {
     while (!this.isP('}')) {
       const name = this.ident();
       this.punct(':');
-      fields.push({ name, value: this.expr() });
+      fields.push({ name, value: this.given() });
       if (!this.optP(';')) break;
     }
     this.punct('}');
@@ -615,15 +639,32 @@ class Parser {
       } else if (this.optW('wait')) {
         lines.push({ l: 'wait', over: this.expr() });
         this.punct(';');
-      } else lines.push({ l: 'new', instance: this.instance() });
+      } else if (this.optW('new')) lines.push({ l: 'new', instance: this.instance(true) });
+      else if (this.isW('change')) lines.push({ l: 'change', change: this.change() });
+      else if (this.current?.kind === 'name' && this.peek()?.kind === 'name') this.fail(`something new is written "new ${this.current.text} ${this.peek()!.text} …", and a change "change ${this.peek()!.text} by …"`);
+      else this.fail(`a story has messages (A -> Message() -> B), "new", "change" and "wait", not ${this.describe()}`);
     }
     this.punct('}');
     return { name, doc, start, after, every, until, lines, at };
   }
 
+  /** A value that a story or layout gives: `planSale(AfterReserve) = [4, 3]` says what it was made from, and what came out. */
+  private given(): Expr {
+    const start = this.i;
+    const value = this.expr();
+    if (!this.isP('=')) {
+      if (value.k === 'call' && !functions.has(value.fn)) this.fail(`${value.src} has no result; say what came out: ${value.src} = …`);
+      return value;
+    }
+    if (value.k !== 'call') this.fail('before "=" stands what made the value: planSale(AfterReserve) = 4');
+    if (functions.has(value.fn)) this.fail(`${value.fn} works out its result itself; give the function a name of its own`);
+    this.i++;
+    return this.node(start, { k: 'made', fn: value.fn, args: value.args, value: this.expr() });
+  }
+
   /** A value of a message; `10 Lamp.parts` is two values, the thing and how many. `10 Lamp` looks like `10 MWh` here: the model knows which it is. */
   private storyValue(): Expr[] {
-    const value = this.expr();
+    const value = this.given();
     if (value.k !== 'num' || this.current?.kind !== 'name') return [value];
     return [this.expr(), value];
   }

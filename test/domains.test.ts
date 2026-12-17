@@ -35,14 +35,14 @@ describe('battery trading: sun and battery behind one cable', () => {
   /** The balancer calls the last two quarters as well. */
   const calledToTheEnd = (text: string) => text.replace(/( *)story Day3Settlement/, `
     story LastCalls at 1d + 18h + 20min {
-      Activation ThirdCall { start: 1d + 18h + 30min; power: 1; }
+      new Activation ThirdCall { start: 1d + 18h + 30min; power: 1; }
       GridBalancer -> CallReserve(ThirdCall) -> Dispatcher
-      Schedule WithThirdCall;
+      new Schedule WithThirdCall;
       Dispatcher -> FollowSchedule(WithThirdCall) -> SiteController
       wait 15min;
-      Activation FourthCall { start: 1d + 18h + 45min; power: 1; }
+      new Activation FourthCall { start: 1d + 18h + 45min; power: 1; }
       GridBalancer -> CallReserve(FourthCall) -> Dispatcher
-      Schedule WithFourthCall;
+      new Schedule WithFourthCall;
       Dispatcher -> FollowSchedule(WithFourthCall) -> SiteController
     }
 $&`);
@@ -95,7 +95,7 @@ $&`);
   describe('an offer is checked against what is available, when it is made', () => {
     const complaints = (patch: (text: string) => string) => violated(evening(patch)).filter((v) => v.startsWith('Offered'));
     const reserve = (power: number) => (text: string) => text.replace('Reserve Evening { power: 1;', `Reserve Evening { power: ${power};`);
-    const auction = (power: string) => (text: string) => text.replace('[4, 4, 4, 4, 3, 3, 3, 3]; }', `${power}; }`);
+    const auction = (power: string) => (text: string) => text.replace('[4, 4, 4, 4, 3, 3, 3, 3];', `${power};`);
 
     test('what the dispatcher says is left', () => {
       const r = evening();
@@ -122,13 +122,24 @@ $&`);
     });
   });
 
+  test('a function that a story names: its sources are known, and the same gives the same', () => {
+    const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...r.model.findings.map((f) => f.detail), ...r.knowledgeViolations.flatMap((v) => v.problems)]; };
+    expect(odd(String)).toEqual([]);
+    // What the function is given is looked at, all of it.
+    expect(odd((text) => text.replace('reads: Availability, Reserve;', 'reads: Reserve;').replace('planSale(AfterReserve)', 'planSale(DayBefore)'))).toEqual(expect.arrayContaining([expect.stringMatching(/^must know Sun: makes Sale.power from Forecast/), expect.stringMatching(/^reads DayBefore.power/)]));
+    expect(odd((text) => text.replace('planSale(WithMoreSun)', 'planSale(AfterReserve)'))).toEqual(['planSale(AfterReserve) gave [4, 4, 4, 4, 3, 3, 3, 3] before, and now [0, 0, 0, 0, 1, 1, 1, 1]: it depends on something that is not named']);
+    expect(() => odd((text) => text.replace('planSale(WithMoreSun) = [0, 0, 0, 0, 1, 1, 1, 1]', 'planSale(WithMoreSun)'))).toThrow('planSale(WithMoreSun) has no result; say what came out: planSale(WithMoreSun) = …');
+    expect(() => odd((text) => text.replace('planSale(WithMoreSun) =', 'sum(WithMoreSun.power) ='))).toThrow('sum works out its result itself');
+    expect(() => odd((text) => text.replace('planSale(WithMoreSun) =', 'WithMoreSun ='))).toThrow('before "=" stands what made the value');
+  });
+
   test('a value given in a story is read by whoever works it out, and needs knowing like any other', () => {
     const outside = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`);
     const noLookup = (text: string) => offers('WithMoreSun.power')(text).replace('reads: Availability, Reserve;', 'reads: Reserve;');
     expect([...evening().usage.used.get('Trader')!.get('Availability')!]).toEqual(['Availability.power', 'Availability.energy']);
     // Told in a message, it need not be looked up; neither told nor looked up, it is a leak.
     expect(outside(noLookup)).toEqual([]);
-    expect(outside((text) => without(/ParkIsAvailable\(WithMoreSun/)(noLookup(text)))).toEqual(['Trader: reads WithMoreSun.power = [0, 0, 0, 0, 1, 1, 1, 1] MW, outside its knowledge']);
+    expect(outside((text) => without(/ParkIsAvailable\(WithMoreSun/)(noLookup(text)))).toEqual([expect.stringMatching(/^Trader: reads WithMoreSun.power = .*, outside its knowledge; reads WithMoreSun.energy/)]);
     expect(outside(without(/-> PricesPublished\(/))).toEqual([expect.stringContaining('BillingOffice: reads AuctionSale.price')]);
   });
 
@@ -137,7 +148,7 @@ $&`);
     story APartBreaksEarly at 1d + 15h + 1s {
       BigBattery -> breakPart(2)
       SiteController -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
-      Availability TooLate;
+      new Availability TooLate;
       Dispatcher -> ParkIsAvailable(TooLate) -> Trader
     }
 $&`));
@@ -281,12 +292,13 @@ describe('online shop', () => {
     const { r, status } = play('returns');
     expect(status('AnnStockShare', 'AnnPayment', 'AnnOrder', 'AnnParcel', 'AnnReturn')).toBe('Sold GivenBack Shipped CameBack Refunded');
     expect(r.messages[0].type).toBe('ReturnItem'); // it starts at the return
-    expect(r.messages.find((m) => m.type === 'ReturnMoney')!.payload.amount).toBe(180);
+    expect(r.messages.find((m) => m.type === 'ReturnMoney')!.payload.payment).toEqual({ ref: 'AnnPayment' });
+    expect(r.views.at(-1)!.state.get('AnnPayment')!.fields.total).toBe(180);
   });
 
   test('a refund that the provider never confirms is found by a constraint', () => {
     const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace(/ +PaymentProvider -> MoneyReturned.*\n/, ''));
-    expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnParcel']);
+    expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnOrderParcel']);
   });
 
   test('three people want two lamps: one pays, one never does, one gets that lamp and cancels', () => {

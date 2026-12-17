@@ -10,10 +10,10 @@ scenarios for "../shop.pulse" {
     Customer Cara;
 
     story Supply at 0s {
-      Product Lamp;
+      new Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
 
-      Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
@@ -21,18 +21,18 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
 
-      Cart CaraCart { customer: Cara; }
+      new Cart CaraCart { customer: Cara; }
       Cara -> AddToCart(CaraCart, Lamp) -> Checkout
       wait 1min;
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
-      Order CaraOrder { cart: CaraCart; address: caraHome; }
-      StockShare CaraStockShare { order: CaraOrder; }
+      new Order CaraOrder { cart: CaraCart; address: caraHome; }
+      new StockShare CaraStockShare { order: CaraOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout
       Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
 
-      Payment CaraPayment { order: CaraOrder; amount: CaraOrder.total; }
+      new Payment CaraPayment { order: CaraOrder; amount: CaraOrder.total; }
       Payments -> HoldMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(CaraOrder) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout
@@ -70,7 +70,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> SendInvoice(CaraOrder) -> Cara
       OrderDesk -> ShipOrder(CaraOrder) -> Warehouse
 
-      Parcel CaraParcel { order: CaraOrder; }
+      new Parcel CaraParcel { order: CaraOrder; }
       Warehouse -> BookDelivery(CaraParcel, CaraOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(CaraParcel) -> Cara
     }

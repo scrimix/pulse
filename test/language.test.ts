@@ -11,7 +11,7 @@ describe('Pulse language', () => {
   test('parses the furniture line: system, layout and scenarios', () => {
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
     expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
-    expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Moving', 'Storage', 'PlantStop'], writes: ['StoredPart'], reads: [] });
+    expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
     expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'Arrived', 'TransferDone', 'Ready', 'Deliver']);
     expect(model.findings).toEqual([]);
   });

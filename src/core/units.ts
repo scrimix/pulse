@@ -4,7 +4,7 @@
 
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, lineOf, type Model } from './model.ts';
+import { fieldType, givenIn, lineOf, type Model } from './model.ts';
 import { isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -266,11 +266,13 @@ class UnitCheck {
       if (story.every) this.give(story.every, { quantity: duration }, nothing());
       if (story.until) this.give(story.until, { quantity: moment }, nothing());
       for (const line of story.lines) {
-        if (line.l === 'new') { instance(line.instance); continue; }
+        const given = givenIn(model, line);
+        if (given) { instance(given); continue; }
+        if (line.l !== 'message' && line.l !== 'wait') continue;
         if (line.l === 'wait') { this.where = story.name; this.give(line.over, { quantity: duration }, nothing()); continue; }
         this.where = lineOf(story, line.at);
         const fields = model.messages.get(line.message)?.fields;
-        const fits = fields?.length === line.values.length;
+        const fits = (fields?.length ?? 0) >= line.values.length;
         line.values.forEach((value, k) => this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined));
       }
     }
@@ -281,9 +283,9 @@ class UnitCheck {
     const type = this.declared(field.type);
     const scope: Scope = { vars: new Map(), self };
     if (field.init) this.give(field.init, type, scope);
-    if (!field.mirrors) return;
-    if (type && 'map' in type) this.infer(field.mirrors, scope);
-    else this.give(field.mirrors, type, scope);
+    if (!field.replicaOf) return;
+    if (type && 'map' in type) this.infer(field.replicaOf, scope);
+    else this.give(field.replicaOf, type, scope);
   }
 
   /** A type that is written down: every name in it must mean something, or nothing about it is checked. */
@@ -333,6 +335,11 @@ class UnitCheck {
   private give(e: Expr, expected: Known, scope: Scope, what = ''): void {
     if (!expected) { this.infer(e, scope); return; }
     this.keep(e, expected);
+    if (e.k === 'made') {
+      e.args.forEach((arg) => this.infer(arg, scope));
+      this.give(e.value, expected, scope, what);
+      return;
+    }
     if (e.k === 'if') {
       this.infer(e.cond, scope);
       this.give(e.then, expected, scope, what);
@@ -440,6 +447,7 @@ class UnitCheck {
       }
       case 'record': e.fields.forEach((f) => one(f.value)); return undefined;
       case 'call': return this.call(e, scope);
+      case 'made': e.args.forEach(one); return one(e.value);
       default: return undefined;
     }
   }

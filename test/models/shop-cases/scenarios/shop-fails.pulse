@@ -10,10 +10,10 @@ scenarios for "../shop.pulse" {
     Customer Ann;
 
     story Supply at 0s {
-      Product Lamp;
+      new Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
 
-      Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
@@ -21,18 +21,18 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
 
-      Cart AnnCart { customer: Ann; }
+      new Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       wait 1min;
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      Order AnnOrder { cart: AnnCart; address: annHome; }
-      StockShare AnnStockShare { order: AnnOrder; }
+      new Order AnnOrder { cart: AnnCart; address: annHome; }
+      new StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      new Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
@@ -76,7 +76,7 @@ scenarios for "../shop.pulse" {
       OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
-      Parcel AnnParcel { order: AnnOrder; }
+      new Parcel AnnParcel { order: AnnOrder; }
       Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;

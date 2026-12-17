@@ -7,13 +7,24 @@
 // - Blocks written on one line (`device Rack { … }`) stay on one line while they fit; blocks written
 //   across lines stay expanded. Blank lines between items are kept (at most one).
 // - `key: a, b, c;` lists wrap like prose, continuation lines indented.
-// - Expressions break at `=>` / `or` / `and` (leading operator), after `forall … :`, after `let … in`,
-//   and inside brackets.
+// - Expressions break at the loosest operator first (`=>`, `or`, `and`, comparisons, `+ -`, `* /`; the
+//   operator leads the line), after `forall … :`, after `let … in` and before `else`. They break inside
+//   brackets only when a piece does not fit on a line of its own.
+// - `name: Type = value`, `target = value` and `let name = value` break after `=` when too long, and keep
+//   a line break there when the source has one. A `[…]` or `{…}` literal stays on the line of the `=`, and
+//   so does a single call `sum(…)` that would not fit on the next line either.
+// - Comments inside a `formula { … }` stay with the token they precede, or follow on its line.
 // - Rules (`Module: trigger => decision`) keep a line break before `=>` when the source has one;
 //   otherwise they break there only when too long. A long `on Message(…) when condition` breaks
 //   before `when`.
 
-import { isSign, lex, type Token as Tok } from './lexer.ts';
+import { isSign, lex, type Token } from './lexer.ts';
+
+interface Tok extends Token {
+  /** Comments inside a formula: on the lines before this token, and after it on its line. */
+  lead?: string[];
+  trail?: string;
+}
 
 export const formatWidth = 100;
 
@@ -54,7 +65,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after',
-  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'time', 'prefix', 'by', 'located', 'carries', 'outline', 'mirrors', 'emit',
+  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'time', 'prefix', 'by', 'located', 'carries', 'outline', 'replica', 'emit',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -70,8 +81,9 @@ interface Block {
   /** The source had a line break right after `{`. */
   multiline: boolean;
   items?: Item[];
-  /** A formula block: one expression. */
+  /** A formula block: one expression, and the comments on the lines after it. */
   expr?: Tok[];
+  tail?: string[];
 }
 
 class Structure {
@@ -167,16 +179,22 @@ class Structure {
     const multiline = first !== undefined && first.newlines > 0 && !isPunct(first, '}');
     let result: Block;
     if (expression) {
-      const start = this.i;
+      const expr: Tok[] = [];
+      let comments: string[] = [];
       let depth = 0;
       while (this.i < this.tokens.length && !(depth === 0 && isPunct(this.tokens[this.i], '}'))) {
-        const token = this.tokens[this.i];
-        if (token.kind === 'comment') this.fail('comments inside a formula are not supported by the formatter', token);
+        const token = this.tokens[this.i++];
+        if (token.kind === 'comment') {
+          if (token.newlines === 0 && expr.length && !comments.length) expr[expr.length - 1].trail = token.text;
+          else comments.push(token.text);
+          continue;
+        }
         if (token.kind === 'punct' && token.text in opens) depth++;
         if (token.kind === 'punct' && Object.values(opens).includes(token.text)) depth--;
-        this.i++;
+        expr.push(comments.length ? { ...token, lead: comments } : { ...token });
+        comments = [];
       }
-      result = { kind: 'block', multiline, expr: this.tokens.slice(start, this.i) };
+      result = { kind: 'block', multiline, expr, tail: comments };
     } else {
       result = { kind: 'block', multiline, items: this.items() };
     }
@@ -194,7 +212,12 @@ type Doc =
   | { t: 'line'; soft: boolean; hard: boolean }
   | { t: 'indent'; doc: Doc }
   | { t: 'group'; doc: Doc; broken: boolean }
-  | { t: 'fill'; parts: Doc[] };
+  | { t: 'fill'; parts: Doc[] }
+  /** After `=`: on the next line when it fits there whole, otherwise it starts on this line and breaks inside. */
+  | { t: 'hug'; doc: Doc; broken: boolean }
+  /** A comment on a line of its own (`lead`), or at the end of the line (`trail`). */
+  | { t: 'lead'; text: string }
+  | { t: 'trail'; text: string };
 
 const line: Doc = { t: 'line', soft: false, hard: false };
 const softline: Doc = { t: 'line', soft: true, hard: false };
@@ -215,8 +238,9 @@ function itemsDoc(items: Item[], separator: Doc): Doc {
 
 function blockDoc(block: Block): Doc {
   if (block.expr) {
-    const body = expression(block.expr);
-    return block.multiline
+    const tail = block.tail ?? [];
+    const body = [expression(block.expr), ...tail.map((text, k): Doc => (k || block.expr!.length ? [hardline, text] : text))];
+    return block.multiline || tail.length || block.expr.some(hasComment)
       ? ['{', indent([hardline, body]), hardline, '}']
       : group(['{', indent([line, body]), line, '}']);
   }
@@ -261,7 +285,8 @@ function nodeDoc(tokens: Tok[]): Doc {
 
 function entryDoc(tokens: Tok[], colon: number): Doc {
   const semicolon = isPunct(tokens[tokens.length - 1], ';');
-  const values = splitTop(tokens.slice(colon + 1, semicolon ? -1 : undefined), ',');
+  if (topLevel(tokens, (t) => isPunct(t, '=')) > colon) return expression(tokens);
+  const values = splitTop(tokens.slice(colon + 1, semicolon ? -1 : undefined), ',').pieces;
   const end = semicolon ? ';' : '';
   if (!values.length) return [inline(tokens.slice(0, colon)), ':', end];
   const contents = values.map((value, k): Doc => [inline(value), k < values.length - 1 ? ',' : end]);
@@ -278,64 +303,202 @@ function topLevel(tokens: Tok[], predicate: (token: Tok) => boolean): number {
   return -1;
 }
 
-/** Split at top-level (outside brackets) occurrences of a token. */
-function splitTop(tokens: Tok[], separator: string): Tok[][] {
+/** Split at top-level (outside brackets) occurrences of a separator. A separator at the end adds no piece. */
+function splitTop(tokens: Tok[], separator: string): { pieces: Tok[][]; separators: Tok[] } {
   const pieces: Tok[][] = [[]];
+  const separators: Tok[] = [];
   let depth = 0;
   for (const token of tokens) {
     if (token.kind === 'punct' && token.text in opens) depth++;
     if (token.kind === 'punct' && Object.values(opens).includes(token.text)) depth--;
-    if (depth === 0 && token.text === separator && (token.kind === 'punct' || token.kind === 'name')) pieces.push([]);
-    else pieces[pieces.length - 1].push(token);
+    if (depth === 0 && isPunct(token, separator)) {
+      separators.push(token);
+      pieces.push([]);
+    } else pieces[pieces.length - 1].push(token);
   }
-  return pieces[0].length || pieces.length > 1 ? pieces : [];
+  if (!pieces[pieces.length - 1].length) pieces.pop();
+  return { pieces, separators };
 }
 
+const hasComment = (token: Tok): boolean => Boolean(token.lead || token.trail);
+
+/** A token with its comments. */
+function printed(token: Tok): Doc {
+  if (!hasComment(token)) return token.text;
+  return [...(token.lead ?? []).map((text): Doc => ({ t: 'lead', text })), token.text, token.trail ? { t: 'trail', text: token.trail } : ''];
+}
+
+/** Lays out tokens with the comments around them left outside, so that these do not break the groups inside. */
+function around(tokens: Tok[], layout: (tokens: Tok[]) => Doc): Doc {
+  const lead = tokens[0]?.lead;
+  const trail = tokens[tokens.length - 1]?.trail;
+  if (!lead && !trail) return layout(tokens);
+  const bare = [...tokens];
+  bare[0] = { ...bare[0], lead: undefined };
+  bare[bare.length - 1] = { ...bare[bare.length - 1], trail: undefined };
+  return [(lead ?? []).map((text): Doc => ({ t: 'lead', text })), layout(bare), trail ? { t: 'trail', text: trail } : ''];
+}
+
+/** Binary operators, loosest first. */
+const logic = [['=>'], ['or'], ['and']];
+const arithmetic = [['==', '!=', '<', '<=', '>', '>=', '~='], ['+', '-'], ['*', '/']];
+/** Words that reach to the end of the expression: `forall x in S: a and b` is one operand. */
+const binders = new Set(['forall', 'exists', 'let', 'if']);
+/** Words that bind looser than comparisons and arithmetic, in steps (`move a to b over c + d`) and in `x in S`. */
+const looser = new Set(['when', 'on', 'after', 'move', 'wait', 'emit', 'to', 'over', 'along', 'by', 'at', 'from', 'replica', 'every', 'where', 'in', 'is']);
+
 /**
- * Expression layout without a grammar: quantifier headers, `let … in`, then the loosest of
- * `=>` / `or` / `and` at top level, then bracket groups.
+ * Expression layout without a full grammar: quantifier headers, `let … in`, `if … else`, `… = value`,
+ * then the loosest operator at top level, then bracket groups.
  */
 function expression(tokens: Tok[]): Doc {
-  if (!tokens.length) return '';
-  const semicolon = isPunct(tokens[tokens.length - 1], ';');
-  if (semicolon) return [expression(tokens.slice(0, -1)), ';'];
+  return tokens.length ? around(tokens, bareExpression) : '';
+}
+
+function bareExpression(tokens: Tok[]): Doc {
+  if (isPunct(tokens[tokens.length - 1], ';')) return [expression(tokens.slice(0, -1)), ';'];
   // `forall x in S: …`, and the `x in S: …` of a `map(…)`.
   if (isName(tokens[0], 'forall') || isName(tokens[0], 'exists') || (isName(tokens[0]) && isName(tokens[1], 'in'))) {
     const colon = topLevel(tokens, (t) => isPunct(t, ':'));
     if (colon > 0 && colon < tokens.length - 1) {
       return group([inline(tokens.slice(0, colon + 1)), indent([line, expression(tokens.slice(colon + 1))])]);
     }
+    // `exists x in S where c`, and the `x in S where c` of a `count(…)`.
+    const where = topLevel(tokens, (t) => isName(t, 'where'));
+    if (colon < 0 && where > 0) {
+      return group([inline(tokens.slice(0, where)), indent([line, printed(tokens[where]), ' ', expression(tokens.slice(where + 1))])]);
+    }
   }
-  if (isName(tokens[0], 'let')) {
-    const body = topLevel(tokens, (t) => isName(t, 'in'));
-    if (body > 0) return group([expression(tokens.slice(0, body)), ' in', line, expression(tokens.slice(body + 1))]);
+  if (isName(tokens[0], 'let') && letBody(tokens) > 0) return letDoc(tokens);
+  if (isName(tokens[0], 'if')) return ifDoc(tokens);
+  const equals = topLevel(tokens, (t) => isPunct(t, '='));
+  if (equals > 0) return assignment(tokens, equals);
+  // `name: value`, in the brackets of a message or a record.
+  if (isName(tokens[0]) && isPunct(tokens[1], ':') && tokens.length > 2) {
+    return [inline(tokens.slice(0, 2)), ' ', indent(expression(tokens.slice(2)))];
   }
-  for (const op of ['=>', 'or', 'and']) {
-    const pieces = operands(tokens, op);
+  const binder = topLevel(tokens, (t) => t.kind === 'name' && binders.has(t.text));
+  const unbound = binder < 0 ? tokens : tokens.slice(0, binder);
+  const isStep = topLevel(unbound, (t) => isPunct(t, '->') || (t.kind === 'name' && looser.has(t.text))) >= 0;
+  for (const ops of isStep ? logic : [...logic, ...arithmetic]) {
+    const { pieces, operators } = operands(tokens, ops);
     if (pieces.length > 1 && pieces.every((piece) => piece.length)) {
-      const item = (piece: Tok[]) => indent(expression(piece));
-      return group(pieces.map((piece, k) => (k ? [line, `${op} `, item(piece)] : expression(piece))));
+      return group(pieces.map((piece, k) => (k
+        ? [line, printed(operators[k - 1]), ' ', indent(expression(piece))]
+        : expression(piece))));
     }
   }
   return inline(tokens);
 }
 
-/**
- * Operands of a top-level operator. A quantifier or `let` operand reaches to the end of the
- * expression (`forall x in S: a and b` is one operand), so later separators stay inside it.
- */
-function operands(tokens: Tok[], op: string): Tok[][] {
+/** `head = value`, with the `from …` or `replica of …` that can follow the value of a field. */
+function assignment(tokens: Tok[], equals: number): Doc {
+  const head = [inline(tokens.slice(0, equals)), ' ', printed(tokens[equals])];
+  const rest = tokens.slice(equals + 1);
+  if (!rest.length) return head;
+  const suffix = topLevel(rest, (t) => isName(t, 'from') || isName(t, 'replica'));
+  const value = suffix > 0 ? rest.slice(0, suffix) : rest;
+  const body = suffix > 0 ? group([expression(value), line, inline(rest.slice(suffix))]) : expression(value);
+  if (rest[0].newlines > 0) return group([head, indent([hardline, body])]);
+  const isLiteral = (isPunct(value[0], '[') || isPunct(value[0], '{')) && closing(value, 0) === value.length - 1;
+  if (isLiteral) return [head, ' ', body];
+  const isCall = isName(value[0]) && isPunct(value[1], '(') && closing(value, 1) === value.length - 1;
+  return isCall && suffix <= 0 ? [head, { t: 'hug', doc: body, broken: false }] : group([head, indent([line, body])]);
+}
+
+/** The `in` that ends the value of the `let` at the start; a quantifier or `let` in the value has its own. */
+function letBody(tokens: Tok[]): number {
+  let own = 0;
+  return topLevel(tokens, (token) => {
+    if (token !== tokens[0] && ['forall', 'exists', 'let'].some((word) => isName(token, word))) own++;
+    return isName(token, 'in') && own-- === 0;
+  });
+}
+
+/** `let a = … in let b = … in …`: each `let` on its own line when they do not all fit on one. */
+function letDoc(tokens: Tok[]): Doc {
+  const docs: Doc[] = [];
+  let rest = tokens;
+  while (isName(rest[0], 'let')) {
+    const body = letBody(rest);
+    if (body < 0) break;
+    docs.push(around(rest.slice(0, body), bareLet), ' ', printed(rest[body]), line);
+    rest = rest.slice(body + 1);
+  }
+  return group([docs, expression(rest)]);
+}
+
+function bareLet(tokens: Tok[]): Doc {
+  const equals = topLevel(tokens, (t) => isPunct(t, '='));
+  return equals > 0 ? assignment(tokens, equals) : inline(tokens);
+}
+
+/** `if a then b else if c then d else e`: a line for each `else` when they do not all fit on one. */
+function ifDoc(tokens: Tok[]): Doc {
+  const branches: Doc[] = [];
+  let rest = tokens;
+  while (rest.length) {
+    const start = isName(rest[0], 'else') ? 1 : 0;
+    // An `if` inside the condition or the value has its own `then` and `else`.
+    const end = isName(rest[start], 'if') ? ownWord(rest, start + 1, 'else') : rest.length;
+    branches.push(around(rest.slice(0, end), branchDoc));
+    rest = rest.slice(end);
+  }
+  return group(join(line, branches));
+}
+
+/** `if a then b`, `else if a then b` or `else b`. */
+function branchDoc(tokens: Tok[]): Doc {
+  const start = isName(tokens[0], 'else') ? 1 : 0;
+  const prefix: Doc[] = start ? [printed(tokens[0])] : [];
+  if (!isName(tokens[start], 'if')) return group([prefix, indent([line, expression(tokens.slice(start))])]);
+  const then = ownWord(tokens, start + 1, 'then');
+  const condition = [prefix, start ? ' ' : '', printed(tokens[start]), ' ', indent(expression(tokens.slice(start + 1, then)))];
+  if (then === tokens.length) return condition;
+  return group([condition, ' ', printed(tokens[then]), indent([line, expression(tokens.slice(then + 1))])]);
+}
+
+/** Where the `then` or `else` of an `if` is, from just after the `if`; the end when there is none. */
+function ownWord(tokens: Tok[], from: number, word: 'then' | 'else'): number {
+  let nested = 0;
+  const found = topLevel(tokens.slice(from), (token) => {
+    if (isName(token, 'if')) nested++;
+    if (nested === 0) return isName(token, word);
+    if (isName(token, 'else')) nested--;
+    return false;
+  });
+  return found < 0 ? tokens.length : from + found;
+}
+
+/** Operands of the top-level operators of one level. */
+function operands(tokens: Tok[], ops: string[]): { pieces: Tok[][]; operators: Tok[] } {
   const pieces: Tok[][] = [[]];
+  const operators: Tok[] = [];
   let depth = 0;
-  for (const token of tokens) {
-    const current = pieces[pieces.length - 1];
-    const binder = isName(current[0], 'forall') || isName(current[0], 'exists') || isName(current[0], 'let');
+  let bound = false;
+  tokens.forEach((token, k) => {
     if (token.kind === 'punct' && token.text in opens) depth++;
     if (token.kind === 'punct' && Object.values(opens).includes(token.text)) depth--;
-    if (depth === 0 && !binder && token.text === op && (token.kind === 'punct' || token.kind === 'name')) pieces.push([]);
-    else current.push(token);
+    if (depth === 0 && token.kind === 'name' && binders.has(token.text)) bound = true;
+    const splits = depth === 0 && !bound && ops.includes(token.text) && (token.kind === 'punct' || token.kind === 'name')
+      && !isSign(token, tokens[k - 1]);
+    if (splits) {
+      operators.push(token);
+      pieces.push([]);
+    } else pieces[pieces.length - 1].push(token);
+  });
+  return { pieces, operators };
+}
+
+/** Index of the bracket that closes the one at `open`. */
+function closing(tokens: Tok[], open: number): number {
+  let depth = 0;
+  for (let k = open; k < tokens.length; k++) {
+    if (tokens[k].kind !== 'punct') continue;
+    if (tokens[k].text in opens) depth++;
+    if (Object.values(opens).includes(tokens[k].text) && --depth === 0) return k;
   }
-  return pieces;
+  return tokens.length;
 }
 
 function needsSpace(previous: Tok, next: Tok): boolean {
@@ -357,33 +520,23 @@ function inline(tokens: Tok[]): Doc {
     const token = tokens[k];
     if (previous && needsSpace(previous, token) && !isSign(previous, tokens[k - 2])) docs.push(' ');
     if (token.kind === 'punct' && token.text in opens) {
-      const closeText = opens[token.text];
-      let depth = 0;
-      let close = k;
-      for (; close < tokens.length; close++) {
-        const t = tokens[close];
-        if (t.kind === 'punct' && t.text in opens) depth++;
-        if (t.kind === 'punct' && Object.values(opens).includes(t.text) && --depth === 0) break;
-      }
-      const inner = tokens.slice(k + 1, close);
-      const separator = token.text === '{' ? ';' : ',';
-      const pieces = splitTop(inner, separator).filter((piece) => piece.length);
-      const trailing = token.text === '{' && isPunct(inner[inner.length - 1], ';');
-      if (!pieces.length) docs.push(token.text + closeText);
-      else if (token.text === '{') {
-        docs.push(group(['{', indent([line, join([';', line], pieces.map(expression)), trailing ? ';' : '']), line, '}']));
-      } else if (token.text === '[' && pieces.every((piece) => piece.length === 1)) {
+      const close = closing(tokens, k);
+      const [open, end] = [printed(token), tokens[close] ? printed(tokens[close]) : opens[token.text]];
+      const { pieces, separators } = splitTop(tokens.slice(k + 1, close), token.text === '{' ? ';' : ',');
+      const separated = (layout: (piece: Tok[]) => Doc) => pieces.map((piece, n): Doc => [layout(piece), separators[n] ? printed(separators[n]) : '']);
+      if (!pieces.length) docs.push(open, end);
+      else if (token.text === '[' && pieces.every((piece) => piece.length === 1) && !tokens.slice(k, close).some(hasComment)) {
         // A list of plain words fills its lines.
-        const words = pieces.map((piece, n): Doc => [inline(piece), n < pieces.length - 1 ? separator : '']);
-        docs.push(group(['[', indent([softline, { t: 'fill', parts: join(line, words) }]), softline, ']']));
+        docs.push(group([open, indent([softline, { t: 'fill', parts: join(line, separated(inline)) }]), softline, end]));
       } else {
-        docs.push(group([token.text, indent([softline, join([separator, line], pieces.map(expression))]), softline, closeText]));
+        const edge = token.text === '{' ? line : softline;
+        docs.push(group([open, indent([edge, join(line, separated(expression))]), edge, end]));
       }
       previous = tokens[close] ?? token;
       k = close;
       continue;
     }
-    docs.push(token.text);
+    docs.push(printed(token));
     previous = token;
   }
   return docs;
@@ -399,7 +552,8 @@ function propagateBreaks(doc: Doc): boolean {
     case 'line': return doc.hard;
     case 'indent': return propagateBreaks(doc.doc);
     case 'fill': return doc.parts.map(propagateBreaks).some(Boolean);
-    case 'group': {
+    case 'lead': case 'trail': return true;
+    case 'group': case 'hug': {
       const hard = propagateBreaks(doc.doc);
       if (hard) doc.broken = true;
       return hard;
@@ -421,7 +575,11 @@ function fits(next: Command, rest: Command[], width: number): boolean {
     else if (Array.isArray(doc)) for (let k = doc.length - 1; k >= 0; k--) stack.push([ind, mode, doc[k]]);
     else if (doc.t === 'indent') stack.push([ind + 2, mode, doc.doc]);
     else if (doc.t === 'group') stack.push([ind, doc.broken ? 'break' : mode, doc.doc]);
-    else if (doc.t === 'fill') for (let k = doc.parts.length - 1; k >= 0; k--) stack.push([ind, mode, doc.parts[k]]);
+    else if (doc.t === 'hug') {
+      width -= 1;
+      stack.push([ind, mode, doc.doc]);
+    } else if (doc.t === 'fill') for (let k = doc.parts.length - 1; k >= 0; k--) stack.push([ind, mode, doc.parts[k]]);
+    else if (doc.t === 'lead' || doc.t === 'trail') return true;
     else if (mode === 'break' || doc.hard) return true;
     else if (!doc.soft) width -= 1;
   }
@@ -432,12 +590,32 @@ function render(doc: Doc, width: number): string {
   propagateBreaks(doc);
   const out: string[] = [];
   let pos = 0;
+  /** Nothing is on this line yet. */
+  let empty = true;
+  /** The line ends with a comment, so nothing more can come on it. */
+  let closed = false;
+  const write = (text: string) => {
+    out.push(text);
+    pos += text.length;
+    if (text) empty = false;
+  };
+  const newline = (ind: number) => {
+    while (out.length && / +$/.test(out[out.length - 1])) {
+      out[out.length - 1] = out[out.length - 1].replace(/ +$/, '');
+      if (out[out.length - 1]) break;
+      out.pop();
+    }
+    out.push('\n' + ' '.repeat(ind));
+    pos = ind;
+    empty = true;
+    closed = false;
+  };
   const commands: Command[] = [[0, 'break', doc]];
   while (commands.length) {
     const [ind, mode, d] = commands.pop()!;
     if (typeof d === 'string') {
-      out.push(d);
-      pos += d.length;
+      if (closed && d.trim()) newline(ind);
+      if (!closed) write(empty ? d.trimStart() : d);
       continue;
     }
     if (Array.isArray(d)) {
@@ -455,17 +633,28 @@ function render(doc: Doc, width: number): string {
         break;
       }
       case 'line':
-        if (mode === 'flat' && !d.hard) {
-          if (!d.soft) { out.push(' '); pos += 1; }
+        if (mode === 'flat' && !d.hard && !closed) {
+          if (!d.soft) write(' ');
           break;
         }
-        while (out.length && / +$/.test(out[out.length - 1])) {
-          out[out.length - 1] = out[out.length - 1].replace(/ +$/, '');
-          if (out[out.length - 1]) break;
-          out.pop();
-        }
-        out.push('\n' + ' '.repeat(ind));
-        pos = ind;
+        newline(ind);
+        break;
+      case 'hug': {
+        const here = mode === 'flat' || (!d.broken && fits([ind, 'flat', d.doc], commands, width - pos - 1));
+        if (!here && !d.broken && fits([ind + 2, 'flat', d.doc], commands, width - ind - 2)) {
+          newline(ind + 2);
+          commands.push([ind + 2, 'flat', d.doc]);
+        } else commands.push([ind, here ? 'flat' : 'break', [' ', d.doc]]);
+        break;
+      }
+      case 'lead':
+        if (!empty) newline(ind);
+        write(d.text);
+        newline(ind);
+        break;
+      case 'trail':
+        write(` ${d.text}`);
+        closed = true;
         break;
       case 'fill': {
         const [content, separator] = d.parts;

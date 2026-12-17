@@ -7,7 +7,7 @@ layout Shop {
 
     Catalog at (25, 75);
 
-    Payments at (58, 18);
+    Payments at (58, 17);
     Checkout at (29, 8);
     OrderDesk at (55, 49);
     ReturnsDesk at (83, 53);

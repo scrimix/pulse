@@ -127,9 +127,11 @@ describe('units', () => {
     expect(simulate(model).messages[0].payload).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
   });
 
-  test('a message is kept in the field of the same measure', () => {
-    expect(findings({ fields: 'left: MWh from Reading;', lines: 'A -> Reading(Big, 1, now()) -> B' })).toEqual([]);
-    expect(findings({ fields: 'left: MW from Reading;', lines: 'A -> Reading(Big, 1, now()) -> B' })).toEqual(['Reading carries no values it could keep; one is needed']);
+  test('a value is kept by its name or the one that is written, never because the type fits', () => {
+    const kept = (field: string) => findings({ fields: field, lines: 'A -> Reading(Big, 1, now()) -> B' });
+    expect(kept('left: MWh from Reading;')).toEqual([expect.stringMatching(/^Reading has no left, only battery, .*; write which one it keeps: from Reading\.…$/)]);
+    expect(kept('left: MWh from Reading.charge;')).toEqual([]);
+    expect(kept('left: MW from Reading.charge;')).toEqual(['Reading.charge is of another type']);
   });
 
   test('the report shows units, and formatting keeps them', () => {

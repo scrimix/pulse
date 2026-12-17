@@ -13,21 +13,23 @@ scenarios for "../shop.pulse" {
     Stock LampStock { product: Lamp; supplied: [10]; }
     Stock ChairStock { product: Chair; supplied: [3]; }
     StockShare AnnStockShare { order: AnnOrder; status: Sold; }
-    Payment AnnPayment { order: AnnOrder; amount: 180; status: Taken; }
-    Parcel AnnParcel { order: AnnOrder; status: Delivered; }
+    Payment AnnPayment { total: 180; status: Taken; }
+    OrderPayment AnnOrderPayment { order: AnnOrder; payment: AnnPayment; }
+    Parcel AnnParcel { status: Delivered; }
+    OrderParcel AnnOrderParcel { order: AnnOrder; parcel: AnnParcel; }
 
     story SendBack at 10h {
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
 
-      Return AnnReturn { order: AnnOrder; }
+      new Return AnnReturn by ReturnsDesk from ReturnItem;
       ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
       Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
       wait 3d;
       DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
       Warehouse -> RefundDue(AnnOrder, "returned") -> ReturnsDesk
       ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
-      Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      PaymentProvider -> MoneyReturned(AnnOrder) -> Payments
+      Payments -> ReturnMoney(AnnPayment) -> PaymentProvider
+      PaymentProvider -> MoneyReturned(AnnPayment) -> Payments
       Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
       ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "returned") -> Ann
     }

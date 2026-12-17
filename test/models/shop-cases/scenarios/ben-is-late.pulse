@@ -12,10 +12,10 @@ scenarios for "../shop.pulse" {
     Customer Ben;
 
     story Supply at 0s {
-      Product Lamp;
+      new Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
 
-      Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(1 Lamp) -> Warehouse
     }
 
@@ -23,18 +23,18 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
 
-      Cart AnnCart { customer: Ann; }
+      new Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       wait 1min;
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      Order AnnOrder { cart: AnnCart; address: annHome; }
-      StockShare AnnStockShare { order: AnnOrder; }
+      new Order AnnOrder { cart: AnnCart; address: annHome; }
+      new StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      new Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
@@ -47,13 +47,13 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      Cart BenCart { customer: Ben; }
+      new Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       wait 1min;
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
-      Order BenOrder { cart: BenCart; address: benHome; }
-      StockShare BenStockShare { order: BenOrder; }
+      new Order BenOrder { cart: BenCart; address: benHome; }
+      new StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> SoldOut(BenOrder) -> Checkout
       Checkout -> OrderRefused(BenOrder, "sold out") -> Ben, OrderDesk
@@ -72,17 +72,17 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      Cart BenNewCart { customer: Ben; }
+      new Cart BenNewCart { customer: Ben; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
       Ben -> PlaceOrder(BenNewCart, benHome) -> Checkout
 
-      Order BenNewOrder { cart: BenNewCart; address: benHome; }
-      StockShare BenNewStockShare { order: BenNewOrder; }
+      new Order BenNewOrder { cart: BenNewCart; address: benHome; }
+      new StockShare BenNewStockShare { order: BenNewOrder; }
       Checkout -> ReserveItems(BenNewOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
       Checkout -> AskForPayment(BenNewOrder, BenNewOrder.total) -> Payments
 
-      Payment BenNewPayment { order: BenNewOrder; amount: BenNewOrder.total; }
+      new Payment BenNewPayment { order: BenNewOrder; amount: BenNewOrder.total; }
       Payments -> HoldMoney(BenNewOrder, BenNewPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
       Payments -> PaymentSecured(BenNewOrder) -> Checkout
@@ -102,10 +102,10 @@ scenarios for "../shop.pulse" {
     Customer Ben;
 
     story Supply at 0s {
-      Product Lamp;
+      new Product Lamp;
       Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
 
-      Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
     }
 
@@ -113,18 +113,18 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      Cart BenCart { customer: Ben; }
+      new Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       wait 1min;
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
-      Order BenOrder { cart: BenCart; address: benHome; }
-      StockShare BenStockShare { order: BenOrder; }
+      new Order BenOrder { cart: BenCart; address: benHome; }
+      new StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
       Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
 
-      Payment BenPayment { order: BenOrder; amount: BenOrder.total; }
+      new Payment BenPayment { order: BenOrder; amount: BenOrder.total; }
       Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
       PaymentProvider -> HoldRefused(BenOrder, "not enough money") -> Payments
       Payments -> PaymentFailed(BenOrder) -> Ben

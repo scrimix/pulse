@@ -13,6 +13,8 @@ export type Expr = (
   | { k: 'member'; target: Expr; field: string }
   | { k: 'index'; target: Expr; index: Expr }
   | { k: 'call'; fn: string; args: Expr[] }
+  /** `planSale(AfterReserve) = [4, 3]`: in a story, what was made from what; how is left open. */
+  | { k: 'made'; fn: string; args: Expr[]; value: Expr }
   | { k: 'unary'; op: '-' | 'not'; e: Expr }
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }
@@ -59,11 +61,11 @@ export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at:
 
 /** `key` marks the field that identifies a record type's values (a spec's article number). */
 /**
- * `mirrors e`: the field is a module's copy of a world value. For a map field, each entry's value
- * copies `e` with `key` bound to the entry's key (`state at: map Part to Location mirrors key.location`).
+ * `replica of e`: the field is a module's copy of a world value. For a map field, each entry's value
+ * copies `e` with `key` bound to the entry's key (`state at: map Part to Location replica of key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, written by nobody. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; key?: boolean; init?: Expr; mirrors?: Expr; /** `from Message, …`: the field keeps the value of its type that these messages carry (a list collects). */ from?: string[]; at: SourceLocation }
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; /** `from Message, …`: the field keeps the value of its name that these messages carry (a list collects). */ from?: string[]; /** `from SupplyDelivered.quantity`: which value, where it has another name, by message. */ picks?: Record<string, string>; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
@@ -97,11 +99,18 @@ export interface Instance {
   /** Declared inside the layout's `map` (node instances are, everything else is not). */
   inMap?: boolean;
   name: string;
+  /** `Payment DanPayment by Payments`: who makes it, in a story. */
+  by?: string;
+  /** `Product Lamp by Catalog from AddProduct`: the message it is made out of. Its fields kept `from` that message get their values. */
+  from?: string;
   at?: Expr;
   in?: Expr;
   fields: { name: string; value: Expr }[];
   loc: SourceLocation;
 }
+
+/** What a story says happens to a thing that is there. `by`, `from` and `fields` are as for a new one. */
+export interface Change { name: string; by: string; from?: string; fields: { name: string; value: Expr }[]; loc: SourceLocation }
 
 /** `a, b -> c, d by device;` in a layout `map`: device moves things from each `from` to each `to`. */
 export interface Edge { from: Expr[]; to: Expr[]; by: Expr; src: string; at: SourceLocation }
@@ -118,13 +127,15 @@ export interface LayoutFile {
 }
 
 /**
- * One line of a story: a message (or, to a device, one of its actions) with its values, time passing, or
- * something new coming into being. A message without receivers is an action the device does unasked.
+ * One line of a story: a message (or, to a device, one of its actions) with its values, time passing,
+ * something new coming into being, or something changing. A message without receivers is an action the device does unasked.
  */
 export type StoryLine =
   | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation; /** As for its story. */ file?: string }
   | { l: 'wait'; over: Expr }
-  | { l: 'new'; instance: Instance };
+  | { l: 'new'; instance: Instance }
+  /** `change Lamp by Catalog from ChangeProduct;`: the same thing, with other values. */
+  | { l: 'change'; change: Change };
 
 /**
  * `story Name at t [every p [until u]] { … }`: messages in order, on the story's own clock, again after each p, the last time at u.

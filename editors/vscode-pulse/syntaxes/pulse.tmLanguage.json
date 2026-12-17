@@ -17,6 +17,9 @@
           "include": "#strings"
         },
         {
+          "include": "#story"
+        },
+        {
           "include": "#declarations"
         },
         {
@@ -77,7 +80,18 @@
       "comment": "Block headers: `entity Part {`, `module Warehouse {`, `scenario X {`.",
       "patterns": [
         {
-          "match": "\\b(system|layout|module|device)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(module)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.module.pulse"
+            },
+            "2": {
+              "name": "entity.name.class.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(system|layout|device)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.module.pulse"
@@ -243,7 +257,7 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(story|when|on|at|after|run|until|from|every|emit|move|to|along|over|wait|abort|extends|id|mirrors|holds|many|by|located|carries|map|diagram|outline|key)\\b"
+          "match": "\\b(story|when|on|at|after|run|until|from|every|emit|move|to|along|over|wait|abort|extends|id|replica|holds|many|by|located|carries|map|diagram|outline|key)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",
@@ -350,6 +364,286 @@
           "name": "variable.other.property.pulse"
         }
       }
+    },
+    "story": {
+      "comment": "Story lines: things are blue where their place says so; who acts may be a module or a thing, and extension.js knows which.",
+      "patterns": [
+        {
+          "begin": "^\\s*(new)\\s+([A-Z][A-Za-z0-9_]*)\\s+([A-Z][A-Za-z0-9_]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.pulse"
+            },
+            "2": {
+              "name": "entity.name.type.pulse"
+            },
+            "3": {
+              "name": "variable.other.constant.pulse"
+            }
+          },
+          "end": "(?<=\\})|;|(?=\\})",
+          "patterns": [
+            {
+              "match": "\\b(by)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "include": "#arguments"
+                },
+                {
+                  "include": "#story-values"
+                },
+                {
+                  "include": "#punctuation"
+                }
+              ]
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#story-values"
+            }
+          ]
+        },
+        {
+          "begin": "^\\s*(change)\\s+([A-Z][A-Za-z0-9_]*)(?=\\s+by\\b)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.pulse"
+            },
+            "2": {
+              "name": "variable.other.constant.pulse"
+            }
+          },
+          "end": "(?<=\\})|;|(?=\\})",
+          "patterns": [
+            {
+              "match": "\\b(by)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "include": "#arguments"
+                },
+                {
+                  "include": "#story-values"
+                },
+                {
+                  "include": "#punctuation"
+                }
+              ]
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#story-values"
+            }
+          ]
+        },
+        {
+          "begin": "^\\s*([A-Z][A-Za-z0-9_]*)\\s+([A-Z][A-Za-z0-9_]*)(?=\\s*(\\{|;|at\\b|in\\b))",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.type.pulse"
+            },
+            "2": {
+              "name": "variable.other.constant.pulse"
+            }
+          },
+          "end": "(?<=\\})|;|(?=\\})",
+          "patterns": [
+            {
+              "match": "\\b(by)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.control.pulse"
+                },
+                "2": {
+                  "name": "entity.name.type.pulse"
+                }
+              }
+            },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "include": "#arguments"
+                },
+                {
+                  "include": "#story-values"
+                },
+                {
+                  "include": "#punctuation"
+                }
+              ]
+            },
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#story-values"
+            }
+          ]
+        },
+        {
+          "match": "^\\s*([A-Z][A-Za-z0-9_]*)\\s*(->)(?=\\s*[A-Z][A-Za-z0-9_]*\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.pulse"
+            },
+            "2": {
+              "name": "keyword.operator.arrow.pulse"
+            }
+          }
+        },
+        {
+          "begin": "(?<=->)\\s*([A-Z][A-Za-z0-9_]*)\\s*(?=\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.type.pulse"
+            }
+          },
+          "end": "(?<=\\))",
+          "patterns": [
+            {
+              "include": "#story-call"
+            }
+          ]
+        },
+        {
+          "begin": "(?<=\\))\\s*(->)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.operator.arrow.pulse"
+            }
+          },
+          "end": "$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+              "name": "entity.name.type.pulse"
+            },
+            {
+              "include": "#punctuation"
+            }
+          ]
+        },
+        {
+          "match": "\\b(by)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.pulse"
+            },
+            "2": {
+              "name": "entity.name.type.pulse"
+            }
+          }
+        }
+      ]
+    },
+    "story-call": {
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        {
+          "include": "#story-values"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ]
+    },
+    "story-values": {
+      "patterns": [
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#story-call"
+        },
+        {
+          "include": "#member-access"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#literals"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+          "name": "variable.other.constant.pulse"
+        },
+        {
+          "include": "#identifiers"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
     }
   }
 }

@@ -20,9 +20,8 @@ system BatteryTrading {
       // Out of the battery; below zero it is charging.
       state power: MW = 0;
       // Until it is empty, or full when charging; a week when it stands still.
-      timeLeft: Duration = if power == 0 then 7d else (
-          if power > 0 then charge else charge - capacity
-        ) / power;
+      timeLeft: Duration =
+        if power == 0 then 7d else (if power > 0 then charge else charge - capacity) / power;
 
       // Goes on until the next command, or until it is empty or full.
       action run(wanted: MW) {
@@ -56,16 +55,15 @@ system BatteryTrading {
       solar: SolarPark;
       limit: MW;
       // What the panels last said they give.
-      sun: MW from SunReading mirrors solar.power;
+      sun: MW from SunReading replica of solar.power;
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, last(map(s in Schedule: s.output))) - sun;
     }
     // What should go out through the connection: all that is sold and called when it is made. The last one counts.
     entity Schedule {
       state start: Time = first(map(p in Position: p.start));
-      state power: list MW = map(
-          p in Position: p.sold + sum(a in Activation where a.start == p.start: a.power)
-        );
+      state power: list MW =
+        map(p in Position: p.sold + sum(a in Activation where a.start == p.start: a.power));
       output: MW = power[floor((now() - start) / 15min)];
     }
 
@@ -74,15 +72,18 @@ system BatteryTrading {
       battery: id Battery;
       charge: MWh from ChargeReading;
       readAt: Time from ChargeReading;
-      canGive: MW from PowerIsLimited mirrors battery.canGive;
+      canGive: MW from PowerIsLimited replica of battery.canGive;
       // At the end of each delivery period, if the sun is as forecast and all reserve is called.
       chargeLeft: list MWh = map(
-          p in Position:
-            charge + sum(c in Charging: c.stillToCome) - sum(
+        p in Position:
+          charge
+          + sum(c in Charging: c.stillToCome)
+          - sum(
               q in Position where q.start + 15min > readAt and q.start <= p.start:
                 q.sold + q.reserved - last(map(f in Forecast: f.power))[q.number]
-            ) * 15min
-        );
+            )
+            * 15min
+      );
     }
     // Sun to be stored before the evening; what is sold the day before counts on it.
     entity Charging {
@@ -91,8 +92,8 @@ system BatteryTrading {
       end: Time;
       power: MW;
       stillToCome: MWh = sum(
-          b in KnownBattery where b.battery == battery: power * max(0, end - max(b.readAt, start))
-        );
+        b in KnownBattery where b.battery == battery: power * max(0, end - max(b.readAt, start))
+      );
     }
 
     message SunReading { connection: id Connection; sun: MW; }
@@ -115,12 +116,14 @@ system BatteryTrading {
     entity Availability {
       // What sun and battery can give in each delivery period, at most what the cable carries, less what is sold and reserved.
       state power: list MW = map(
-          p in Position:
-            min(
-              last(map(c in Connection: c.limit)),
-              last(map(f in Forecast: f.power))[p.number] + last(map(b in KnownBattery: b.canGive))
-            ) - p.sold - p.reserved
-        );
+        p in Position:
+          min(
+            last(map(c in Connection: c.limit)),
+            last(map(f in Forecast: f.power))[p.number] + last(map(b in KnownBattery: b.canGive))
+          )
+          - p.sold
+          - p.reserved
+      );
       // What is left for the whole evening.
       state energy: MWh = last(last(map(b in KnownBattery: b.chargeLeft)));
     }
@@ -185,9 +188,9 @@ system BatteryTrading {
       number: Number = count(p in Position where p.start < start);
       sold: MW = sum(s in Sale where s.status == Made: s.power[number]);
       reserved: MW = sum(
-          r in Reserve where r.status == Ordered and r.start <= start and start < r.end:
-            if r.lostFrom != none and r.lostFrom <= start then r.power - r.lost else r.power
-        );
+        r in Reserve where r.status == Ordered and r.start <= start and start < r.end:
+          if r.lostFrom != none and r.lostFrom <= start then r.power - r.lost else r.power
+      );
     }
 
     // Counts what goes out through the connection.
@@ -212,10 +215,13 @@ system BatteryTrading {
       metered: MWh = last(map(l in MeterLog: l.energy))[position.number];
       missing: MWh = if metered == none then 0 else max(0, promised - metered);
       // Reserve that was taken back, and what was called and did not come.
-      reserveMissing: MW * h = sum(
+      reserveMissing: MW * h =
+        sum(
           r in Reserve where r.lostFrom != none and r.lostFrom <= position.start and position.start < r.end:
             r.lost
-        ) * 15min + min(missing, called * 15min);
+        )
+        * 15min
+        + min(missing, called * 15min);
     }
 
     message MeterReading { meter: id Meter; energy: MWh; }
@@ -230,17 +236,13 @@ system BatteryTrading {
       imbalancePrice: list EUR / MWh;
       imbalanceCost: EUR = sum(d in Delivery: d.missing * imbalancePrice[d.position.number]);
       reserveMissing: MW * h = sum(d in Delivery: d.reserveMissing);
-      reservePaid: EUR = (
-          reserve.power * (reserve.end - reserve.start) - reserveMissing
-        ) * reserve.price;
+      reservePaid: EUR =
+        (reserve.power * (reserve.end - reserve.start) - reserveMissing) * reserve.price;
       // For a MW missing for an hour: twice the reserve price, or what its energy costs day-ahead if that is more.
       penalty: EUR = sum(
-          d in Delivery:
-            d.reserveMissing / 1h * max(
-              2 * reserve.price * 1h,
-              dayAheadPrice[d.position.number] * 1h
-            )
-        );
+        d in Delivery:
+          d.reserveMissing / 1h * max(2 * reserve.price * 1h, dayAheadPrice[d.position.number] * 1h)
+      );
     }
 
     message SettleEvening { settlement: Settlement; }
@@ -320,9 +322,12 @@ system BatteryTrading {
     kind: obligation;
     formula {
       forall p in Position:
-        sum(a in Activation where a.start == p.start: a.power) <= sum(
-          r in Reserve where r.status == Ordered and r.start <= p.start and p.start < r.end: r.power
-        ) + 0.01 MW
+        sum(a in Activation where a.start == p.start: a.power)
+        <= sum(
+            r in Reserve where r.status == Ordered and r.start <= p.start and p.start < r.end:
+              r.power
+          )
+          + 0.01 MW
     }
   }
 

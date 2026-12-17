@@ -66,7 +66,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
   // What this message changed, and what devices did since.
   const changes = new Map<string, Value>();
   for (const e of past.slice(event?.index ?? 0)) for (const w of e.writes) if (!changes.has(`${w.entity}.${w.field}`)) changes.set(`${w.entity}.${w.field}`, w.before);
-  const named = new Set(event?.message !== undefined ? Object.values(run.messages[event.message].payload).flatMap((v) => (isRef(v) ? [v.ref] : [])) : []);
+  const named = new Set(event?.message !== undefined ? Object.values(run.messages[event.message].payload).flatMap((v) => (isRef(v) ? [v.ref] : [])) : event?.born ? [event.born.name] : event?.changed ? [event.changed.name] : []);
   const lasts = ({ start, end }: Pick<Violation, 'start' | 'end'>) => start.time <= t && start.moment <= last && (!end || end.time > t || end.moment > last);
   const broken = new Set(run.violations.filter(lasts).map((v) => v.key));
   const drift = new Map<string, string>();

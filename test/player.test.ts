@@ -101,12 +101,14 @@ describe('views for any model', () => {
 
   describe('a system with stories', () => {
     const run = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings');
-    const draw = (time: number) => {
+    const draw = (time: number, last?: number) => {
       const svg = element();
-      renderStories(run, svg as unknown as SVGSVGElement, time);
+      renderStories(run, svg as unknown as SVGSVGElement, time, [], last);
       return svg.innerHTML;
     };
     const when = (type: string) => run.messages.find((m) => m.type === type)!.time;
+    /** The message itself; what it changes comes right after it, at the same time. */
+    const said = (type: string): [number, number] => { const m = run.messages.find((x) => x.type === type)!; return [m.time, m.sent]; };
     const text = (html: string) => html.replace(/<title>.*?<\/title>/gs, '').replace(/<[^>]+>/g, '');
 
     test('shows the people by name, not the world', () => {
@@ -116,18 +118,18 @@ describe('views for any model', () => {
     });
 
     test('only the message of the moment is lit, with its values', () => {
-      const html = draw(when('AskForPayment'));
+      const html = draw(...said('AskForPayment'));
       expect(html.match(/<path class="now"[^>]*marker-end/g)).toHaveLength(1);
-      expect(text(html)).toMatch(/AskForPaymentorderid AnnOrder.*itemsLamp ×2, Chair.*amount260/);
+      expect(text(html)).toMatch(/AskForPaymentorderid AnnOrderamount260/);
       expect(text(html)).not.toContain('ItemsReserved');
-      expect(text(draw(when('ShowProduct')))).toMatch(/ShowProductproductid Lamp.*price80.*a desk lamp/);
-      expect(text(draw(when('ShowStock')))).toMatch(/ShowStockproductid Lamp.*availabilityInStock/);
-      expect(text(draw(when('SendInvoice')))).toMatch(/SendInvoiceorderAnnOrder.*itemsLamp ×2, Chair/); // the whole order, not its id
+      expect(text(draw(...said('ShowProduct')))).toMatch(/ShowProductproductid Lampprice80/);
+      expect(text(draw(...said('ShowStock')))).toMatch(/ShowStockproductid Lamp.*availabilityInStock/);
+      expect(text(draw(...said('SendInvoice')))).toMatch(/SendInvoiceorderAnnOrder.*itemsLamp ×2, Chair/); // the whole order, not its id
     });
 
-    const state = (time: number) => {
+    const state = (time: number, last?: number) => {
       const el = { innerHTML: '' };
-      renderState(run, el as HTMLElement, time);
+      renderState(run, el as HTMLElement, time, last);
       return el.innerHTML;
     };
     const row = (html: string, thing: string) => html.match(new RegExp(`<tr class="([^"]*)"><th class="row">${thing}</th>(.*?)</tr>`))!;
@@ -153,8 +155,9 @@ describe('views for any model', () => {
     });
 
     test('the state view points at the thing the message names, and shows nothing before it exists', () => {
-      const html = state(when('ItemsReserved'));
+      const html = state(...said('ItemsReserved'));
       expect(row(html, 'AnnOrder')[1]).toBe('named');
+      expect(row(state(when('ItemsReserved')), 'AnnStockShare')[1]).toBe('named'); // the share it reserves, a step later
       expect(html).not.toContain('AnnPayment');
       const start = state(0); // Mia adds the lamp
       expect(cells(start, 'Lamp')).toEqual(['[a desk lamp]', '[80]']);
@@ -203,8 +206,9 @@ describe('views for any model', () => {
       test('what a module reads or must know without being allowed to is red', () => {
         const reads = broken('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;');
         expect(cell(reads, 'Product', 'Checkout')).toContain('<span class="outside">reads, not allowed: description, price</span>');
-        const knows = broken('knows: Orders, Warehousing, Delivery;', 'knows: Orders, Warehousing;');
+        const knows = broken('knows: Orders, Warehousing, Delivery, id Product;', 'knows: Orders, Warehousing;');
         expect(cell(knows, 'Delivery', 'Warehouse')).toMatch(/class="outside".*must know/);
+        expect(cell(knows, 'Product', 'Warehouse')).toMatch(/class="outside".*must know id Product/);
       });
     });
 
@@ -225,14 +229,37 @@ describe('views for any model', () => {
       expect((y + h / 2) / 6.4).toBeCloseTo(down, 1);
     });
 
+    test('the payment provider is shown the payment and how much, not the order', () => {
+      const played = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys');
+      const svg = element();
+      renderStories(played, svg as unknown as SVGSVGElement, played.messages.find((m) => m.type === 'HoldMoney')!.time, [], played.messages.find((m) => m.type === 'HoldMoney')!.sent);
+      const box = text(svg.innerHTML).split('HoldMoney').at(-1)!;
+      expect(box).toContain('paymentid AnnPayment');
+      expect(box).toContain('total180 EUR');
+      expect(box).not.toContain('Order.total');
+      expect(box).not.toContain('AnnOrder');
+      // Payments makes the payment just before that, a step of its own, and looks the total up.
+      const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
+      renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from AskForPaymenttotalAnnOrder.total = 180 EUR {2}from Checkout$/);
+      expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
+      expect(svg.innerHTML).toMatch(/data-module="Payments"><rect[^>]*stroke="#3fd0c9"/);
+      // Nor does it look as if the provider answered with what Payments has on record: an id is all that is sent.
+      renderStories(played, svg as unknown as SVGSVGElement, played.messages.find((m) => m.type === 'MoneyHeld')!.time, [], played.messages.find((m) => m.type === 'MoneyHeld')!.sent);
+      expect(text(svg.innerHTML).split('MoneyHeld').at(-1)).toMatch(/^paymentid AnnPayment$/);
+      const toProvider = played.messages.filter((m) => [m.from, m.to].includes('PaymentProvider'));
+      expect(JSON.stringify(toProvider)).not.toContain('AnnOrder');
+    });
+
     test('a module shows what it reads, with a dashed line to whoever keeps it, lit when a message uses it', () => {
       const still = draw(-1);
       expect(still).toContain('reads Order');
       expect(still).toContain('<title>Checkout reads Product from Catalog</title>');
-      expect(still).not.toContain('class="looked"');
-      expect(draw(when('ShowStock'))).not.toContain('class="looked"'); // Warehouse's own data
-      const ordered = draw(when('AddToCart'));
-      expect(ordered).toMatch(/class="looked">.*?>price</);
+      expect(text(draw(...said('ShowStock')))).not.toContain('from '); // Warehouse's own data
+      expect(text(draw(...said('AddToCart')))).toMatch(/productid Lamp$/);
+      const ordered = draw(when('AddToCart')); // the cart changes, right after the message
+      expect(text(ordered)).toMatch(/change AnnCart from AddToCart.*from CatalogProduct.description, .price/);
+      expect(ordered).not.toContain('marker-end'); // an arrow is a message, and nothing is sent here
       expect(ordered).toMatch(/stroke="#f0b445"[^>]*><title>Checkout reads Product from Catalog/); // the price goes into the cart
     });
 
@@ -249,10 +276,6 @@ describe('views for any model', () => {
         const [bx, by, bw, bh] = html.match(/<g class="now"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!.slice(1).map(Number);
         for (const { card, n: [x, y, w, h] } of cards) if (bx < x + w && x < bx + bw && by < y + h && y < by + bh) wrong.add(`${m.type} over ${card}`);
         const lines = [...html.matchAll(/<path d="M([\d.]+),([\d.]+) L([\d.]+),([\d.]+)"[^>]*><title>(\w+) (?:–|reads [\w, ]+ from) (\w+)/g)];
-        for (const label of html.matchAll(/class="looked"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)) {
-          const [lx, ly, lw, lh] = label.slice(1).map(Number);
-          for (const { card, n: [x, y, w, h] } of cards) if (lx < x + w && x < lx + lw && ly < y + h && y < ly + lh) wrong.add(`${m.type}: what was read covers ${card}`);
-        }
         expect(lines.length).toBeGreaterThan(4);
         for (const [, x1, y1, x2, y2, a, b] of lines) for (const { card, n: [x, y, w, h] } of cards) {
           if (card === a || card === b) continue;
@@ -335,4 +358,8 @@ test('messages of the same moment are shown one at a time', () => {
 test('colouring code leaves its text as it was', () => {
   for (const source of Object.values(modelFiles)) expect(plain(highlight(source).replace(/<\/?span[^>]*>/g, ''))).toBe(source);
   expect(highlight('module Till { knows: Sales; }')).toContain('<span class="pulse-declare">module</span> <span class="pulse-type">Till</span>');
+  // Things of the world have a colour of their own, wherever they are named; modules, types and messages share one.
+  const story = 'Customer Ann;\nnew Cart AnnCart by Checkout from AddToCart { customer: Ann; }\nchange AnnCart by Checkout from AddToCart;\nAnn -> AddToCart(AnnCart) -> Checkout, Ann';
+  const colours = new Map([...highlight(story).matchAll(/pulse-(\w+)">([A-Za-z]\w*)</g)].map(([, kind, word]) => [word, kind]));
+  expect(Object.fromEntries(colours)).toEqual({ Customer: 'type', Ann: 'thing', new: 'control', Cart: 'type', AnnCart: 'thing', by: 'control', Checkout: 'type', from: 'control', AddToCart: 'type', customer: 'field', change: 'control' });
 });

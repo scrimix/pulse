@@ -139,6 +139,16 @@ The refund had no answer: Payments called the money returned right after asking 
 
 Many small scenarios in six files became three, one per file (2026-12-16). The designer could not find the returns among them, and a file called `returns` opened on a purchase. The rule now: start with a few common situations, with what usually goes wrong inside them, and add the edge cases after the designer has gone through these. Ann buys; Ann sends it back; Dan, Ben and Cara want the last two lamps. Buying and returning were first put into one file, which the designer rejected: a return is a situation of its own. What none of them plays was taken out of `shop.pulse`, and is listed below as not modelled yet. That list first stood at the top of `shop.pulse` as "Holes", where the designer took it for a description of the shop. The old set is in `test/models/shop-cases`.
 
+The payment provider was told about orders (2026-12-17). `HoldMoney` sent the order and, separately, an amount, which was quoted from the provider's own record of the payment; the player drew that as Payments looking the amount up at the provider it was about to tell it to. The LLM needed three corrections: it first explained the picture, then proposed to quote `AnnOrder.total` instead, then sent the whole `Payment`, which still names its order, while the provider went on answering `MoneyHeld(AnnOrder)`. The designer: the payment has the total, and the payment provider should not know about orders. Checkout only asks for an order to be paid. Payments makes the payment out of it. It is the one place that knows both, orders by their id and total. (For a while the LLM let Checkout make the payment, which put that step in the wrong module.) The provider is sent only which payment and how much, answers about that payment, and writes `Payment.status`. No check found any of this, because passing on an id counted as knowing nothing about the thing. A module now has to declare `knows: id Order`; `Payments` does, and the old version reports that PaymentProvider must.
+
+**Wrong again:** the LLM took the order out of the messages and called it done, but the payment itself still said `order: id Order`, and what the shop says about paying stood in the same knowledge block. So the provider, who knows that block, still knew of orders. The designer saw it in the message box and the trace.
+
+**Fix:** (2026-12-17) a payment is an amount and a status. Which order it is for is an `OrderPayment`, kept by Payments, the only one who knows both. The delivery company had the same problem: a parcel named its order. That is now an `OrderParcel`, kept by Warehouse. Pulse reports it when a knowledge block speaks of something its knower does not know.
+
+New things came out of nowhere (2026-12-17). The trace did not show them; once it did, the warehouse made a share of an order it had not heard of, and Mia sent `AddProduct(Lamp, …)` for a lamp that did not exist. The designer asked who makes a product, Mia or the catalog. The catalog does, from what Mia says: `new Product Lamp by Catalog from AddProduct;`. In the same way a first item starts a cart, a delivery the stock, and a request for payment the payment.
+
+Nor did the story say that the lamp changed (2026-12-17): `ChangeProduct` was sent, and the price was simply another one afterwards. The designer asked for the change to be described before deciding what a cart or an order remembers. It is now a line: `change Lamp by Catalog from ChangeProduct;`.
+
 The three scenarios are not reviewed by the designer yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
@@ -154,7 +164,7 @@ Not modelled yet:
 
 Open:
 - An order stays `Shipped` after it arrives: only the parcel knows `Delivered`. Adding it means OrderDesk has to know Delivery.
-- How long a cart keeps its copy of a product.
+- What a cart and an order remember of a product that changes. Now the cart keeps a copy, so Cara sees 95 EUR and pays 80.
 - What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
 
 ## Sketches 1 and 2: the stock feed

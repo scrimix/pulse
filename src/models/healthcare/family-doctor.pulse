@@ -185,7 +185,7 @@ system FamilyDoctor {
 
   // Shows the free times of clinics, and books them; sees no illness.
   module DigitalRegistry {
-    knows: Visits;
+    knows: Visits, id Referral;
     writes: Visit;
     receives: LookForVisit, BookVisit, CancelVisit;
     sends: OfferVisit;
@@ -193,7 +193,7 @@ system FamilyDoctor {
 
   // Keeps every digital prescription in the country, and warns about drugs that are dangerous together.
   module PrescriptionCentre {
-    knows: Medicines, Prescriptions;
+    knows: Medicines, Prescriptions, id Patient;
     writes: Drug, Prescription;
     receives: Prescribe, PrescriptionUsed, WithdrawPrescription;
     sends: InteractionWarning;
@@ -201,7 +201,7 @@ system FamilyDoctor {
 
   // The national health insurer: keeps every sick leave, and pays from the ninth day.
   module HealthInsuranceFund {
-    knows: SickLeaves;
+    knows: SickLeaves, id Patient;
     writes: SickLeave, Benefit;
     receives: OpenSickLeave, ExtendSickLeave, CloseSickLeave, AddWage;
     sends: SickLeaveOpened, SickLeaveClosed, PayBenefit;
@@ -209,7 +209,7 @@ system FamilyDoctor {
 
   // Finds the prescription by the patient's id card, and sells the drug.
   module Pharmacy {
-    knows: Medicines, Prescriptions;
+    knows: Medicines, Prescriptions, id Patient;
     writes: Purchase;
     reads: Prescription;
     receives: AskForDrug;
@@ -218,7 +218,7 @@ system FamilyDoctor {
 
   // Has a list of absences of its own, and sees its employees' sick leaves at the fund, without the illness.
   module Employer {
-    knows: SickLeaves;
+    knows: SickLeaves, id Patient;
     writes: Absence;
     reads: SickLeave;
     receives: RegisterAbsence, SickLeaveOpened, ChangeAbsence, SickLeaveClosed;

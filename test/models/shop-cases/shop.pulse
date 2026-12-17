@@ -23,7 +23,7 @@ system Shop {
     entity Cart {
       customer: Customer;
       // Each product as it was when it was added: later changes do not touch it.
-      items: list Product from AddToCart;
+      items: list Product from AddToCart.product;
     }
     entity Order {
       cart: Cart;
@@ -77,7 +77,7 @@ system Shop {
     entity Stock {
       product: id Product;
       // One entry per delivery.
-      supplied: list Number from SupplyDelivered;
+      supplied: list Number from SupplyDelivered.quantity;
       // Held while the customer pays.
       reserved: Number = sum(
           s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
@@ -221,7 +221,7 @@ system Shop {
 
   // After shipping: takes goods back and returns the money, also for a parcel that never arrived.
   module ReturnsDesk {
-    knows: Orders, Returns, Warehousing, CardPayment;
+    knows: Orders, Returns, Warehousing, CardPayment, id Product;
     writes: Return;
     reads: Order;
     receives: ReturnItem, RefundDue, ReturnRejected, PaymentReturned;
@@ -230,7 +230,7 @@ system Shop {
 
   // The shop's side of the payment provider.
   module Payments {
-    knows: CardPayment;
+    knows: CardPayment, id Order;
     reads: Payment;
     receives: AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused, TryAgain, StopPayment,
       RefundPayment, TakeRefused;
@@ -240,7 +240,7 @@ system Shop {
 
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
-    knows: Orders, Warehousing, Delivery;
+    knows: Orders, Warehousing, Delivery, id Product;
     writes: Stock, StockShare, Parcel.order;
     reads: Order;
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
@@ -252,15 +252,16 @@ system Shop {
 
   // Another company: holds, takes and returns money on customers' cards.
   module PaymentProvider {
-    knows: CardPayment;
+    knows: CardPayment, id Order, Order.total;
     writes: Payment;
+    reads: Order.total;
     receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
     sends: MoneyHeld, MoneyTaken, HoldRefused, TakeRefused;
   }
 
   // Another company: carries the parcels.
   module DeliveryCompany {
-    knows: Delivery;
+    knows: Delivery, id Order;
     writes: Parcel.status;
     receives: BookDelivery, BookReturn;
     sends: ParcelDelivered, ParcelReturned, ParcelLost, DeliveryFailed;

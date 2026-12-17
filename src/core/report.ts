@@ -19,7 +19,7 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
   const rows: KnowledgeRow[] = [];
   // What decisions and messages changed, by module and item.
   const changed = new Map<string, Set<string>>();
-  for (const e of run.events) if (e.kind === 'message' || e.kind === 'new') for (const w of e.writes) {
+  for (const e of run.events) if (e.kind === 'message' || e.kind === 'new' || e.kind === 'change') for (const w of e.writes) {
     const kind = run.views[e.index]?.state.get(w.entity)?.kind;
     const item = kind && w.module && itemFor(model, kind, w.field);
     if (!item) continue;

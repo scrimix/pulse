@@ -10,7 +10,7 @@ scenarios for "../shop.pulse" {
       wait 2d;
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
 
-      Return AnnReturn { order: AnnOrder; }
+      new Return AnnReturn { order: AnnOrder; }
       ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
       Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
       wait 2d;
@@ -33,7 +33,7 @@ scenarios for "../shop.pulse" {
       wait 2d;
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
 
-      Return AnnReturn { order: AnnOrder; }
+      new Return AnnReturn { order: AnnOrder; }
       ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
       Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
       wait 2d;
@@ -51,7 +51,7 @@ scenarios for "../shop.pulse" {
       DeliveryCompany -> ParcelLost(AnnParcel) -> Warehouse
       Warehouse -> RefundDue(AnnOrder, "lost") -> ReturnsDesk
 
-      Return AnnReturn { order: AnnOrder; }
+      new Return AnnReturn { order: AnnOrder; }
       ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
@@ -69,7 +69,7 @@ scenarios for "../shop.pulse" {
       DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
       Warehouse -> RefundDue(AnnOrder, "not delivered") -> ReturnsDesk
 
-      Return AnnReturn { order: AnnOrder; }
+      new Return AnnReturn { order: AnnOrder; }
       ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk

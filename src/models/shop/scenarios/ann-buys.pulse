@@ -10,38 +10,40 @@ scenarios for "../shop.pulse" {
     Customer Ann;
 
     story Supply at 8h {
-      Product Lamp;
-      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
-      Stock LampStock { product: Lamp; }
+      Mia -> AddProduct(80, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct;
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      new Stock LampStock by Warehouse from SupplyDelivered;
 
-      Product Chair;
-      Mia -> AddProduct(Chair, 100, "a wooden chair") -> Catalog
-      Stock ChairStock { product: Chair; }
+      Mia -> AddProduct(100, "a wooden chair") -> Catalog
+      new Product Chair by Catalog from AddProduct;
       Mia -> SupplyDelivered(3 Chair) -> Warehouse
+      new Stock ChairStock by Warehouse from SupplyDelivered;
     }
 
     story Order at 10h {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
 
-      Cart AnnCart { customer: Ann; }
-      Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      Ann -> AddToCart(Lamp) -> Checkout
+      new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
       Catalog -> ShowProduct(Chair, Chair.price, Chair.description) -> Ann
       Warehouse -> ShowStock(Chair, ChairStock.availability) -> Ann
-      Ann -> AddToCart(AnnCart, Chair) -> Checkout
+      Ann -> AddToCart(Chair, AnnCart) -> Checkout
+      change AnnCart by Checkout from AddToCart;
       wait 1min;
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      Order AnnOrder { cart: AnnCart; address: annHome; }
-      StockShare AnnStockShare { order: AnnOrder; }
+      new Order AnnOrder by Checkout from PlaceOrder { cart: AnnCart; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
+      new StockShare AnnStockShare by Warehouse from ReserveItems;
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
-      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
+      Checkout -> AskForPayment(AnnOrder) -> Payments
 
-      Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
-      Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
+      new Payment AnnPayment by Payments from AskForPayment { total: AnnOrder.total; }
+      new OrderPayment AnnOrderPayment by Payments from AskForPayment { payment: AnnPayment; }
+      Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
@@ -50,13 +52,14 @@ scenarios for "../shop.pulse" {
     story Ship at 14h {
       Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
       OrderDesk -> TakePayment(AnnOrder) -> Payments
-      Payments -> TakeMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
-      PaymentProvider -> MoneyTaken(AnnOrder) -> Payments
+      Payments -> TakeMoney(AnnPayment) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnPayment) -> Payments
       Payments -> PaymentTaken(AnnOrder) -> OrderDesk
       OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
-      Parcel AnnParcel { order: AnnOrder; }
+      new Parcel AnnParcel by Warehouse;
+      new OrderParcel AnnOrderParcel by Warehouse { order: AnnOrder; parcel: AnnParcel; }
       Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;

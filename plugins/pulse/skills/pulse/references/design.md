@@ -25,7 +25,7 @@ A run only compares the model with itself. The constructs help with the rest, be
 | `lifecycle` | How does it begin, go wrong and end? Can it get stuck? |
 | `message` | Would they really tell them this, and how do they know it themselves? |
 | `module` | Who is really responsible? Do they have what they need at that moment? |
-| `mirrors` | How old can it get, and who notices when it is wrong? |
+| `replica of` | How old can it get, and who notices when it is wrong? |
 | `constraint` | Who loses what when it breaks? Is it a real rule, or one we made up? |
 | `device` | What can it really do and notice, and how long does it take? |
 | `scenario` | Has this happened, or could it? What happened the last time? |
@@ -72,7 +72,7 @@ A module is worth having when it takes care of something, so that the others do 
 `knows` is understanding: which concepts, states and rules are built into a module. `writes` and `reads` are access to data. They cost differently: shared understanding means modules change together, shared data means they can disagree at run time.
 
 - Every fact has one writer. If two modules want to write it, either it is two facts, or one should tell the other.
-- An id is often enough. Whoever only passes a thing on, or acts on one number of it, need not understand it.
+- An id is often enough. Whoever only passes a thing on, or acts on one number of it, need not understand it. But an id is knowledge too (`knows: id Order`): another company that takes a payment has no business with orders, so send it the payment's id.
 - Every copy needs an answer to: who updates it, how late, and what happens when it is wrong? No copy is needed where the owner can be asked at the moment of deciding.
 - A record of the physical world is always a copy. Nobody sees the floor; they know what sensors, machines and people told them.
 - A place filled again says that something is there, not which thing. Know where identity really comes from.
