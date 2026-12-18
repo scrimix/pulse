@@ -99,6 +99,7 @@ function load(name: string) {
   renderMarkers();
   $('knowledge-table').innerHTML = knowledgeTable(run);
   renderTrace();
+  renderProblems();
   frame();
 }
 
@@ -159,6 +160,26 @@ function renderTrace() {
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
     return `<div class="ev${isTold(e) ? '' : ' device'}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span>${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
   }).join('');
+}
+
+/** Everything the run found, in order, so none of it waits to be played to be seen. A click goes to its moment. */
+function renderProblems() {
+  type Row = { time: number; event: number; kind: 'broken' | 'odd' | 'possible'; label: string; text: string; title?: string };
+  const rows: Row[] = [
+    ...run.model.findings.map((f): Row => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}` })),
+    ...run.violations.map((v): Row => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'broken', text: `${v.constraint} [${v.key}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${v.detail}` })),
+    ...run.stuck.map((v): Row => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits to the end for: ${v.line}` })),
+    ...badTransitions().map((v): Row => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `${transitionText(v)}: ${v.problems.join('; ')}` })),
+    ...run.driftDecisions.map((v): Row => ({ time: v.time, event: v.event, kind: 'broken', label: 'copy', text: `${v.module} used a wrong copy: ${v.drifts.join('; ')}` })),
+    ...run.knowledgeViolations.map((v): Row => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} outside its declared knowledge: ${v.problems.join('; ')}` })),
+    ...run.rereads.map((v): Row => ({ time: v.time, event: v.event, kind: 'possible', label: 'possible', text: rereadText(v), title: `Ways out: ${REREAD_FIXES}` })),
+  ].sort((a, b) => a.event - b.event);
+  const count = $('problem-count');
+  count.textContent = String(rows.length);
+  count.className = rows.some((r) => r.kind === 'broken') ? 'bad' : rows.some((r) => r.kind === 'odd') ? 'odd' : rows.length ? 'possible' : '';
+  $('tab-problems').innerHTML = rows.length
+    ? rows.map((r) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}"${r.title ? ` title="${esc(r.title)}"` : ''}><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
+    : '<p class="muted">The run found nothing. That does not make the design right.</p>';
 }
 
 /** Alerts over the view: constraint violations while they last, knowledge violations for a while. */

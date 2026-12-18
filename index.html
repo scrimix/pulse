@@ -54,10 +54,12 @@
     <section class="pane tabs">
       <nav>
         <button data-tab="trace" class="on">Trace <small id="count"></small></button>
+        <button data-tab="problems">Problems <small id="problem-count"></small></button>
         <button data-tab="knowledge">Knowledge</button>
       </nav>
       <div id="tab-trace" class="tab"></div>
       <button id="follow" type="button" hidden>↓ Follow now</button>
+      <div id="tab-problems" class="tab" hidden></div>
       <div id="tab-knowledge" class="tab" hidden>
         <p class="muted">each <i>knowledge</i> block of the system file, and under it the things it defines · <span class="key knows">shaded</span> the module knows it · → sends · ← hears (faded: in other scenarios) · <span class="writes">writes</span> · calculates: a formula, hover to see it · <span class="reads">reads</span> from the module that writes it, in this scenario · status: what it went through · id: only which one it is</p>
         <div id="knowledge-table"></div>

@@ -69,7 +69,17 @@ svg { width: 100%; height: auto; display: block; }
 .tabs { position: relative; }
 #follow { position: absolute; right: 28px; bottom: 26px; background: #2a2417; border-color: var(--amber); box-shadow: 0 2px 10px #0008; }
 #follow[hidden] { display: none; }
-#tab-trace { font: 12px/1.5 ui-monospace, monospace; }
+#tab-trace, #tab-problems { font: 12px/1.5 ui-monospace, monospace; }
+.ev.problem { grid-template-columns: 74px 80px 1fr; }
+.ev.problem.broken { color: var(--red); }
+.ev.problem.odd { color: #ff9f43; }
+.ev.problem.possible { color: var(--text); }
+.ev.problem.possible .type { color: var(--muted); }
+/* The count says at a glance that there is something to look at. */
+#problem-count { padding: 0 5px; border-radius: 8px; }
+#problem-count.bad { background: var(--red); color: #fff; }
+#problem-count.odd { background: #ff9f43; color: #000; }
+#problem-count.possible { border: 1px dashed var(--muted); color: var(--text); }
 .ev { display: grid; grid-template-columns: 74px 60px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
 .ev b { font-weight: 600; }
 .ev .type { color: var(--muted); }
