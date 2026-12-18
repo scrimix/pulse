@@ -123,11 +123,16 @@ export interface Reread {
   /** `ShowCart.total`, and what it rests on. */
   told: string;
   answer: string;
+  /** The events of telling and answering. */
+  toldAt: number;
+  answeredAt: number;
+  /** The calculated field the told value is worked out by (`Cart.total`), if any. */
+  via?: { kind: string; field: string };
   /** `AnnOrder.total`. */
   use: string;
   how: 'made' | 'changed' | 'fixed';
-  /** `Lamp.price`, and what can change it. */
-  facts: { fact: string; by: string[] }[];
+  /** `Lamp.price`, its kind and field, and what can change it. */
+  facts: { fact: string; kind: string; field: string; by: string[] }[];
   time: number;
   event: number;
 }
@@ -255,7 +260,7 @@ class Runtime {
   private readonly driftNow = new Map<string, Value>();
   private readonly driftDecisions: DriftDecision[] = [];
   /** Who was last told something that rests on a fact: by `party|entity.field`, with the event. */
-  private readonly restsOn = new Map<string, { party: string; told: string; event: number }>();
+  private readonly restsOn = new Map<string, { party: string; told: string; event: number; via?: { kind: string; field: string } }>();
   /** What each party said, in which story. */
   private readonly answers: { party: string; story: string; message: string; event: number }[] = [];
   private readonly rereads: Reread[] = [];
@@ -781,7 +786,7 @@ class Runtime {
   }
 
   /** The facts a value rests on now, through what is calculated; a value that is fixed rests on nothing any more. */
-  private foundation(value: Expr, self?: string, into = new Map<string, Read>(), seen = new Set<string>()): Map<string, Read> {
+  private foundation(value: Expr, self?: string, into = new Map<string, Read>(), seen = new Set<string>(), via?: Read[]): Map<string, Read> {
     const ctx = { module: '', reads: [] as Read[], own: [] as Read[] };
     this.workOut(value, self, ctx);
     for (const read of [...ctx.reads, ...ctx.own]) {
@@ -790,6 +795,7 @@ class Runtime {
       seen.add(fact);
       const field = this.model.kinds.get(read.kind)?.fields.find((f) => f.name === read.field);
       if (!field) continue;
+      if (isCalculated(field)) via?.push(read);
       if (!isCalculated(field)) into.set(fact, read);
       else if (!this.locks.has(fact)) this.foundation(field.init!, read.entity, into, seen);
     }
@@ -809,8 +815,11 @@ class Runtime {
   private remember(telling: Telling, from: string, to: string[], type: string, values: [string, Expr][]): void {
     const event = this.current!.index;
     this.answers.push({ party: from, story: telling.story.name, message: type, event });
-    for (const [name, value] of values) for (const [fact, read] of this.foundation(value)) for (const party of to) {
-      if (this.ownerOf(read.kind, read.field) !== party) this.restsOn.set(`${party}|${fact}`, { party, told: `${type}.${name}`, event });
+    for (const [name, value] of values) {
+      const via: Read[] = [];
+      for (const [fact, read] of this.foundation(value, undefined, undefined, undefined, via)) for (const party of to) {
+        if (this.ownerOf(read.kind, read.field) !== party) this.restsOn.set(`${party}|${fact}`, { party, told: `${type}.${name}`, event, via: via[0] && { kind: via[0].kind, field: via[0].field } });
+      }
     }
   }
 
@@ -819,13 +828,13 @@ class Runtime {
     const found = new Map<string, Reread>();
     for (const [fact, read] of this.foundation(value, self)) {
       const by = this.changesOf(read);
-      if (by.length) for (const [key, { party, told, event }] of this.restsOn) {
+      if (by.length) for (const [key, { party, told, event, via }] of this.restsOn) {
         if (key !== `${party}|${fact}`) continue;
         const answer = this.answers.find((a) => a.party === party && a.story === telling.story.name && a.event > event);
         if (!answer) continue;
         const one = `${party}|${told}|${answer.message}`;
-        if (!found.has(one)) found.set(one, { party, told, answer: answer.message, use, how, facts: [], time: this.now, event: this.current!.index });
-        found.get(one)!.facts.push({ fact, by });
+        if (!found.has(one)) found.set(one, { party, told, answer: answer.message, toldAt: event, answeredAt: answer.event, via, use, how, facts: [], time: this.now, event: this.current!.index });
+        found.get(one)!.facts.push({ fact, kind: read.kind, field: read.field, by });
       }
     }
     this.rereads.push(...found.values());

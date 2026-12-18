@@ -171,7 +171,8 @@ interface Place { system?: boolean; path?: string; line: number }
  * A diagnostic, as a compiler gives it: `error[constraint]: …`, where, then notes and help.
  * `text`: one line, for the list. `source`: what the run reported.
  */
-interface Problem { time: number; event: number; kind: Severity; label: string; text: string; notes: string[]; help: string[]; places: Place[]; source: unknown }
+interface Note { text: string; place?: Place }
+interface Problem { time: number; event: number; kind: Severity; label: string; text: string; notes: Note[]; help: string[]; places: Place[]; source: unknown }
 let problems: Problem[] = [];
 const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2 };
 const LEVEL: Record<Severity, string> = { broken: 'error', odd: 'warning', possible: 'warning' };
@@ -196,6 +197,17 @@ function where(place: Place): string {
 }
 
 const or = (names: string[]) => [...new Set(names)].join(' or ');
+/** The line of the system file that declares a field of a kind (where its `from` or its formula is). */
+function fieldPlace(kind: string, field: string): Place | undefined {
+  const lines = sources.files[codeFiles(sources)[0].path].split('\n');
+  const start = lines.findIndex((line) => new RegExp(`^\\s*(entity|device)\\s+${kind}\\b`).test(line));
+  if (start < 0) return undefined;
+  for (let k = start; k < lines.length && (k === start || !/^\s*(entity|device|message|lifecycle|enum)\b/.test(lines[k])); k++) {
+    if (new RegExp(`(^|[{;]\\s*)${field}\\s*:`).test(lines[k].trim())) return { system: true, line: k + 1 };
+  }
+  return undefined;
+}
+const note = (text: string, place?: Place): Note => ({ text, place });
 
 /** Everything the run found, in order, so none of it waits to be played to be seen. */
 function findProblems(): Problem[] {
@@ -205,17 +217,21 @@ function findProblems(): Problem[] {
   return [
     ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
     ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'constraint', text: `${v.constraint} [${v.key}] does not hold ${until(v)}`,
-      notes: [v.detail, ...(docOf(v.constraint) ? [`${v.constraint}: ${docOf(v.constraint)}`] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
+      notes: [note(v.detail), ...(docOf(v.constraint) ? [note(docOf(v.constraint)!, declared(`constraint ${v.constraint}`)[0])] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
     ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits for \`${v.line}\` until the end`,
-      notes: v.held.length ? [`never started: ${v.held.join(', ')}`] : [], help: [], places: at(v.event), source: v })),
-    ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `invalid status change ${transitionText(v)}`, notes: v.problems, help: [], places: at(v.event), source: v })),
-    ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.module} decides on a stale copy`, notes: v.drifts, help: [], places: at(v.event), source: v })),
-    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems, help: [], places: at(v.event), source: v })),
+      notes: v.held.length ? [note(`never started: ${v.held.join(', ')}`)] : [], help: [], places: at(v.event), source: v })),
+    ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `invalid status change ${transitionText(v)}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
+    ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.module} decides on a stale copy`, notes: v.drifts.map((x) => note(x)), help: [], places: at(v.event), source: v })),
+    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.rereads.map((v): Problem => {
       const facts = or(v.facts.map((f) => f.fact)), by = or(v.facts.flatMap((f) => f.by));
       return { time: v.time, event: v.event, kind: 'possible', label: 'second-look', text: rereadText(v), places: at(v.event), source: v,
-        notes: [`${v.told} rests on ${facts}`, `${v.answer} answers ${v.told}`, `${by} changes ${facts}`],
-        help: [`carry the value in ${v.answer}`, `refuse ${v.answer} when ${facts} changed`, `keep ${facts} fixed until ${v.use} is taken`] };
+        notes: [
+          note(`${v.told} is calculated from ${facts}`, v.via ? fieldPlace(v.via.kind, v.via.field) : placeOf(v.toldAt)[0]),
+          note(`${v.party} sends ${v.answer} after receiving ${v.told.split('.')[0]}`, placeOf(v.answeredAt)[0]),
+          ...v.facts.map((f) => note(`${or(f.by)} changes ${f.fact}`, fieldPlace(f.kind, f.field))),
+        ],
+        help: [`send the value with ${v.answer}, and take it from there`, `refuse ${v.answer} if ${facts} changed after ${v.told.split('.')[0]}`, `do not let ${facts} change until ${v.use} is taken`] };
     }),
   ].sort((a, b) => a.event - b.event);
 }
@@ -227,10 +243,11 @@ function diagnostic(all: Problem[]): string {
     ? `${(p.source as Run['violations'][number]).constraint} [${all.map((x) => (x.source as Run['violations'][number]).key).join(', ')}]${p.text.replace(/^\S+ \[[^\]]*\]/, '')}`
     : p.text;
   const tick = (s: string) => esc(s).replace(/`([^`]*)`/g, '<code>$1</code>');
+  const link = (place: Place) => `<a class="loc" data-place="${place.system ? 's' : ''}|${esc(place.path ?? '')}|${place.line}">${esc(where(place))}</a>`;
   return `<div class="head"><b class="${p.kind}">${LEVEL[p.kind]}[${p.label}]</b>: ${tick(text)}</div>`
-    + p.places.map((place) => `<div class="loc">--&gt; ${esc(where(place))}</div>`).join('')
-    + [...new Set(all.flatMap((x) => x.notes))].map((n) => `<div class="note"><span>= note:</span> ${tick(n)}</div>`).join('')
-    + p.help.map((h) => `<div class="help"><span>= help:</span> ${tick(h)}</div>`).join('');
+    + p.places.map((place) => `<div class="where">--&gt; ${link(place)}</div>`).join('')
+    + [...new Map(all.flatMap((x) => x.notes).map((n) => [n.text, n])).values()].map((n) => `<div class="note"><span>= because:</span> ${tick(n.text)}${n.place ? ` ${link(n.place)}` : ''}</div>`).join('')
+    + p.help.map((h) => `<div class="help"><span>= fix:</span> ${tick(h)}</div>`).join('');
 }
 
 /** `data-tip` for the problems some things of the run are. */
@@ -550,6 +567,13 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav but
     if (run) frame();
   });
 }
+// A location in a tip opens the code at that line.
+document.addEventListener('click', (e) => {
+  const loc = (e.target as HTMLElement).closest<HTMLElement>('[data-place]');
+  if (!loc) return;
+  const [system, path, line] = loc.dataset.place!.split('|');
+  showPlace({ system: Boolean(system), path: path || undefined, line: Number(line) }, true);
+});
 document.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest<HTMLElement>('[data-t]');
   if (target && !target.closest('select')) {

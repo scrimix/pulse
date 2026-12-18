@@ -91,7 +91,9 @@ svg { width: 100%; height: auto; display: block; }
 #tip .head { color: var(--text); font-weight: 600; }
 #tip .head b.broken { color: var(--red); }
 #tip .head b.odd, #tip .head b.possible { color: var(--warn); }
-#tip .loc { color: #6fa8dc; padding-left: 2ch; }
+#tip .where { padding-left: 2ch; }
+#tip a.loc { color: #6fa8dc; cursor: pointer; text-decoration: underline dotted; }
+#tip a.loc:hover { color: #9cc9f0; text-decoration: underline; }
 #tip .note, #tip .help { padding-left: 4ch; text-indent: -2ch; margin-left: 2ch; }
 #tip .note span, #tip .help span { color: #6fa8dc; font-weight: 600; }
 #tip code { color: #9cdcfe; font: inherit; }
