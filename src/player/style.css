@@ -84,21 +84,17 @@ svg { width: 100%; height: auto; display: block; }
 .code .line.problem.odd::before, .code .line.problem.possible::before { color: var(--warn); }
 .code .line.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: #5a4a1c; } }
-#tip { position: fixed; z-index: 50; max-width: 460px; max-height: calc(100vh - 16px); background: #1f2126; border: 1px solid #3a3d45; border-radius: 8px; box-shadow: 0 8px 28px #000b; color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; user-select: text; cursor: auto; overflow: auto; }
+#tip { position: fixed; z-index: 50; max-width: 620px; max-height: calc(100vh - 16px); background: #1f2126; border: 1px solid #3a3d45; border-radius: 8px; box-shadow: 0 8px 28px #000b; color: var(--text); font: 12px/1.5 ui-monospace, monospace; user-select: text; cursor: auto; overflow: auto; }
 #tip[hidden] { display: none; }
-#tip section { padding: 10px 14px 12px; border-left: 3px solid var(--warn); }
-#tip section.broken { border-left-color: var(--red); }
+#tip section { padding: 8px 12px; }
 #tip section + section { border-top: 1px solid #3a3d45; }
-#tip header { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-#tip .chip { padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #000; background: var(--warn); }
-#tip .chip.broken { background: var(--red); }
-#tip h4 { margin: 6px 0 6px; font-size: 14px; font-weight: 600; }
-#tip h5 { margin: 8px 0 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
-#tip p { margin: 4px 0; }
-#tip ol, #tip ul { margin: 4px 0; padding-left: 20px; }
-#tip li { margin: 1px 0; }
-#tip code, #tip pre { font: 12px/1.4 ui-monospace, monospace; color: #9cdcfe; }
-#tip pre { margin: 6px 0 0; padding: 6px 8px; background: #16181c; border-radius: 4px; white-space: pre-wrap; color: var(--text); }
+#tip .head { color: var(--text); font-weight: 600; }
+#tip .head b.broken { color: var(--red); }
+#tip .head b.odd, #tip .head b.possible { color: var(--warn); }
+#tip .loc { color: #6fa8dc; padding-left: 2ch; }
+#tip .note, #tip .help { padding-left: 4ch; text-indent: -2ch; margin-left: 2ch; }
+#tip .note span, #tip .help span { color: #6fa8dc; font-weight: 600; }
+#tip code { color: #9cdcfe; font: inherit; }
 #tip .more { padding: 6px 14px; margin: 0; color: var(--muted); }
 /* The count says at a glance that there is something to look at. */
 #problem-count { padding: 0 5px; border-radius: 8px; }
