@@ -236,18 +236,20 @@ class Parser {
   }
 
   /** A line of a story: `From -> Message(values) -> To, To`, or `Device -> action(values)` for what a device does unasked. */
-  private flow(): { from: string; message: string; values: Expr[]; to: string[] } {
+  private flow(): { from: string; message: string; given: { name?: string; value: Expr }[]; to: string[] } {
     const from = this.ident();
     this.punct('->');
     const message = this.ident();
-    let values: Expr[] = [];
+    let given: { name?: string; value: Expr }[] = [];
     if (this.optP('(')) {
-      if (!this.isP(')')) values = this.nested(() => this.list(() => this.storyValue()).flat());
+      if (!this.isP(')')) given = this.nested(() => this.list(() => this.storyValue()));
       this.punct(')');
+      const named = given.findIndex((g) => g.name !== undefined);
+      if (named >= 0 && given.slice(named).some((g) => g.name === undefined)) this.fail(`after a named value (${given[named].name}: …), every value is named`);
     }
     const to = this.optP('->') ? this.names() : [];
     this.optP(';');
-    return { from, message, values, to };
+    return { from, message, given, to };
   }
 
   private entries(handlers: Record<string, () => void>): void {
@@ -352,7 +354,7 @@ class Parser {
       if (name !== 'status') this.fail(`only \`status\` is a lifecycle, not ${name}`);
       this.i++;
       this.punct(';');
-      return { name, type: { t: 'symbol' }, state: true, lifecycle: true, at };
+      return { name, type: { t: 'word' }, state: true, lifecycle: true, at };
     }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
@@ -365,7 +367,10 @@ class Parser {
 
   private type(): TypeRef {
     let type: TypeRef;
-    if (this.optW('list')) type = { t: 'list', of: this.type() };
+    if (this.optW('list')) {
+      if (!this.optW('of')) this.fail(`a list says what is in it: "list of ${this.current?.text ?? 'Product'}"`);
+      type = { t: 'list', of: this.type() };
+    }
     else if (this.optW('map')) {
       const key = this.type();
       this.word('to');
@@ -373,8 +378,7 @@ class Parser {
     } else if (this.isW('id') && this.peek()?.kind === 'name') {
       this.i++;
       type = { t: 'id', of: this.ident() };
-    } else if (this.optW('symbol')) type = { t: 'symbol' };
-    else if (this.optP('(')) {
+    } else if (this.optP('(')) {
       const items = this.list(() => this.type());
       this.punct(')');
       type = { t: 'tuple', items };
@@ -640,8 +644,8 @@ class Parser {
       if (this.isP('->', 1)) {
         const at = this.loc();
         const first = this.i;
-        const { from, message, values, to } = this.flow();
-        lines.push({ l: 'message', from, message, values, to, src: this.src(first).replace(/;$/, ''), at });
+        const { from, message, given, to } = this.flow();
+        lines.push({ l: 'message', from, message, values: given.map((g) => g.value), given, to, src: this.src(first).replace(/;$/, ''), at });
       } else if (this.optW('wait')) {
         lines.push({ l: 'wait', over: this.expr() });
         this.punct(';');
@@ -654,11 +658,14 @@ class Parser {
     return { name, doc, start, after, every, until, lines, at };
   }
 
-  /** A value of a message; `10 Lamp.parts` is two values, the thing and how many. `10 Lamp` looks like `10 MWh` here: the model knows which it is. */
-  private storyValue(): Expr[] {
-    const value = this.expr();
-    if (value.k !== 'num' || this.current?.kind !== 'name') return [value];
-    return [this.expr(), value];
+  /** A value of a message, in the order of its fields or named: `Lamp` or `product: Lamp`. */
+  private storyValue(): { name?: string; value: Expr } {
+    if (this.current?.kind === 'name' && this.isP(':', 1)) {
+      const name = this.ident();
+      this.punct(':');
+      return { name, value: this.expr() };
+    }
+    return { value: this.expr() };
   }
 
 

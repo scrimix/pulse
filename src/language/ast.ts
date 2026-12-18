@@ -41,7 +41,8 @@ export type TypeRef =
   | { t: 'id'; of: string }
   /** `EUR / MWh`: worked out from units. One unit on its own is `named`. */
   | { t: 'unit'; times: string[]; per: string[] }
-  | { t: 'symbol' };
+  /** A bare word: a status, or a name that stands for nothing known. No field can be declared as one. */
+  | { t: 'word' };
 
 export type Step = (
   | { s: 'move'; target: Expr; to: Expr; along?: Expr; over: Expr }
@@ -129,7 +130,14 @@ export interface LayoutFile {
  * something new coming into being, or something changing. A message without receivers is an action the device does unasked.
  */
 export type StoryLine =
-  | { l: 'message'; from: string; message: string; values: Expr[]; to: string[]; src: string; at: SourceLocation; /** As for its story. */ file?: string }
+  | {
+      l: 'message'; from: string; message: string;
+      /** In the order of the message's fields, once the model is built; `none` where a named value skipped a field. */
+      values: Expr[];
+      /** As written: `product: Lamp` has a name. Positional values come first. */
+      given: { name?: string; value: Expr }[];
+      to: string[]; src: string; at: SourceLocation; /** As for its story. */ file?: string;
+    }
   | { l: 'wait'; over: Expr }
   | { l: 'new'; instance: Instance }
   /** `change Lamp by Catalog from ChangeProduct;`: the same thing, with other values. */

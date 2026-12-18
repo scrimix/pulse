@@ -14,7 +14,7 @@ scenarios for "../shop.pulse" {
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
-      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -26,9 +26,9 @@ scenarios for "../shop.pulse" {
       Cara -> AddToCart(CaraCart, Lamp) -> Checkout
       change CaraCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
-      new Order CaraOrder { cart: CaraCart; address: caraHome; }
+      new Order CaraOrder { cart: CaraCart; address: "Cara's home"; }
       new StockShare CaraStockShare { order: CaraOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout

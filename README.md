@@ -179,9 +179,10 @@ system Cafe {
     message DrinkReady { drink: Drink; }
   }
   knowledge Sales {
+    enum PaidBy { card, cash }
     entity Guest;
-    entity Order { drink: Drink; price: Number; paidBy: symbol; }
-    message PlaceOrder { drink: Drink; paidBy: symbol; }
+    entity Order { drink: Drink; price: Number; paidBy: PaidBy; }
+    message PlaceOrder { drink: Drink; paidBy: PaidBy; }
     message OrderPaid { order: Order; }
   }
 
@@ -540,7 +541,7 @@ The data flow says who tells whom. The **data formation** says how things come t
 Ann -> AddToCart(Lamp) -> Checkout
 new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
 
-Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
+Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
 change Lamp by Catalog from ChangeProduct;
 ```
 

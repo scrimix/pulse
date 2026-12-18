@@ -1676,7 +1676,7 @@ class Runtime {
     }
     if (this.model.created.has(name)) return null; // comes into being later in a story
     if (this.model.kinds.has(name) || ['Entity', 'Node', 'Device'].includes(name)) return { kindOf: name };
-    return name; // a symbol
+    return name; // a choice of an enum, or a status
   }
 
   pointOf(v: Value, env: Env, depth = 0): Point {

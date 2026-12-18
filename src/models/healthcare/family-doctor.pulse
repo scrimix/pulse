@@ -12,7 +12,7 @@ system FamilyDoctor {
     entity Drug {
       // Sold to anybody who asks.
       withoutPrescription: Bool;
-      dangerousWith: list Drug;
+      dangerousWith: list of Drug;
     }
   }
 
@@ -21,7 +21,7 @@ system FamilyDoctor {
     enum Illness { Asthma, AtrialFibrillation }
     entity Patient;
     // Opened when a patient joins the doctor's list.
-    entity PatientRecord { patient: id Patient; address: symbol; }
+    entity PatientRecord { patient: id Patient; address: Text; }
     // The patient signs up with a complaint, in their own words.
     entity DoctorVisit {
       record: id PatientRecord;
@@ -39,7 +39,7 @@ system FamilyDoctor {
       Suspected -> RuledOut on RuleOut;
     }
 
-    message JoinList { patient: id Patient; address: symbol; }
+    message JoinList { patient: id Patient; address: Text; }
     message Joined { record: id PatientRecord; }
     message AskForVisit { patient: id Patient; complaint: Text; }
     message ConfirmVisit { visit: id DoctorVisit; day: Number; }

@@ -13,7 +13,6 @@ system Shop {
 
     message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
-    // All of it, as it is now.
     message ShowProduct { product: Product; }
   }
 
@@ -22,14 +21,14 @@ system Shop {
     entity Customer;
     // The customer's: each product as it was shown.
     entity Cart {
-      items: list Product;
+      items: list of Product;
       total: EUR = sum(x in items: x.price);
     }
     entity Order {
       // As the customer sent it: what it costs is fixed here.
       cart: Cart;
       // Where this order goes.
-      address: symbol;
+      address: Text;
       total: EUR = cart.total;
       status: lifecycle;
     }
@@ -42,7 +41,7 @@ system Shop {
       Packed -> Shipped on ShipOrder;
     }
 
-    message PlaceOrder { cart: Cart; address: symbol; }
+    message PlaceOrder { cart: Cart; address: Text; }
     // The whole order: what was bought, for how much.
     message OrderConfirmed { order: Order; }
     message OrderRefused { order: id Order; reason: Text; }
@@ -72,7 +71,7 @@ system Shop {
     entity Stock {
       product: id Product;
       // One entry per delivery.
-      supplied: list Number;
+      supplied: list of Number;
       // Held while the customer pays.
       reserved: Number = sum(
         s in StockShare where s.status == Reserved:
@@ -143,7 +142,7 @@ system Shop {
   knowledge Paying {
     message AskForPayment { order: id Order; total: EUR; }
     message PaymentFailed { order: id Order; }
-    message TryAgain { order: id Order; card: symbol; }
+    message TryAgain { order: id Order; card: Text; }
     message PaymentSecured { order: id Order; }
     message TakePayment { order: id Order; }
     message PaymentTaken { order: id Order; }
@@ -169,10 +168,10 @@ system Shop {
       ReturnBooked -> CameBack on ParcelReturned;
     }
 
-    message BookDelivery { parcel: id Parcel; address: symbol; }
+    message BookDelivery { parcel: id Parcel; address: Text; }
     message ParcelShipped { parcel: id Parcel; }
     message ParcelDelivered { parcel: id Parcel; }
-    message BookReturn { parcel: id Parcel; address: symbol; }
+    message BookReturn { parcel: id Parcel; address: Text; }
     message ParcelReturned { parcel: id Parcel; }
   }
 

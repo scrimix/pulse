@@ -14,7 +14,7 @@ scenarios for "../shop.pulse" {
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
-      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -26,9 +26,9 @@ scenarios for "../shop.pulse" {
       Dan -> AddToCart(DanCart, Lamp) -> Checkout
       change DanCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+      Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
-      new Order DanOrder { cart: DanCart; address: danHome; }
+      new Order DanOrder { cart: DanCart; address: "Dan's home"; }
       new StockShare DanStockShare { order: DanOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -46,7 +46,7 @@ scenarios for "../shop.pulse" {
     run until 3d;
 
     story AnotherCard at 20min {
-      Dan -> TryAgain(DanOrder, otherCard) -> Payments
+      Dan -> TryAgain(DanOrder, "another card") -> Payments
       Payments -> HoldMoney(DanOrder, DanPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(DanOrder) -> Payments
       Payments -> PaymentSecured(DanOrder) -> Checkout

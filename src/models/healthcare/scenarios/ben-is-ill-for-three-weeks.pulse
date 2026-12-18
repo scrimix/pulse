@@ -20,7 +20,7 @@ scenarios for "../family-doctor.pulse" {
     }
 
     story Day1FirstVisit at 8h {
-      Ben -> JoinList(Ben, benHome) -> FamilyDoctor
+      Ben -> JoinList(Ben, "Ben's home") -> FamilyDoctor
       new PatientRecord BenRecord by FamilyDoctor from JoinList { ...JoinList; }
       FamilyDoctor -> Joined(BenRecord) -> Ben
       Ben -> AskForVisit(Ben, "dizzy, short of breath, had asthma as a child") -> FamilyDoctor

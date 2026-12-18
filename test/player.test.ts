@@ -140,7 +140,7 @@ describe('views for any model', () => {
       expect(cells(html, 'LampStock')).toEqual(['Lamp', '10', '[0 → 2]', '0', '[10 → 8]', 'InStock']);
       expect(cells(html, 'ChairStock')).toEqual(['Chair', '3', '[0 → 1]', '0', '[3 → 2]', '[InStock → FewLeft]']);
       expect(cells(html, 'Lamp')).toEqual(['a desk lamp', '80']);
-      expect(cells(html, 'AnnOrder')).toEqual(['AnnCart', 'annHome', 'Lamp ×2, Chair', '260']);
+      expect(cells(html, 'AnnOrder')).toEqual(['AnnCart', 'Ann\'s home', 'Lamp ×2, Chair', '260']);
       expect(html.match(/<h3>OrderDesk<\/h3>.*?<\/section>/s)![0]).toContain('Placed'); // it writes the status
       expect(html.match(/<h3>Warehouse<\/h3>.*?<\/section>/s)![0]).toContain('LampStock');
       expect(cells(state(when('AskForPayment')), 'LampStock')).toEqual(['Lamp', '10', '2', '0', '8', 'InStock']);
@@ -159,7 +159,7 @@ describe('views for any model', () => {
     });
 
     test('the state view turns a thing red while it breaks a constraint', () => {
-      const sold = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace('SupplyDelivered(10 Lamp)', 'SupplyDelivered(1 Lamp)'));
+      const sold = runModel('shop-cases/scenarios/ann-buys.pulse', 'AnnBuysThreeThings', (s) => s.replace('SupplyDelivered(Lamp, 10)', 'SupplyDelivered(Lamp, 1)'));
       const el = { innerHTML: '' };
       renderState(sold, el as HTMLElement, sold.messages.find((m) => m.type === 'ItemsReserved')!.time);
       expect(row(el.innerHTML, 'LampStock')[1]).toBe('broken');
@@ -250,7 +250,7 @@ describe('views for any model', () => {
       expect(text(draw(...said('AddToCart')))).toMatch(/productid Lamp$/);
       const made = run.events.find((e) => e.born?.name === 'AnnOrder')!;
       const ordered = draw(made.time, made.index);
-      expect(text(ordered)).toMatch(/new Order AnnOrdercartAnnCartaddressannHome$/);
+      expect(text(ordered)).toMatch(/new Order AnnOrdercartAnnCartaddress&quot;Ann's home&quot;$/);
       expect(ordered).not.toContain('marker-end'); // an arrow is a message, and nothing is sent here
     });
 

@@ -15,7 +15,7 @@ const theReserve = /^Evening is Trader's: only Trader changes it/;
 
 describe('stories', () => {
   test('a line must fit the message type', () => {
-    expect(findings(ann('SupplyDelivered(3 Chair)', 'SupplyDelivered(Chair)'))).toContain('SupplyDelivered carries product, quantity; given 1 value');
+    expect(findings(ann('SupplyDelivered(Chair, 3)', 'SupplyDelivered(Chair)'))).toContain('SupplyDelivered carries product, quantity; given 1 value');
     expect(findings(ann('AddToCart(AnnCart, Chair)', 'AddToCart(AnnCart, Chiar)'))).toContain('AddToCart.product is Product; given a word');
     expect(findings(ann('Ann -> PlaceOrder(', 'Ann -> PlaceOrdr('))).toContain('message PlaceOrdr is not defined');
     expect(findings(ann('ShowProduct(Lamp, Lamp.price', 'ShowProduct(Lamp, Lmp.price'))).toEqual(['ShowProduct.price is Number; given a word']);
@@ -45,6 +45,27 @@ describe('stories', () => {
     const end = r.views.at(-1)!.state;
     expect([(end.get('AnnCart')!.fields.items as unknown[]).length, end.get('AnnOrder')!.fields.total]).toEqual([4, 260]);
     expect(violated(r)).toEqual([]);
+  });
+
+  test('every name in a formula means something: a typo in a constraint is found, not silently false', () => {
+    const typo = (from: string, to: string) => {
+      const r = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace(from, to));
+      return r.model.findings.map((f) => `${f.subject}: ${f.detail}`);
+    };
+    expect(typo('', '')).toEqual([]);
+    // Never true, so before this the constraint was never broken either.
+    expect(typo('x.parcel.status == OnTheWay', 'x.parcel.status == OnTheWy')).toEqual([expect.stringMatching(/^ShippedIsPaid: x\.parcel\.status == OnTheWy: OnTheWy is not one of .*OnTheWay/)]);
+    expect(typo('became(o.status == Accepted)', 'became(o.status == Held)')).toEqual([expect.stringMatching(/^AcceptedIsPaid: .*Held is not one of Placed, /)]);
+    expect(typo('p.payment.status in [Taken, GivenBack]', 'p.payment.status in [Taken, GivnBack]')).toEqual([expect.stringMatching(/^ShippedIsPaid: .*GivnBack is not one of /)]);
+    expect(typo('s.left >= 0', 's.lefft >= 0')).toEqual(['NotOversold: s.lefft: Stock has no lefft']);
+    expect(typo('s.left >= 0', 'ss.left >= 0')).toEqual(['NotOversold: ss is not defined']);
+    expect(typo('forall s in Stock: s.left', 'forall s in Stok: s.left')).toEqual(['NotOversold: Stok is not defined']);
+    expect(typo('became(o.status', 'becme(o.status')).toEqual([expect.stringMatching(/^AcceptedIsPaid: .*there is no function becme$/)]);
+  });
+
+  test('the status a thing is given is one of its lifecycle', () => {
+    const r = runModel('shop/scenarios/returns.pulse', undefined, (s) => s.replace('status: Shipped;', 'status: Shiped;'));
+    expect(r.model.findings.map((f) => f.detail)).toContainEqual(expect.stringMatching(/^is Placed, .*; given Shiped$/));
   });
 
   test('a message requires the knowledge it belongs to', () => {
@@ -166,7 +187,7 @@ describe('stories', () => {
     expect(odd(shop('change Lamb by Catalog from ChangeProduct { ...ChangeProduct; }'))).toContain('Lamb is changed, but no such thing is there or comes into being');
     expect(odd(shop('change Lamp by Catalog { colour: 3; }'))).toContain('Product has no colour');
     // What makes a new one cannot change one that is there, and the other way round.
-    const adds = odd(shop(line.replace(/ChangeProduct/g, 'AddProduct'), ['Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog', 'Mia -> AddProduct(95, "a desk lamp") -> Catalog']));
+    const adds = odd(shop(line.replace(/ChangeProduct/g, 'AddProduct'), ['Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog', 'Mia -> AddProduct(95 EUR, "a desk lamp") -> Catalog']));
     expect(adds).toEqual(['Lamp is changed from AddProduct, which does not say which Product it is about: it can only make a new one']);
     expect(odd(shop('new Product Lamp by Catalog from ChangeProduct { ...ChangeProduct; }'))).toContain('Lamp already exists');
     expect(odd(shop('change DanCart by Dan from ChangeProduct { items: []; }'))).toContain('DanCart is changed from ChangeProduct, which does not say which Cart it is about: it can only make a new one');
@@ -183,7 +204,7 @@ describe('stories', () => {
 
   test('two values of one type are never mixed up: a spread takes only the same names', () => {
     const shop = (line: string) => runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace('Product Lamp by Catalog from AddProduct { ...AddProduct; }', line)
-      .replace('message AddProduct { price: EUR;', 'message AddProduct { shipping: EUR; cost: EUR;').replace(/AddProduct\((\d+),/g, 'AddProduct(5, $1,'));
+      .replace('message AddProduct { price: EUR;', 'message AddProduct { shipping: EUR; cost: EUR;').replace(/AddProduct\((\d+ EUR),/g, 'AddProduct(5 EUR, $1,'));
     const price = (r: Run) => r.views.at(-1)!.state.get('Lamp')!.fields.price;
     // Left empty, not filled with something else.
     expect(price(shop('Product Lamp by Catalog from AddProduct { ...AddProduct; }'))).toBeUndefined();
@@ -191,7 +212,7 @@ describe('stories', () => {
   });
 
   test('the writer of a thing must take part in the message that changes it', () => {
-    expect(findings(ann('SupplyDelivered(3 Chair) -> Warehouse', 'SupplyDelivered(3 Chair) -> Catalog'))).toContain('Warehouse changes ChairStock from SupplyDelivered, which it has not heard');
+    expect(findings(ann('SupplyDelivered(Chair, 3) -> Warehouse', 'SupplyDelivered(Chair, 3) -> Catalog'))).toContain('Warehouse changes ChairStock from SupplyDelivered, which it has not heard');
   });
 
   test('two modules cannot write the same thing', () => {
@@ -287,7 +308,7 @@ describe('stories', () => {
 
     test('an order is first reserved, then sold', () => {
       const r = ann('', '');
-      expect(stock(r, 'SupplyDelivered(10 Lamp)')).toEqual([0, 0, 10, 'InStock']);
+      expect(stock(r, 'SupplyDelivered(Lamp, 10)')).toEqual([0, 0, 10, 'InStock']);
       expect(stock(r, 'ItemsReserved')).toEqual([2, 0, 8, 'InStock']);
       expect(stock(r, 'PackOrder')).toEqual([0, 2, 8, 'InStock']);
       expect(stock(r)).toEqual([0, 2, 8, 'InStock']);
@@ -296,7 +317,7 @@ describe('stories', () => {
     test('every delivery adds to what is left', () => {
       const r = play('ben-is-late', 'MoreLampsArrive')('', '');
       expect(stock(r, 'OrderRefused')).toEqual([0, 1, 0, 'NoneLeft']);
-      expect(stock(r, 'SupplyDelivered(5 Lamp)')).toEqual([0, 1, 5, 'InStock']);
+      expect(stock(r, 'SupplyDelivered(Lamp, 5)')).toEqual([0, 1, 5, 'InStock']);
       expect(stock(r)).toEqual([0, 2, 4, 'InStock']);
     });
 
@@ -307,7 +328,7 @@ describe('stories', () => {
     });
 
     test('NotOversold: two lamps ordered, one supplied', () => {
-      expect(violated(ann('SupplyDelivered(10 Lamp)', 'SupplyDelivered(1 Lamp)'))).toEqual(['NotOversold/LampStock']);
+      expect(violated(ann('SupplyDelivered(Lamp, 10)', 'SupplyDelivered(Lamp, 1)'))).toEqual(['NotOversold/LampStock']);
     });
 
     test('NotOversold: the last lamp is reserved for both Ann and Ben', () => {
@@ -328,7 +349,7 @@ describe('stories', () => {
       new Cart NewCart { customer: Ann; }
       Ann -> AddToCart(NewCart, Lamp) -> Checkout
       change NewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
-      new Order NewOrder { cart: NewCart; address: annHome; }
+      new Order NewOrder { cart: NewCart; address: "Ann's home"; }
       new StockShare NewStockShare { order: NewOrder; }
       Checkout -> ReserveItems(NewOrder) -> Warehouse
       Warehouse -> ItemsReserved(NewOrder) -> Checkout`;
@@ -356,6 +377,6 @@ describe('stories', () => {
 
   test('story lines are formatted with single spaces and need no semicolon', () => {
     expect(formatPulse('story X at 0s {\nA   ->   Told( x,y )->B,C\nB -> Asked(x) -> A\n}')).toBe('story X at 0s {\n  A -> Told(x, y) -> B, C\n  B -> Asked(x) -> A\n}\n');
-    expect(formatPulse('story X at 1min { A -> Told(10 Lamp) -> B wait 2s; }')).toBe('story X at 1min { A -> Told(10 Lamp) -> B wait 2s; }\n');
+    expect(formatPulse('story X at 1min { A -> Told(Lamp, 10) -> B wait 2s; }')).toBe('story X at 1min { A -> Told(Lamp, 10) -> B wait 2s; }\n');
   });
 });

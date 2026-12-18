@@ -55,7 +55,7 @@ module PaymentProvider {
 ```
 
 ```pulse
-Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 new Order AnnOrder by Checkout from PlaceOrder { cart: AnnCart; }
 Checkout -> ReserveItems(AnnOrder) -> Warehouse
 new StockShare AnnStockShare by Warehouse from ReserveItems;

@@ -14,14 +14,14 @@ scenarios for "../shop.pulse" {
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
-      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
 
             Mia -> AddProduct(Chair, 100, "a wooden chair") -> Catalog
       new Product Chair by Catalog from AddProduct { ...AddProduct; }
 
       new Stock ChairStock { product: Chair; }
-      Mia -> SupplyDelivered(3 Chair) -> Warehouse
+      Mia -> SupplyDelivered(Chair, 3) -> Warehouse
       change ChairStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -39,9 +39,9 @@ scenarios for "../shop.pulse" {
       Ann -> AddToCart(AnnCart, Chair) -> Checkout
       change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+      Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
-      new Order AnnOrder { cart: AnnCart; address: annHome; }
+      new Order AnnOrder { cart: AnnCart; address: "Ann's home"; }
       new StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
@@ -87,7 +87,7 @@ scenarios for "../shop.pulse" {
       new Product Chair by Catalog from AddProduct { ...AddProduct; }
 
       new Stock ChairStock { product: Chair; }
-      Mia -> SupplyDelivered(3 Chair) -> Warehouse
+      Mia -> SupplyDelivered(Chair, 3) -> Warehouse
       change ChairStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -101,9 +101,9 @@ scenarios for "../shop.pulse" {
       Mia -> ChangeProduct(Chair, 120, "a steel chair") -> Catalog
       change Chair by Catalog from ChangeProduct { ...ChangeProduct; }
       wait 1min;
-      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+      Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
-      new Order AnnOrder { cart: AnnCart; address: annHome; }
+      new Order AnnOrder { cart: AnnCart; address: "Ann's home"; }
       new StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout

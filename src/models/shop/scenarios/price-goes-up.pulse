@@ -12,9 +12,9 @@ scenarios for "../shop.pulse" {
     Customer Cara;
 
     story Supply at 8h {
-      Mia -> AddProduct(80, "a desk lamp") -> Catalog
+      Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
-      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       new Stock LampStock by Warehouse from SupplyDelivered {
         product: SupplyDelivered.product;
         supplied: [SupplyDelivered.quantity];
@@ -30,7 +30,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp) -> Dan
       new Cart DanCart by Dan { items: [ShowProduct.product]; }
 
-      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+      Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
@@ -53,7 +53,7 @@ scenarios for "../shop.pulse" {
     }
 
     story TheLampChanges at 10h + 5min {
-      Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
+      Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
       change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }
     }
 
@@ -61,7 +61,7 @@ scenarios for "../shop.pulse" {
     story CaraOrders at 11h {
       Catalog -> ShowProduct(Lamp) -> Cara
       change CaraCart by Cara { items: [ShowProduct.product]; }
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse

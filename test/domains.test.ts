@@ -298,7 +298,7 @@ describe('family doctor: one case, told by two national registers and an employe
   test('a suspicion is confirmed or ruled out, and stays', () => {
     const end = ben().views.at(-1)!.state;
     expect(['BenAsthma', 'BenHeart'].map((x) => end.get(x)!.fields.status)).toEqual(['RuledOut', 'Confirmed']);
-    expect(end.get('BenRecord')!.fields.address).toBe('benHome');
+    expect(end.get('BenRecord')!.fields.address).toBe("Ben's home");
   });
 
   test('the record keeps the complaint apart from the diagnosis', () => {
@@ -338,7 +338,7 @@ describe('online shop', () => {
   };
   const ann = (patch: (text: string) => string) => runFile('shop/scenarios/ann-buys.pulse', undefined, patch);
   const problems = (r: Run) => [...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`)];
-  const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price}, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }\n`;
+  const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price} EUR, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }\n`;
 
   test('Ann buys a lamp and a chair, and everything goes right', () => {
     const { status } = play('ann-buys');
@@ -409,7 +409,7 @@ describe('online shop', () => {
 
   test('an id says only which one: nothing is worked out from what is behind it', () => {
     const found = (from: string, to: string) => ann((s) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
-    expect(found('items: list Product;', 'items: list id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
+    expect(found('items: list of Product;', 'items: list of id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
       ...['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.cart.items: s.order.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),

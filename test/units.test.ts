@@ -38,7 +38,7 @@ const worksOut = (type: string, formula: string) => {
 
 describe('units', () => {
   test('a number is written in the unit of its field, or with its own', () => {
-    const at = (given: string) => simulate(battery({ fields: 'left: MWh; all: list MWh;', given })).views.at(-1)!.state.get('Big')!.fields;
+    const at = (given: string) => simulate(battery({ fields: 'left: MWh; all: list of MWh;', given })).views.at(-1)!.state.get('Big')!.fields;
     expect(at('left: 2; all: [1, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 2 MWh; all: [1 MWh, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 4 MW * 30min;')).toMatchObject({ left: 7200 });
@@ -50,7 +50,7 @@ describe('units', () => {
     expect(worksOut('EUR', 'capacity * price')).toBe('600 EUR');
     expect(worksOut('EUR', 'capacity * 25 EUR / MWh')).toBe('150 EUR');
     expect(worksOut('Number', 'capacity / 1 MWh')).toBe('6');
-    expect(worksOut('list MW', '[1, 2]')).toBe('[1, 2] MW');
+    expect(worksOut('list of MW', '[1, 2]')).toBe('[1, 2] MW');
     expect(worksOut('MW', 'if worn > 1 then 2 else power')).toBe('2 MW');
     expect(worksOut('Time', 'readAt + 90min')).toBe('1d 3h 30min');
     expect(worksOut('Time', 'readAt - 2h')).toBe('1d');
@@ -121,10 +121,42 @@ describe('units', () => {
     expect(findings({ more: 'unit h;' })).toEqual(['h is already a unit']);
   });
 
-  test('`10 Desk` is still a thing and how many', () => {
-    const model = battery({ lines: 'A -> Sold(10 Desk) -> B' });
-    expect(model.findings).toEqual([]);
-    expect(simulate(model).messages[0].payload).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
+  test('values fill the fields in their order, or by name; `10 Desk` is not two values', () => {
+    const payload = (line: string) => {
+      const model = battery({ lines: line });
+      expect(model.findings).toEqual([]);
+      return simulate(model).messages[0].payload;
+    };
+    expect(payload('A -> Sold(Desk, 10) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
+    expect(payload('A -> Sold(pieces: 10, lamp: Desk) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
+    expect(payload('A -> Sold(Desk, pieces: 10) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
+    expect(findings({ lines: 'A -> Sold(10 Desk) -> B' })).toEqual(['10 Desk: Desk is not a unit', 'Sold carries lamp, pieces; given 1 value']);
+  });
+
+  test('a bare word is not a text, and a choice is one of its enum', () => {
+    const said = (given: string) => findings({ more: 'enum Place { North, South } type Maker { name: Text; place: Place; }', fields: 'note: Text?; place: Place?; maker: Maker?;', given });
+    expect(said('note: "old"; place: North; maker: { name: "Volt"; place: South; };')).toEqual([]);
+    expect(said('note: old;')).toEqual(['is Text, written in quotes; given old']);
+    expect(said('place: Nort;')).toEqual(['is North, South; given Nort']);
+    expect(said('maker: { name: Volt; place: Sout; };')).toEqual(['is Text, written in quotes; given Volt', 'is North, South; given Sout']);
+    const told = (value: string) => findings({ more: 'enum Place { North, South } message Told { name: Text; place: Place?; }', lines: `A -> Told(${value}) -> B` });
+    expect([told('"Volt", none'), told('"Volt", North'), told('"Volt"')]).toEqual([[], [], []]);
+    expect(told('Volt, Nort')).toEqual(['Told.name is Text; given a word', 'Told.place is North, South; given Nort']);
+    expect(told('none, North')).toEqual(['Told.name is Text; given none']);
+    expect(findings({ fields: 'note: symbol;' })).toEqual(['is symbol, which is not defined']);
+  });
+
+  test('a list says `of` what it is', () => {
+    expect(findings({ fields: 'all: list of MWh;' })).toEqual([]);
+    expect(() => battery({ fields: 'all: list MWh;' })).toThrow('a list says what is in it: "list of MWh"');
+  });
+
+  test('a named value names a field of the message, once, and leaves no field out', () => {
+    expect(findings({ lines: 'A -> Sold(lamp: Desk, count: 10) -> B' })).toContain('Sold has no count; it carries lamp, pieces');
+    expect(findings({ lines: 'A -> Sold(Desk, lamp: Desk, pieces: 1) -> B' })).toContain('Sold.lamp is given twice');
+    expect(findings({ lines: 'A -> Sold(pieces: 10) -> B' })).toEqual(['Sold.lamp is not given']);
+    expect(findings({ lines: 'A -> Sold(lamp: Desk) -> B' })).toEqual(['Sold carries lamp, pieces; given 1 value']);
+    expect(() => battery({ lines: 'A -> Sold(lamp: Desk, 10) -> B' })).toThrow('after a named value (lamp: …), every value is named');
   });
 
   test('a spread copies the fields of the same name, never one because its type fits', () => {
@@ -137,7 +169,7 @@ describe('units', () => {
 
   test('the report shows units, and formatting keeps them', () => {
     expect(formatRun(simulate(battery({ lines: 'A -> Reading(Big, Big.capacity, now()) -> B' })))).toContain('Reading(Big, Big.capacity = 6 MWh, now())');
-    const source = 'system X {\n  unit MWh = MW * h;\n  type T { price: list EUR / MWh; left: MWh = 25 MWh + 15min * x; }\n}\n';
+    const source = 'system X {\n  unit MWh = MW * h;\n  type T { price: list of EUR / MWh; left: MWh = 25 MWh + 15min * x; }\n}\n';
     expect(formatPulse(source)).toBe(source);
   });
 });

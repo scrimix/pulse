@@ -6,20 +6,25 @@ scenarios for "../furniture-line.pulse" {
 
     FurnitureSet Cabinet600 { articles: [CAB600T, CAB600L, CAB600R]; }
     Article CAB600L {
-      kind: sidePanel;
-      color: white;
+      kind: "side panel";
+      color: "white";
       size: (600, 400);
-      lining: { plastic: pvc; side: left; };
-      layout: Cabinet600Left;
+      lining: { plastic: "PVC"; side: left; };
+      layout: "Cabinet600Left";
     }
     Article CAB600R {
-      kind: sidePanel;
-      color: white;
+      kind: "side panel";
+      color: "white";
       size: (600, 400);
-      lining: { plastic: pvc; side: right; };
-      layout: Cabinet600Right;
+      lining: { plastic: "PVC"; side: right; };
+      layout: "Cabinet600Right";
     }
-    Article CAB600T { kind: topPanel; color: white; size: (600, 400); layout: Cabinet600Top; }
+    Article CAB600T {
+      kind: "top panel";
+      color: "white";
+      size: (600, 400);
+      layout: "Cabinet600Top";
+    }
     Shield Shield01 in ShieldZone1;
     // The empty stack base.
     Stack Stack01 in zone1;

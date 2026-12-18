@@ -212,6 +212,8 @@ class UnitCheck {
   private where = '';
   /** Is this a value somebody works out? Then it cannot look through an `id`. */
   private reading = false;
+  /** In the system's formulas every name has to mean something; what stories give is checked against its field (`model.ts`). */
+  private naming = true;
   private readonly model: Model;
   private readonly finding: (subject: string, detail: string) => void;
 
@@ -259,6 +261,7 @@ class UnitCheck {
         this.give(given.value, knownField(model, thing.kind, given.name), nothing());
       }
     };
+    this.naming = false;
     model.instances.forEach(instance);
     this.reading = true; // the stories
     this.where = model.scenario.name;
@@ -357,6 +360,7 @@ class UnitCheck {
       for (const { name, value } of e.fields) this.give(value, knownField(this.model, expected.thing, name), scope);
       return;
     }
+    if (this.naming && this.chosen(e, e, this.choices(e, expected, scope), scope)) return;
     if ('quantity' in expected && plain(e)) { scale(e, expected.quantity.size); return; }
     const given = this.infer(e, scope);
     this.keep(e, expected);
@@ -403,12 +407,16 @@ class UnitCheck {
         return { quantity: { ...unit, written: true } };
       }
       case 'var': return scope.vars.get(e.name);
-      case 'name': return this.named(e.name, scope);
+      case 'name':
+        if (this.isWord(e, scope) && !this.words.has(e.name)) this.unknown(`${e.name} is not defined`);
+        return this.named(e.name, scope);
       case 'member': {
         const target = one(e.target);
         if (e.field === 'time' && (e.target.k === 'firstTime' || (e.target.k === 'call' && e.target.fn === 'start'))) return { quantity: moment };
         // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
         if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}: hold a copy, or ask its owner`);
+        if (target && 'thing' in target && !this.hasField(target.thing, e.field)) this.unknown(`${e.src}: ${target.thing} has no ${e.field}`);
+        if (target && 'kind' in target && model.kinds.has(target.kind) && !model.kinds.get(target.kind)!.actions.has(e.field)) this.unknown(`${e.src}: ${target.kind} has no action ${e.field}`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
       case 'index': {
@@ -440,7 +448,11 @@ class UnitCheck {
         return this.alike(e, a, b, 'is either');
       }
       case 'at': one(e.when); return one(e.e);
-      case 'is': case 'firstTime': one(e.e); return undefined;
+      case 'is':
+        if (!model.kinds.has(e.type) && !otherTypes.has(e.type)) this.unknown(`${e.src}: ${e.type} is not defined`);
+        one(e.e);
+        return undefined;
+      case 'firstTime': one(e.e); return undefined;
       case 'prefix': one(e.left); one(e.right); return undefined;
       case 'tuple': e.items.forEach(one); return undefined;
       case 'list': {
@@ -455,7 +467,16 @@ class UnitCheck {
 
   private binary(e: Extract<Expr, { k: 'binary' }>, scope: Scope): Known {
     if (e.op === '*' || e.op === '/') for (const side of [e.left, e.right]) this.unitAlone(side, scope);
-    const [a, b] = [this.infer(e.left, scope), this.infer(e.right, scope)];
+    const choosing = e.op === '==' || e.op === '!=' || e.op === 'in';
+    // `x.status == Shipped`: the word is one of the choices of the other side, which is worked out first.
+    if (choosing && this.naming && this.isWord(e.left, scope) && !this.isWord(e.right, scope)) {
+      const b = this.infer(e.right, scope);
+      if (!this.chosen(e, e.left, this.choices(e.right, b, scope), scope)) this.infer(e.left, scope);
+      return undefined;
+    }
+    const a = this.infer(e.left, scope);
+    if (choosing && this.naming && this.chosen(e, e.right, this.choices(e.left, a, scope), scope)) return undefined;
+    const b = this.infer(e.right, scope);
     if (e.op === 'and' || e.op === 'or' || e.op === '=>' || e.op === 'in') return undefined;
     if (!a || !b || !('quantity' in a) || !('quantity' in b)) return undefined;
     const [x, y] = [a.quantity, b.quantity];
@@ -484,6 +505,7 @@ class UnitCheck {
 
   private call(e: Extract<Expr, { k: 'call' }>, scope: Scope): Known {
     const args = e.args.map((arg) => this.infer(arg, scope));
+    if (!functions.has(e.fn)) this.unknown(`${e.src}: there is no function ${e.fn}`);
     switch (e.fn) {
       case 'now': return { quantity: moment };
       case 'length': return { quantity: number };
@@ -514,6 +536,46 @@ class UnitCheck {
     Object.assign(e, { k: 'num', value: 1, unit });
   }
 
+  private unknown(detail: string): void { if (this.naming) this.say(detail); }
+
+  /** Every choice of an enum and every status: what a name that stands for no thing can be. */
+  private get words(): Set<string> {
+    const { types, lifecycles } = this.model;
+    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states)]);
+  }
+  private allWords?: Set<string>;
+
+  /** A name that stands for no thing, field or kind. */
+  private isWord(e: Expr, scope: Scope): e is Extract<Expr, { k: 'name' }> {
+    if (e.k !== 'name' || e.name === 'self' || scope.vars.has(e.name) || this.named(e.name, scope)) return false;
+    if (scope.self && this.hasField(scope.self, e.name)) return false;
+    return !otherTypes.has(e.name);
+  }
+
+  private hasField(thing: string, field: string): boolean {
+    const kind = this.model.kinds.get(thing);
+    const type = this.model.types.get(thing);
+    if (!kind && !(type?.d === 'type' && type.fields)) return true; // not known well enough to say
+    return Boolean(fieldType(this.model, thing, field) || kind?.nodes.some((node) => node.name === field));
+  }
+
+  /** What a value can be, when it is a status or of an enum. */
+  private choices(e: Expr, value: Known, scope: Scope): string[] | undefined {
+    const type = value && 'thing' in value ? this.model.types.get(value.thing) : undefined;
+    if (type?.d === 'enum') return type.values;
+    const of = e.k === 'member' ? this.model.measures.get(e.target) : e.k === 'name' && scope.self && !scope.vars.has(e.name) ? { thing: scope.self } : undefined;
+    const field = e.k === 'member' ? e.field : e.k === 'name' ? e.name : '';
+    return of && 'thing' in of ? this.model.lifecycles.get(`${of.thing}.${field}`)?.states : undefined;
+  }
+
+  /** Checks the words in `given` against the choices; true when there was nothing else in it. */
+  private chosen(e: Expr, given: Expr, choices: string[] | undefined, scope: Scope): boolean {
+    const items = given.k === 'list' ? given.items : [given];
+    if (!choices || !items.length || !items.every((item) => this.isWord(item, scope))) return false;
+    for (const item of items) if (item.k === 'name' && !choices.includes(item.name)) this.say(`${e.src}: ${item.name} is not one of ${choices.join(', ')}`);
+    return true;
+  }
+
   /** In the order in which the runtime looks for a name. */
   private named(name: string, scope: Scope): Known {
     const { model } = this;
@@ -526,6 +588,9 @@ class UnitCheck {
     return model.kinds.has(name) ? { kind: name } : undefined;
   }
 }
+
+/** What a formula can call (`call` in `runtime.ts`). */
+const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'sum', 'length', 'distanceToPath', 'pathLength', 'first', 'last', 'became', 'continuous', 'entryOrder', 'actions', 'hops', 'edges', 'nextNode', 'top', 'carried', 'members', 'edge', 'running', 'start']);
 
 /** Types that are no numbers, and that the language has. */
 const otherTypes = new Set(['Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
@@ -545,16 +610,6 @@ function scale(e: Expr, size: number): void {
   else if (e.k === 'binary') {
     scale(e.left, size);
     if (e.op === '+' || e.op === '-') scale(e.right, size);
-  }
-}
-
-/** In a story, `10 Lamp` is two values (the lamp, and how many), and `10 MWh` is one. */
-export function splitCounts(model: Model): void {
-  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
-    line.values = line.values.flatMap((value): Expr[] => {
-      if (value.k !== 'num' || !value.unit || model.units.has(value.unit)) return [value];
-      return [{ k: 'name', name: value.unit, src: value.unit }, { k: 'num', value: value.value, src: String(value.value) }];
-    });
   }
 }
 

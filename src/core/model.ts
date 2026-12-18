@@ -5,7 +5,7 @@ import type {
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 import type { SourceLocation } from '../language/lexer.ts';
-import { checkUnits, measureKey, splitCounts, type Known } from './units.ts';
+import { checkUnits, measureKey, type Known } from './units.ts';
 
 export type KindTag = 'node' | 'device' | 'entity';
 
@@ -188,11 +188,38 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     const [kind, field] = name.split('.');
     return (field && there(name) ? itemFor(model, kind, field) : undefined)?.name ?? name;
   }))];
-  splitCounts(model);
+  placeValues(model);
   playedFlows(model);
   checkUnits(model, (subject, detail) => model.findings.push({ kind: 'model', subject, detail }));
   check(model);
   return model;
+}
+
+/** The `none` put where a named value skipped a field: not given, so not checked as a value. */
+const skipped = new WeakSet<Expr>();
+
+/** A story line's values in the order of its message's fields: named ones go to their field, a skipped field gets `none`. */
+function placeValues(model: Model): void {
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message' && line.given.some((g) => g.name !== undefined)) {
+    const fields = model.messages.get(line.message)?.fields;
+    if (!fields) continue;
+    const where = lineOf(story, line.at);
+    const say = (detail: string) => model.findings.push({ kind: 'model', subject: where, detail });
+    const values: (Expr | undefined)[] = line.given.filter((g) => g.name === undefined).map((g) => g.value);
+    for (const { name, value } of line.given) if (name !== undefined) {
+      const k = fields.findIndex((f) => f.name === name);
+      if (k < 0) say(`${line.message} has no ${name}; it carries ${fields.map((f) => f.name).join(', ') || 'nothing'}`);
+      else if (values[k]) say(`${line.message}.${name} is given twice`);
+      else values[k] = value;
+    }
+    fields.slice(0, values.length).forEach((field, k) => {
+      if (values[k]) return;
+      if (field.type.t !== 'optional') say(`${line.message}.${field.name} is not given`);
+      values[k] = { k: 'none', src: 'none' } as Expr;
+      skipped.add(values[k]);
+    });
+    line.values = values as Expr[];
+  }
 }
 
 const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : undefined);
@@ -204,19 +231,19 @@ function valueType(model: Model, value: Expr): TypeRef {
   // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
   if ((value.k === 'unary' && value.op === '-') || (value.k === 'binary' && ['+', '-', '*', '/'].includes(value.op))) {
     const number: TypeRef = { t: 'named', name: 'Number' };
-    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'symbol' };
+    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'word' };
   }
   if (value.k === 'call' && ['now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
-  if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'symbol' };
+  if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'word' };
   // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
   if (value.k === 'member') {
     const of = refersTo(valueType(model, value.target));
     if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return { t: 'named', name: 'Node' };
-    return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'symbol' };
+    return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'word' };
   }
   // `AddProduct.price`, in a thing made from that message.
   const kind = value.k === 'name' ? instanceKind(model, value.name) ?? (model.messages.has(value.name) ? value.name : undefined) : undefined;
-  return kind ? { t: 'named', name: kind } : { t: 'symbol' };
+  return kind ? { t: 'named', name: kind } : { t: 'word' };
 }
 
 /** The kind of a thing in the layout, the scenario or a story. */
@@ -413,7 +440,7 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'optional': case 'list': return typeNames(model, type.of, into, seen);
     case 'map': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
-    case 'symbol': case 'id': case 'unit': return into;
+    case 'word': case 'id': case 'unit': return into;
     case 'named': {
       if (model.units.has(type.name)) return into;
       if (builtinTypes.has(type.name) && !['Node', 'Location'].includes(type.name)) return into;
@@ -515,7 +542,27 @@ function checkCalculated(model: Model, finding: (subject: string, detail: string
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
     if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
+    else if (field?.lifecycle) {
+      const states = model.lifecycles.get(`${instance.kind}.status`)?.states;
+      if (states && given.value.k === 'name' && !states.includes(given.value.name)) finding(`${instance.name}.status`, `is ${states.join(', ')}; given ${given.value.name}`);
+    } else if (field) for (const detail of strayWords(model, instance.kind, field.type, given.value)) finding(`${instance.name}.${given.name}`, detail);
   }
+}
+
+/** Bare words given where a text or a choice belongs, that name neither a choice nor anything else. */
+function strayWords(model: Model, kind: string, type: TypeRef, value: Expr): string[] {
+  if (type.t === 'optional') return strayWords(model, kind, type.of, value);
+  if (type.t === 'list') return value.k === 'list' ? value.items.flatMap((item) => strayWords(model, kind, type.of, item)) : [];
+  if (type.t !== 'named') return [];
+  const decl = model.types.get(type.name);
+  if (decl?.d === 'type' && decl.alias) return strayWords(model, kind, decl.alias, value);
+  if (decl?.d === 'type' && value.k === 'record') return value.fields.flatMap((given) => {
+    const field = decl.fields?.find((f) => f.name === given.name);
+    return field ? strayWords(model, kind, field.type, given.value) : [];
+  });
+  if (value.k !== 'name' || instanceKind(model, value.name) || model.messages.has(value.name) || fieldType(model, kind, value.name)) return [];
+  if (decl?.d === 'enum') return decl.values.includes(value.name) ? [] : [`is ${decl.values.join(', ')}; given ${value.name}`];
+  return type.name === 'Text' ? [`is Text, written in quotes; given ${value.name}`] : [];
 }
 
 /** `Orders`, `id Order` or `Order.total`. */
@@ -708,8 +755,10 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     const enough = line.values.length <= fields.length && fields.slice(line.values.length).every((field) => field.type.t === 'optional');
     if (!enough) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
     else fields.slice(0, line.values.length).forEach((field, k) => {
-      const label = (type: TypeRef) => (type.t === 'symbol' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
+      const label = (type: TypeRef) => (type.t === 'word' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
       const check = (type: TypeRef, value: Expr) => {
+        if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value); return; }
+        if (value.k === 'none') { finding(where, `${line.message}.${field.name} is ${label(type)}; given none`); return; }
         // A list that is written out (`[lower, upper]`) is checked one by one.
         if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
@@ -722,7 +771,7 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
         if (measureKey(model, type) !== undefined && measureKey(model, given) !== undefined) return;
         if (!fits(model, type, given)) finding(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
       };
-      check(field.type, line.values[k]);
+      if (!skipped.has(line.values[k])) check(field.type, line.values[k]);
     });
   }
   // A module that lists its messages lists all of them.

@@ -9,7 +9,7 @@ scenarios for "../shop.pulse" {
     Product Lamp { description: "a desk lamp"; price: 80; }
     Product Chair { description: "a wooden chair"; price: 100; }
     Cart AnnCart { items: [Lamp, Chair]; }
-    Order AnnOrder { cart: AnnCart; address: annHome; status: Shipped; }
+    Order AnnOrder { cart: AnnCart; address: "Ann's home"; status: Shipped; }
     Stock LampStock { product: Lamp; supplied: [10]; }
     Stock ChairStock { product: Chair; supplied: [3]; }
     StockShare AnnStockShare { order: AnnOrder; status: Sold; }

@@ -16,7 +16,7 @@ scenarios for "../shop.pulse" {
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
-      Mia -> SupplyDelivered(1 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 1) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -28,9 +28,9 @@ scenarios for "../shop.pulse" {
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
+      Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
-      new Order AnnOrder { cart: AnnCart; address: annHome; }
+      new Order AnnOrder { cart: AnnCart; address: "Ann's home"; }
       new StockShare AnnStockShare { order: AnnOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
@@ -53,9 +53,9 @@ scenarios for "../shop.pulse" {
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
+      Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
-      new Order BenOrder { cart: BenCart; address: benHome; }
+      new Order BenOrder { cart: BenCart; address: "Ben's home"; }
       new StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> SoldOut(BenOrder) -> Checkout
@@ -70,7 +70,7 @@ scenarios for "../shop.pulse" {
     story Restock at 1d {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
-      Mia -> SupplyDelivered(5 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 5) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
       wait 1h;
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
@@ -79,9 +79,9 @@ scenarios for "../shop.pulse" {
       new Cart BenNewCart { customer: Ben; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
       change BenNewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
-      Ben -> PlaceOrder(BenNewCart, benHome) -> Checkout
+      Ben -> PlaceOrder(BenNewCart, "Ben's home") -> Checkout
 
-      new Order BenNewOrder { cart: BenNewCart; address: benHome; }
+      new Order BenNewOrder { cart: BenNewCart; address: "Ben's home"; }
       new StockShare BenNewStockShare { order: BenNewOrder; }
       Checkout -> ReserveItems(BenNewOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
@@ -111,7 +111,7 @@ scenarios for "../shop.pulse" {
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
-      Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
@@ -123,9 +123,9 @@ scenarios for "../shop.pulse" {
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
-      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
+      Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
-      new Order BenOrder { cart: BenCart; address: benHome; }
+      new Order BenOrder { cart: BenCart; address: "Ben's home"; }
       new StockShare BenStockShare { order: BenOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
@@ -138,7 +138,7 @@ scenarios for "../shop.pulse" {
     }
 
     story TooLate at 42min {
-      Ben -> TryAgain(BenOrder, otherCard) -> Payments
+      Ben -> TryAgain(BenOrder, "another card") -> Payments
       Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
       Warehouse -> ReservationExpired(BenOrder) -> Checkout
       Checkout -> StopPayment(BenOrder) -> Payments

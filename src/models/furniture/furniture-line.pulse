@@ -8,14 +8,14 @@ system FurnitureLine {
 
   // What a part is made to. Parts of one article are interchangeable.
   knowledge Parts {
-    type Layout = symbol;
+    type Layout = Text;
     enum Side { left, right }
-    type Lining { plastic: symbol; side: Side; }
+    type Lining { plastic: Text; side: Side; }
 
     // One article: the panel and the layout milled into it.
     entity Article {
-      kind: symbol;
-      color: symbol;
+      kind: Text;
+      color: Text;
       size: (cm, cm);
       lining: Lining?;
       layout: Layout;
@@ -31,10 +31,10 @@ system FurnitureLine {
 
   // Which articles make a piece of furniture.
   knowledge FurnitureSets {
-    entity FurnitureSet { articles: list id Article; }
+    entity FurnitureSet { articles: list of id Article; }
 
     message GetSet { set: id FurnitureSet; }
-    message SetContents { set: id FurnitureSet; articles: list Article; }
+    message SetContents { set: id FurnitureSet; articles: list of Article; }
   }
 
   // What moves things. It knows places, never what it moves.
@@ -213,25 +213,25 @@ system FurnitureLine {
     entity Cargo {
       pattern: Pattern;
       set: id FurnitureSet;
-      articles: list id Article;
+      articles: list of id Article;
       side: PlantSide;
       // Could not be milled.
-      skipped: list id Article;
+      skipped: list of id Article;
     }
 
     message ShipCargo { cargo: id Cargo; zone: id PalletizationZone; }
     message ShieldInPlace { cargo: id Cargo; stack: id Stack; }
     message CargoStacked { cargo: id Cargo; }
     // Mill these, in this order, best on this side.
-    message MillParts { cargo: id Cargo; articles: list Article; side: PlantSide; }
+    message MillParts { cargo: id Cargo; articles: list of Article; side: PlantSide; }
     // All are in the warehouse, and on which side each one is.
-    message PartsAreIn { cargo: id Cargo; sides: list PlantSide; }
+    message PartsAreIn { cargo: id Cargo; sides: list of PlantSide; }
     message StartMilling { cargo: id Cargo; }
     message PartMilled { cargo: id Cargo; article: id Article; at: Location; }
     // It could not be milled and goes back; the cargo goes on without it.
     message PartFailed { cargo: id Cargo; article: id Article; at: Location; }
     // The rest does not hold: what is stacked leaves as it is, and these go into a new cargo.
-    message CargoSplit { cargo: id Cargo; rest: id Cargo; moved: list id Article; }
+    message CargoSplit { cargo: id Cargo; rest: id Cargo; moved: list of id Article; }
   }
 
   // Shields under stacks, and stacks on their way out.

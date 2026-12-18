@@ -79,9 +79,10 @@ export const HELP: { title: string; page: string }[] = [
     message DrinkReady { drink: Drink; }
   }
   knowledge Sales {
+    enum PaidBy { card, cash }
     entity Guest;
-    entity Order { drink: Drink; price: Number; paidBy: symbol; }
-    message PlaceOrder { drink: Drink; paidBy: symbol; }
+    entity Order { drink: Drink; price: Number; paidBy: PaidBy; }
+    message PlaceOrder { drink: Drink; paidBy: PaidBy; }
     message OrderPaid { order: Order; }
   }
 
@@ -347,7 +348,7 @@ story CheckStock at 8h every 1h {
 <pre>Ann -&gt; AddToCart(Lamp) -&gt; Checkout
 new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
 
-Mia -&gt; ChangeProduct(Lamp, 95, "a desk lamp") -&gt; Catalog
+Mia -&gt; ChangeProduct(Lamp, 95 EUR, "a desk lamp") -&gt; Catalog
 change Lamp by Catalog from ChangeProduct;</pre>
 <p>The definition of a thing says the same in general: <i>price: EUR from AddProduct, ChangeProduct;</i> lists every message that can set the price, and <i>total: EUR = sum(x in items: x.price);</i> says what the total is worked out from.</p>
 <p>This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.</p>

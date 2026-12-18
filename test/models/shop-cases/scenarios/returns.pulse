@@ -85,7 +85,7 @@ scenarios for "../shop.pulse" {
     Customer Ann;
     Product Lamp { description: "a desk lamp"; price: 80; }
     Cart AnnCart { customer: Ann; items: [Lamp]; }
-    Order AnnOrder { cart: AnnCart; address: annHome; status: Shipped; }
+    Order AnnOrder { cart: AnnCart; address: "Ann's home"; status: Shipped; }
     Stock LampStock { product: Lamp; supplied: [10]; }
     StockShare AnnStockShare { order: AnnOrder; status: Sold; }
     Payment AnnPayment { order: AnnOrder; amount: 80; status: Taken; }

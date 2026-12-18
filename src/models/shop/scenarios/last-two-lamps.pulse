@@ -14,9 +14,9 @@ scenarios for "../shop.pulse" {
     Customer Cara;
 
     story Supply at 8h {
-      Mia -> AddProduct(80, "a desk lamp") -> Catalog
+      Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
       new Product Lamp by Catalog from AddProduct { ...AddProduct; }
-      Mia -> SupplyDelivered(2 Lamp) -> Warehouse
+      Mia -> SupplyDelivered(Lamp, 2) -> Warehouse
       new Stock LampStock by Warehouse from SupplyDelivered {
         product: SupplyDelivered.product;
         supplied: [SupplyDelivered.quantity];
@@ -28,7 +28,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Dan
 
       new Cart DanCart by Dan { items: [ShowProduct.product]; }
-      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
+      Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
@@ -46,7 +46,7 @@ scenarios for "../shop.pulse" {
       Payments -> PaymentFailed(DanOrder) -> Dan
 
       wait 5min;
-      Dan -> TryAgain(DanOrder, otherCard) -> Payments
+      Dan -> TryAgain(DanOrder, "another card") -> Payments
       Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
       PaymentProvider -> MoneyHeld(DanPayment) -> Payments
       Payments -> PaymentSecured(DanOrder) -> Checkout
@@ -61,7 +61,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
       new Cart BenCart by Ben { items: [ShowProduct.product]; }
-      Ben -> PlaceOrder(BenCart, benHome) -> Checkout
+      Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
       new Order BenOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
@@ -83,7 +83,7 @@ scenarios for "../shop.pulse" {
 
       new Cart CaraCart by Cara { items: [ShowProduct.product]; }
       wait 10min;
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
@@ -96,7 +96,7 @@ scenarios for "../shop.pulse" {
     story CaraTriesAgain at 11h {
       Catalog -> ShowProduct(Lamp) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
-      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraNewOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(CaraNewOrder) -> Warehouse
