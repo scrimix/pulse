@@ -2,7 +2,7 @@
 
 **A place to design systems: a whiteboard whose sketches can run.**
 
-Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? How does she know that? Why does this module need to know about payments? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
+Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? Why does this module need to know about payments? How can we express global constraints? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
 
 You sketch with a few elements, and without databases, protocols or code:
 
