@@ -11,42 +11,50 @@ scenarios for "../shop.pulse" {
 
     story Supply at 8h {
       Mia -> AddProduct(80, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct;
+      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
-      new Stock LampStock by Warehouse from SupplyDelivered;
+      new Stock LampStock by Warehouse from SupplyDelivered {
+        product: SupplyDelivered.product;
+        supplied: [SupplyDelivered.quantity];
+      }
 
       Mia -> AddProduct(100, "a wooden chair") -> Catalog
-      new Product Chair by Catalog from AddProduct;
+      new Product Chair by Catalog from AddProduct { ...AddProduct; }
       Mia -> SupplyDelivered(3 Chair) -> Warehouse
-      new Stock ChairStock by Warehouse from SupplyDelivered;
+      new Stock ChairStock by Warehouse from SupplyDelivered {
+        product: SupplyDelivered.product;
+        supplied: [SupplyDelivered.quantity];
+      }
     }
 
     story Order at 10h {
-      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
+      Catalog -> ShowProduct(Lamp) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
-
-      Ann -> AddToCart(Lamp) -> Checkout
-      new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
-      Catalog -> ShowProduct(Chair, Chair.price, Chair.description) -> Ann
+      // Her first pick starts a cart.
+      new Cart AnnCart by Ann { items: [ShowProduct.product]; }
+      Catalog -> ShowProduct(Chair) -> Ann
       Warehouse -> ShowStock(Chair, ChairStock.availability) -> Ann
-      Ann -> AddToCart(Chair, AnnCart) -> Checkout
-      change AnnCart by Checkout from AddToCart;
+      change AnnCart by Ann { items: items + [ShowProduct.product]; }
       wait 1min;
-      Checkout -> ShowCart(AnnCart, AnnCart.total) -> Ann
-      Ann -> PlaceOrder(AnnCart, annHome, AnnCart.total) -> Checkout
+      Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
-      new Order AnnOrder by Checkout from PlaceOrder { items: AnnCart.items; }
+      new Order AnnOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
-      new StockShare AnnStockShare by Warehouse from ReserveItems;
+      new StockShare AnnStockShare by Warehouse from ReserveItems { ...ReserveItems; }
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
-      Checkout -> AskForPayment(AnnOrder) -> Payments
+      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      new Payment AnnPayment by Payments { total: AnnOrder.total; }
-      new OrderPayment AnnOrderPayment by Payments from AskForPayment { payment: AnnPayment; }
+      new Payment AnnPayment by Payments from AskForPayment { ...AskForPayment; }
+      new OrderPayment AnnOrderPayment by Payments from AskForPayment {
+        ...AskForPayment;
+        payment: AnnPayment;
+      }
       Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
+      // Bought: the cart starts again.
+      change AnnCart by Ann from OrderConfirmed { items: []; }
       OrderDesk -> PackOrder(AnnOrder) -> Warehouse
     }
 
@@ -56,12 +64,11 @@ scenarios for "../shop.pulse" {
       Payments -> TakeMoney(AnnPayment) -> PaymentProvider
       PaymentProvider -> MoneyTaken(AnnPayment) -> Payments
       Payments -> PaymentTaken(AnnOrder) -> OrderDesk
-      OrderDesk -> SendInvoice(AnnOrder) -> Ann
       OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
 
       new Parcel AnnParcel by Warehouse;
       new OrderParcel AnnOrderParcel by Warehouse { order: AnnOrder; parcel: AnnParcel; }
-      Warehouse -> BookDelivery(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      Warehouse -> BookDelivery(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;
       DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann

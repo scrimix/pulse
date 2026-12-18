@@ -9,7 +9,8 @@ export interface KnowledgeRow {
   module: string;
   item: string;
   owner: string;
-  relation: 'writes' | 'reads';
+  /** `copies`: copies of somebody else's things that it was sent and used. */
+  relation: 'writes' | 'reads' | 'copies';
   used: string[];
 }
 
@@ -28,7 +29,8 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
   }
   for (const module of model.modules.values()) {
     const used = run.usage.used.get(module.name);
-    for (const item of moduleItems(model, module.name)) {
+    const items = moduleItems(model, module.name);
+    for (const item of items) {
       rows.push({
         module: module.name,
         item,
@@ -36,6 +38,9 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
         relation: module.writes.includes(item) ? 'writes' : 'reads',
         used: [...new Set([...(used?.get(item) ?? []), ...(changed.get(`${module.name}|${item}`) ?? [])])].sort(),
       });
+    }
+    for (const [kind, facts] of used ?? []) if (!items.includes(kind) && model.kinds.has(kind)) {
+      rows.push({ module: module.name, item: kind, owner: model.data.get(kind)?.owner ?? '?', relation: 'copies', used: [...facts].sort() });
     }
   }
   return rows;
@@ -93,14 +98,9 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
-/** `DanOrder.items reads DanCart.items again after PlaceOrder`, `AddToCart can change it in between`: possible, not what happened. */
-export function rereadParts({ answer, use, facts }: Run['rereads'][number]): [string, string] {
-  const list = (names: string[]) => [...new Set(names)].join(' or ');
-  return [`${use} reads ${list(facts.map((f) => f.fact))} again after ${answer}`, `${list(facts.flatMap((f) => f.by))} can change it in between`];
-}
-export const rereadText = (r: Run['rereads'][number]) => rereadParts(r).join('; ');
-/** Ways to design that out. */
-export const REREAD_FIXES = 'carry the value in the answer and use that; refuse an answer to an old value; or fix the value for a while';
+/** `CaraCart's copy of Lamp: price 80 EUR (copied at 10:00), now 95 EUR`. */
+export const staleText = (c: Run['staleCopies'][number]['copies'][number], at: (t: number) => string = time) =>
+  `${c.holder ? `${c.holder}'s copy of ` : 'a copy of '}${c.thing}: ${c.field} ${c.copied} (copied at ${at(c.at)}), now ${c.now}`;
 
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
@@ -120,7 +120,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
       out.push(`  ${''.padStart(8)}  !! ${v.constraint} [${v.key}] ${v.detail}`);
     }
     for (const v of run.knowledgeViolations.filter((x) => x.event === event.index)) {
-      out.push(`  ${''.padStart(8)}  ?? outside declared knowledge, ${v.module}: ${v.problems.join('; ')}`);
+      out.push(`  ${''.padStart(8)}  ${v.kind ? '!!' : '??'} ${v.kind ? 'not its own' : 'outside declared knowledge'}, ${v.module}: ${v.problems.join('; ')}`);
     }
     for (const d of run.drifts.filter((x) => x.start.moment === event.index)) {
       out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${driftValue(run, d, d.believed)}, modelled world ${driftValue(run, d, d.actual)}`);
@@ -128,7 +128,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
     }
-    for (const r of run.rereads.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  ?? possible: ${rereadText(r)}`);
+    for (const c of run.staleCopies.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  !! stale copy used by ${c.who}: ${c.copies.map((x) => staleText(x)).join('; ')}`);
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
       out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
@@ -144,9 +144,15 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     const span = v.end ? `${time(v.start.time)}–${time(v.end.time)}` : `${time(v.start.time)}–end`;
     out.push(`  ${v.constraint} (${v.kind}) [${v.key}] ${span}: ${v.detail}`);
   }
+  out.push('', 'Not its own (read or changed what is somebody else\'s)');
+  if (!run.knowledgeViolations.some((v) => v.kind)) out.push('  none');
+  for (const v of run.knowledgeViolations.filter((x) => x.kind)) {
+    out.push(`  ${time(v.time)} ${v.module}: ${v.rule}`);
+    for (const problem of v.problems) out.push(`      ${problem}`);
+  }
   out.push('', 'Outside declared knowledge (for the designer to judge: a missing need, or knowledge in the wrong place)');
-  if (!run.knowledgeViolations.length) out.push('  none');
-  for (const v of run.knowledgeViolations) {
+  if (!run.knowledgeViolations.some((v) => !v.kind)) out.push('  none');
+  for (const v of run.knowledgeViolations.filter((x) => !x.kind)) {
     out.push(`  ${time(v.time)} ${v.rule}`);
     for (const problem of v.problems) out.push(`      ${problem}`);
   }
@@ -169,10 +175,12 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
     for (const drift of d.drifts) out.push(`      ${drift}`);
   }
-  out.push('', 'Possible: changed after somebody agreed (it did not have to happen in this run)');
-  if (!run.rereads.length) out.push('  none');
-  for (const r of run.rereads) out.push(`  ${time(r.time)} ${rereadText(r)}`);
-  if (run.rereads.length) out.push(`  Ways out: ${REREAD_FIXES}.`);
+  out.push('', 'Stale copies used (a working thing kept a copy that is out of date)');
+  if (!run.staleCopies.length) out.push('  none');
+  for (const c of run.staleCopies) {
+    out.push(`  ${time(c.time)} ${c.who}: ${c.rule}`);
+    for (const copy of c.copies) out.push(`      ${staleText(copy)}`);
+  }
   out.push('', 'What each module has to know (from its messages and data in this run)');
   for (const { name, knows } of run.model.modules.values()) {
     const needed = mustKnow(run.model, name);

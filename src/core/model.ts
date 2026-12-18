@@ -60,7 +60,7 @@ export interface FlowDef { from: string; message: string; to: string[]; line: nu
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
-  kind: 'must-know' | 'model';
+  kind: 'must-know' | 'model' | 'stale-copy';
   subject: string;
   detail: string;
 }
@@ -353,17 +353,6 @@ function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
   return Boolean(to && kind) && (isSubtype(model, kind, to) || (kind === 'Node' && to === 'Location'));
 }
 
-/**
- * The value of a message that a field kept `from` it takes: the one of the same name, or the one that is written
- * (`from SupplyDelivered.quantity`). Never another one because its type happens to fit.
- */
-export function carries(model: Model, message: MessageDef, field: FieldDecl): string | undefined {
-  const value = message.fields.find((f) => f.name === (field.picks?.[message.name] ?? field.name));
-  if (!value) return undefined;
-  // A list that is said whole (a price for each quarter of an hour) is kept whole; else a list collects one value per message.
-  return sameType(model, value.type, field.type) || (field.type.t === 'list' && sameType(model, value.type, field.type.of)) ? value.name : undefined;
-}
-
 /** Where a story line is, for findings: in which file too, when it is not the one that is played. */
 export const lineOf = (story: Story, at: SourceLocation = story.at): string => `${story.name}, ${story.file ? `${story.file} ` : ''}line ${at.line}`;
 
@@ -516,6 +505,7 @@ function check(model: Model): void {
   }
   checkCalculated(model, (subject, detail) => finding('model', subject, detail));
   checkMakers(model, (subject, detail) => finding('model', subject, detail));
+  checkStaleCopies(model, (subject, detail) => finding('stale-copy', subject, detail));
   checkFlows(model, (subject, detail) => finding('model', subject, detail));
 }
 
@@ -524,8 +514,6 @@ function checkCalculated(model: Model, finding: (subject: string, detail: string
   const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
-    // What is there from the start may have been fixed before: `Order AnnOrder { total: 180; }`.
-    if (field?.until && !told.includes(instance)) continue;
     if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
   }
 }
@@ -585,9 +573,35 @@ function makes(model: Model, module: string): [string, string][] {
   return made;
 }
 
-/** `new Payment DanPayment by Payments`, `change Lamp by Catalog`: somebody who exists, and a module gives values only to what it writes. */
+/** `{ ...AddProduct; }`: the fields of a message that a thing of this kind has too; of a copy, all can be. */
+function spreadNames(model: Model, kind: string, value: Expr): string[] {
+  const fields = (model.kinds.get(kind)?.fields ?? []).filter((field) => !field.lifecycle && !isCalculated(field));
+  const message = value.k === 'name' ? model.messages.get(value.name) : undefined;
+  if (message) return fields.filter((field) => message.fields.some((f) => f.name === field.name)).map((field) => field.name);
+  const of = refersTo(valueType(model, value));
+  const other = model.kinds.get(of);
+  return other ? fields.filter((field) => other.fields.some((f) => f.name === field.name)).map((field) => field.name) : [];
+}
+
+/** The names a line gives values to, spread ones included. */
+export function givenNames(model: Model, kind: string, fields: { name: string; value: Expr }[]): string[] {
+  return [...new Set(fields.flatMap((field) => (field.name === '...' ? spreadNames(model, kind, field.value) : [field.name])))];
+}
+
+/**
+ * `new Payment DanPayment by Payments`, `change Lamp by Catalog`: somebody who exists; only the maker changes a
+ * thing; a module gives values only to what it writes, and makes what it writes.
+ */
 function checkMakers(model: Model, finding: (subject: string, detail: string) => void): void {
+  const makers = new Map<string, string>();
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.instance.by) makers.set(line.instance.name, line.instance.by);
   for (const story of model.scenario.stories) for (const line of story.lines) {
+    if (line.l === 'message') {
+      const before = story.lines.slice(0, story.lines.indexOf(line));
+      for (const message of new Set(line.values.flatMap((value) => messagesIn(model, value)))) {
+        if (!heardBefore(before, message, line.from)) finding(lineOf(story, line.at), `${line.from} uses ${message}, which it has not heard or said in this story`);
+      }
+    }
     const thing = givenIn(model, line);
     if (!thing?.by) continue;
     const { by, from = [], kind, name, fields, loc } = thing;
@@ -597,35 +611,72 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
     for (const source of from) {
       if (!model.messages.has(source)) {
         if (!instanceKind(model, source)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${source}, which is not a message or a thing`);
-      } else if (!before.some((l) => l.l === 'message' && l.message === source && l.to.includes(by))) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
+      } else if (!heardBefore(before, source, by)) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
     }
-    const kept = (model.kinds.get(kind)?.fields ?? []).filter((field) => field.from?.some((message) => from.includes(message)));
+    for (const message of new Set(fields.flatMap((part) => messagesIn(model, part.value)))) {
+      if (!from.includes(message) && !heardBefore(before, message, by)) finding(lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
+    }
+    const given = givenNames(model, kind, fields);
+    for (const part of fields) if (part.name === '...' && !spreadNames(model, kind, part.value).length && (model.messages.has(part.value.src) || model.kinds.has(refersTo(valueType(model, part.value))))) {
+      finding(lineOf(story, loc), `...${part.value.src} gives ${name} nothing: ${kind} has no field of the same name`);
+    }
+    for (const { name: field } of fields.filter((f) => f.name !== '...')) {
+      if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) finding(lineOf(story, loc), `${kind} has no ${field}`);
+    }
     if (changes) {
       // `AddProduct` does not say which product: it can only make a new one.
       for (const source of from) {
         const message = model.messages.get(source);
         if (message && !isAbout(model, message, kind)) finding(lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: it can only make a new one`);
       }
-      if (!kept.length && !fields.length) finding(lineOf(story, loc), `${name} is changed from ${from.join(', ')}, but nothing says what changes: no field of ${kind} is kept from that`);
-      for (const { name: given } of fields) {
-        const field = model.kinds.get(kind)?.fields.find((f) => f.name === given);
-        if (!field) finding(lineOf(story, loc), `${kind} has no ${given}`);
-        else if (model.lifecycles.get(kind)?.field === given) finding(lineOf(story, loc), `${name}.${given} goes through its lifecycle: the messages move it`);
-        // What can change a value is in its definition, where everyone sees it, not only in this story.
-        else if (!isCalculated(field) && !from.some((source) => field.from?.includes(source))) {
-          const messages = from.filter((source) => model.messages.has(source));
-          finding(lineOf(story, loc), `${name}.${given} is changed ${messages.length ? `from ${messages.join(', ')}` : 'without a message'}, but ${kind}.${given} ${field.from ? `changes only from ${field.from.join(', ')}` : 'is not declared from any message'}`);
-        }
-      }
+      if (!fields.length) finding(lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
+      for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) finding(lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
+      const maker = makers.get(name);
+      if (maker !== undefined && maker !== by) finding(lineOf(story, loc), `${name} is ${maker}'s: only ${maker} changes it, not ${by}`);
     }
     if (!model.modules.has(by)) {
       if (!instanceKind(model, by)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
+      else if (!changes) for (const writer of new Set([...model.data.values()].filter((d) => d.fact.kind === kind && !d.fact.field).map((d) => d.owner))) {
+        finding(writer, `writes ${kind}, but ${by} makes ${name}: a thing is its maker's`);
+      }
       continue;
     }
-    for (const field of [...kept, ...fields]) {
-      const owner = itemFor(model, kind, field.name)?.owner;
-      if (owner !== by) finding(by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field.name}, which ${owner ? `${owner} writes` : 'no module writes'}`);
+    for (const field of given) {
+      const owner = itemFor(model, kind, field)?.owner;
+      if (owner !== by) finding(by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
     }
+  }
+}
+
+/** The messages a value is taken from (`PlaceOrder.cart`). */
+function messagesIn(model: Model, e: Expr): string[] {
+  if (e.k === 'name') return model.messages.has(e.name) && !instanceKind(model, e.name) ? [e.name] : [];
+  return Object.values(e).flatMap((value) => (Array.isArray(value) ? value : [value]))
+    .filter((value): value is Expr => Boolean(value) && typeof value === 'object' && 'k' in value)
+    .flatMap((value) => messagesIn(model, value));
+}
+
+/** Did the party hear or say the last such message in the lines before? An older one would be used without a word. */
+const heardBefore = (before: StoryLine[], message: string, party: string): boolean => {
+  const last = before.findLast((l) => l.l === 'message' && l.message === message);
+  return last?.l === 'message' && (last.to.includes(party) || last.from === party);
+};
+
+/**
+ * A working thing (one that a story changes after it is made) holding copies of a kind that is changed too keeps
+ * them as they were when each was made, while it is used as if they were current.
+ */
+function checkStaleCopies(model: Model, finding: (subject: string, detail: string) => void): void {
+  const changed = new Map<string, Set<string>>();
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
+    const kind = instanceKind(model, line.change.name);
+    if (kind) changed.set(kind, new Set([...(changed.get(kind) ?? []), lineOf(story, line.change.loc)]));
+  }
+  const whole = (type: TypeRef): string | undefined => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity' ? type.name : undefined);
+  for (const [kind, where] of changed) for (const field of model.kinds.get(kind)?.fields ?? []) {
+    const of = whole(field.type);
+    if (!of || !changed.has(of) || isCalculated(field)) continue;
+    finding(`${kind}.${field.name}`, `holds copies of ${of}, and each stays as it was when it was put in. ${of} is changed (${[...changed.get(of)!][0]}), and so is a ${kind} after it is made (${[...where][0]}): it is used as if all were current`);
   }
 }
 
@@ -686,38 +737,20 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
       if (!module.knows.includes(domain)) model.findings.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
     }
   }
-  // What a message changes is kept by the fact's owner, so the owner must send or hear it. When several
-  // modules each keep a copy of what it says, one of them is enough: who was not told is what a scenario shows.
-  const keepers = (message: string) => [...model.kinds.values()].flatMap((kind) => kind.fields.filter((f) => f.from?.includes(message)).map((f) => itemFor(model, kind.name, f.name)?.owner));
-  const keeps = (kind: string, field: string, message: string, copies: (string | undefined)[] = []) => {
+  // A message moves a status, so the status's owner must send or hear it.
+  const keeps = (kind: string, field: string, message: string) => {
     const def = model.messages.get(message);
     const flows = model.flows.filter((flow) => flow.message === message);
     if (!def || !flows.length) return; // this scenario does not play it
-    // Nothing to name yet, when it is made from the message.
-    const makesIt = model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'new' && line.instance.kind === kind && line.instance.from?.includes(message)));
-    if (!makesIt && !isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
+    if (!isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
     const owner = itemFor(model, kind, field)?.owner;
-    if (!owner) finding(`${kind}.${field}`, 'has no owner');
-    else {
-      const heard = flows.map((flow) => [owner, ...copies].some((party) => party && (flow.from === party || flow.to.includes(party))));
-      // Many devices say the same thing to different modules: the owner hears its own.
-      const fine = flows.every((flow) => model.kinds.get(flow.from)?.tag === 'device') ? heard.some(Boolean) : heard.every(Boolean);
-      if (!fine) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
-    }
+    if (!owner) return; // a person's or a device's: theirs
+    const heard = flows.map((flow) => flow.from === owner || flow.to.includes(owner));
+    // Many devices say the same thing to different modules: the owner hears its own.
+    const fine = flows.every((flow) => model.kinds.get(flow.from)?.tag === 'device') ? heard.some(Boolean) : heard.every(Boolean);
+    if (!fine) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
   };
   for (const lifecycle of model.lifecycles.values()) {
     for (const message of new Set(lifecycle.transitions.map((t) => t.on))) keeps(lifecycle.kind, lifecycle.field, message);
-  }
-  for (const kind of model.kinds.values()) for (const field of kind.fields) if (field.until) {
-    if (!isCalculated(field)) finding(`${kind.name}.${field.name}`, `is not calculated, so there is nothing to fix with until ${field.until}`);
-    else if (!model.messages.has(field.until)) finding(`${kind.name}.${field.name}`, `is calculated until ${field.until}, which is not defined`);
-    else keeps(kind.name, field.name, field.until);
-  }
-  for (const kind of model.kinds.values()) for (const field of kind.fields) for (const message of field.from ?? []) {
-    keeps(kind.name, field.name, message, keepers(message));
-    const def = model.messages.get(message);
-    const wanted = field.picks?.[message] ?? field.name;
-    if (def && !def.fields.some((f) => f.name === wanted)) finding(`${kind.name}.${field.name}`, `${message} has no ${wanted}${def.fields.length ? `, only ${def.fields.map((f) => f.name).join(', ')}; write which one it keeps: from ${message}.…` : ''}`);
-    else if (def && !carries(model, def, field)) finding(`${kind.name}.${field.name}`, `${message}.${wanted} is of another type`);
   }
 }

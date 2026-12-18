@@ -200,7 +200,7 @@ const mix = (a: P, b: P, f: number): P => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1
 
 function tooltip(model: Model, module: string): string {
   const def = model.modules.get(module)!;
-  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, `reads: ${def.mayRead.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
+  return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
 }
 
 /** `last`: the last event that has happened, when several share the time. `along`: how far the message has got. */

@@ -4,6 +4,8 @@ export type Point = [number, number];
 
 /** A reference to an entity, a place instance, a device sub-place (`upperIn.end`) or a transit. */
 export interface Ref { ref: string }
+/** A copy of a thing: which one, and its values when the copy was made (`at`, a time). It is still that thing (`sameThing`). */
+export interface Copy { ref: string; copy: Record<string, Value>; at: number }
 /** A field value that moves linearly along `points` between t0 and t1 (a simulated transition).
  * A scalar motion (a number such as a lift height) uses the x coordinate only. */
 export interface Motion { motion: { points: Point[]; t0: number; t1: number; scalar?: boolean } }
@@ -16,12 +18,13 @@ export interface ActionRef { actionId: number }
 export type Value =
   | number | string | boolean | null
   | Value[]
-  | Ref | Motion | Moment | KindValue | KindAction | ActionRef
+  | Ref | Copy | Motion | Moment | KindValue | KindAction | ActionRef
   | { [key: string]: Value };
 
 export const ref = (id: string): Ref => ({ ref: id });
 export const isObject = (v: unknown): v is Record<string, Value> => typeof v === 'object' && v !== null && !Array.isArray(v);
-export const isRef = (v: unknown): v is Ref => isObject(v) && typeof v.ref === 'string' && Object.keys(v).length === 1;
+export const isRef = (v: unknown): v is Ref => isObject(v) && typeof v.ref === 'string' && (Object.keys(v).length === 1 || isCopy(v));
+export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref === 'string' && isObject(v.copy) && typeof v.at === 'number';
 /** Is it the same thing? A copy of a product is still that product. */
 export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;

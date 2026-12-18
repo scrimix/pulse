@@ -151,7 +151,8 @@ describe('views for any model', () => {
       expect(row(html, 'AnnOrder')[1]).toBe('named');
       expect(row(state(when('ItemsReserved')), 'AnnStockShare')[1]).toBe('named'); // the share it reserves, a step later
       expect(html).not.toContain('AnnPayment');
-      const start = state(0); // Mia adds the lamp
+      const added = run.events.find((e) => e.born?.name === 'Lamp')!;
+      const start = state(added.time, added.index); // Catalog adds the lamp Mia supplies
       expect(cells(start, 'Lamp')).toEqual(['[a desk lamp]', '[80]']);
       expect(start).not.toMatch(/Chair|LampStock|AnnCart/);
       expect(start).toContain('<h3>Warehouse</h3><p class="muted">nothing yet</p>');
@@ -187,7 +188,7 @@ describe('views for any model', () => {
         expect(cell(html, 'Orders', 'Payments')).toBe('<td></td>'); // only ever gets an order's id
         expect(cell(html, 'Product', 'Catalog')).toContain('<span class="writes">writes: description, price</span>');
         expect(cell(html, 'Product', 'Checkout')).toContain('<span class="reads">reads: price</span>');
-        expect(text(cell(html, 'Order', 'OrderDesk'))).toBe('status: Placed → Accepted → Packed → Shippedreads: cart, address, items, total'); // all that is on the invoice
+        expect(text(cell(html, 'Order', 'OrderDesk'))).toBe('status: Placed → Accepted → Packed → Shipped'); // the invoice is the copy it was sent
         expect(text(cell(html, 'StockShare', 'OrderDesk'))).toBe(''); // it sends PackOrder; Warehouse writes
         expect(text(cell(html, 'Parcel', 'DeliveryCompany'))).toBe('status: Packed → OnTheWay → Delivered');
         expect(text(cell(html, 'Stock', 'Warehouse'))).toBe('writes: suppliedcalculates: reserved, sold from StockShare.statuscalculates: left, availabilityreads: product id');
@@ -195,10 +196,11 @@ describe('views for any model', () => {
         expect(html).not.toContain('class="outside"');
       });
 
-      test('what a module reads or must know without being allowed to is red', () => {
-        const reads = broken('writes: Cart, Order;\n    reads: Product;', 'writes: Cart, Order;');
-        expect(cell(reads, 'Product', 'Checkout')).toContain('<span class="outside">reads, not allowed: price</span>');
-        const knows = broken('knows: Orders, Warehousing, Delivery, id Product;', 'knows: Orders, Warehousing;');
+      test('what a module reads that is not its own, or must know without knowing it, is red', () => {
+        // Sent only which order, OrderDesk puts Checkout's order on the invoice.
+        const reads = broken('message OrderConfirmed { order: Order; }', 'message OrderConfirmed { order: id Order; }');
+        expect(cell(reads, 'Order', 'OrderDesk')).toContain('<span class="outside">reads, not its own: cart, address, items, total</span>');
+        const knows = broken('knows: Products, Orders, Warehousing, Delivery;', 'knows: Orders, Warehousing;');
         expect(cell(knows, 'Delivery', 'Warehouse')).toMatch(/class="outside".*must know/);
         expect(cell(knows, 'Product', 'Warehouse')).toMatch(/class="outside".*must know id Product/);
       });
@@ -230,10 +232,10 @@ describe('views for any model', () => {
       expect(box).toContain('total180 EUR');
       expect(box).not.toContain('Order.total');
       expect(box).not.toContain('AnnOrder');
-      // Payments makes the payment just before that, a step of its own, and looks the total up.
+      // Payments makes the payment just before that, a step of its own, from what Checkout told it.
       const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
       renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
-      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPaymenttotalAnnOrder.total = 180 EUR {2}from Checkout$/);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from AskForPaymenttotal180 EUR$/);
       expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
       expect(svg.innerHTML).toMatch(/data-module="Payments"><rect[^>]*stroke="#3fd0c9"/);
       // Nor does it look as if the provider answered with what Payments has on record: an id is all that is sent.
@@ -243,17 +245,13 @@ describe('views for any model', () => {
       expect(JSON.stringify(toProvider)).not.toContain('AnnOrder');
     });
 
-    test('a module shows what it reads, with a dashed line to whoever keeps it, lit when a message uses it', () => {
-      const still = draw(-1);
-      expect(still).toContain('reads Order');
-      expect(still).toContain('<title>Checkout reads Product from Catalog</title>');
-      expect(text(draw(...said('ShowStock')))).not.toContain('from '); // Warehouse's own data
+    test('a module uses only what it holds: no line to the data of another, and an order is made of the cart it was sent', () => {
+      expect(draw(-1)).not.toMatch(/<title>\w+ reads /);
       expect(text(draw(...said('AddToCart')))).toMatch(/productid Lamp$/);
       const made = run.events.find((e) => e.born?.name === 'AnnOrder')!;
-      const ordered = draw(made.time, made.index); // the order adds up the prices
-      expect(text(ordered)).toMatch(/new Order AnnOrder.*from CatalogCheckout reads Product\.price$/);
+      const ordered = draw(made.time, made.index);
+      expect(text(ordered)).toMatch(/new Order AnnOrdercartAnnCartaddressannHome$/);
       expect(ordered).not.toContain('marker-end'); // an arrow is a message, and nothing is sent here
-      expect(ordered).toMatch(/stroke="#f0b445"[^>]*><title>Checkout reads Product from Catalog/); // the prices go into the order
     });
 
     // Cards differ in size with what a scenario puts in them, so every scenario is checked, in wide and narrow panes.

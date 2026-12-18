@@ -165,7 +165,7 @@ describe('furniture line: what else can go wrong', () => {
   });
 
   test('two parts go into one slot', () => {
-    expect(violated(shipped((s) => s.replace('TopStored by Warehouse from PartIn { slot: R1S1; }', 'TopStored by Warehouse from PartIn { slot: R1S2; }')))).toContain('OnePartPerSlot/R1S2');
+    expect(violated(shipped((s) => s.replace('TopStored by Warehouse from PartIn { ...PartIn; slot: R1S1; }', 'TopStored by Warehouse from PartIn { ...PartIn; slot: R1S2; }')))).toContain('OnePartPerSlot/R1S2');
   });
 });
 
@@ -224,19 +224,19 @@ describe('stories that wait for a device', () => {
 describe('what a module can know', () => {
   test('a module that sees only signals cannot look where a part is', () => {
     const r = shipped((s) => s.replace('transfer(LeftStored.believedAt, upperFeed.entry)', 'transfer(Left01.location, upperFeed.entry)'));
-    expect(problems(r)).toEqual(['reads Left01.location = R2S1, outside its knowledge']);
+    expect(problems(r)).toEqual(['reads Left01.location = R2S1, which is the world: a device tells it']);
   });
 
   test('a module cannot name what nobody told it about, nor quote another module\'s record', () => {
     const start = 'Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse';
     expect(problems(shipped(without(/PartReserved\(LeftRequest/)))).toContain('names Left01, which nobody told Machining about');
-    expect(problems(shipped((s) => s.replace(start, start.replace('Left01', 'LeftStored.part'))))).toContain('reads LeftStored.part = Left01, outside its knowledge');
+    expect(problems(shipped((s) => s.replace(start, start.replace('Left01', 'LeftStored.part'))))).toContain('reads LeftStored.part = Left01, which is Warehouse\'s: it is sent a copy, or asks');
   });
 
   test('being sent a list of things is being told what is in them', () => {
     const known = 'SetContents(Cabinet600, Cabinet600.articles)';
     expect(problems(shipped())).toEqual([]);
-    expect(problems(shipped(without(new RegExp(known.replace(/[().]/g, '\\$&')))))).toContain('reads CAB600L.layout = Cabinet600Left, outside its knowledge');
+    expect(problems(shipped(without(new RegExp(known.replace(/[().]/g, '\\$&')))))).toContain('reads layout of CAB600L, CAB600R, CAB600T, which is SetCatalog\'s: it is sent a copy, or asks');
   });
 
   test('being sent a whole thing is being told which things it names; being sent its id is not', () => {

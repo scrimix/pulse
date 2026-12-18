@@ -12,11 +12,12 @@ scenarios for "../shop.pulse" {
     Customer Ben;
 
     story Supply at 0s {
-      new Product Lamp;
-      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+            Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(1 Lamp) -> Warehouse
+      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
     story AnnGetsIt at 10min {
@@ -25,6 +26,7 @@ scenarios for "../shop.pulse" {
 
       new Cart AnnCart { customer: Ann; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
+      change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
       Ann -> PlaceOrder(AnnCart, annHome) -> Checkout
 
@@ -34,7 +36,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      new Payment AnnPayment { order: AnnOrder; amount: AnnOrder.total; }
+      new Payment AnnPayment by Payments from AskForPayment { ...AskForPayment; }
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
@@ -49,6 +51,7 @@ scenarios for "../shop.pulse" {
 
       new Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
+      change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
@@ -68,12 +71,14 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
       Mia -> SupplyDelivered(5 Lamp) -> Warehouse
+      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
       wait 1h;
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
       new Cart BenNewCart { customer: Ben; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
+      change BenNewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       Ben -> PlaceOrder(BenNewCart, benHome) -> Checkout
 
       new Order BenNewOrder { cart: BenNewCart; address: benHome; }
@@ -82,7 +87,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
       Checkout -> AskForPayment(BenNewOrder, BenNewOrder.total) -> Payments
 
-      new Payment BenNewPayment { order: BenNewOrder; amount: BenNewOrder.total; }
+      new Payment BenNewPayment by Payments from AskForPayment { ...AskForPayment; }
       Payments -> HoldMoney(BenNewOrder, BenNewPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
       Payments -> PaymentSecured(BenNewOrder) -> Checkout
@@ -102,11 +107,12 @@ scenarios for "../shop.pulse" {
     Customer Ben;
 
     story Supply at 0s {
-      new Product Lamp;
-      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+            Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
     story Order at 10min {
@@ -115,6 +121,7 @@ scenarios for "../shop.pulse" {
 
       new Cart BenCart { customer: Ben; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
+      change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
       Ben -> PlaceOrder(BenCart, benHome) -> Checkout
 
@@ -124,7 +131,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
       Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
 
-      new Payment BenPayment { order: BenOrder; amount: BenOrder.total; }
+      new Payment BenPayment by Payments from AskForPayment { ...AskForPayment; }
       Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
       PaymentProvider -> HoldRefused(BenOrder, "not enough money") -> Payments
       Payments -> PaymentFailed(BenOrder) -> Ben

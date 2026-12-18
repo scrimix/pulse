@@ -8,14 +8,8 @@ scenarios for "../shop.pulse" {
     Customer Ann;
     Product Lamp { description: "a desk lamp"; price: 80; }
     Product Chair { description: "a wooden chair"; price: 100; }
-    Cart AnnCart { customer: Ann; items: [Lamp, Chair]; }
-    Order AnnOrder {
-      cart: AnnCart;
-      address: annHome;
-      items: [Lamp, Chair];
-      total: 180;
-      status: Shipped;
-    }
+    Cart AnnCart { items: [Lamp, Chair]; }
+    Order AnnOrder { cart: AnnCart; address: annHome; status: Shipped; }
     Stock LampStock { product: Lamp; supplied: [10]; }
     Stock ChairStock { product: Chair; supplied: [3]; }
     StockShare AnnStockShare { order: AnnOrder; status: Sold; }
@@ -27,17 +21,17 @@ scenarios for "../shop.pulse" {
     story SendBack at 10h {
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
 
-      new Return AnnReturn by ReturnsDesk from ReturnItem;
+      new Return AnnReturn by ReturnsDesk from ReturnItem { ...ReturnItem; }
       ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
-      Warehouse -> BookReturn(AnnParcel, AnnOrder.address) -> DeliveryCompany
+      Warehouse -> BookReturn(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
       wait 3d;
       DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
       Warehouse -> RefundDue(AnnOrder, "returned") -> ReturnsDesk
       ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
       Payments -> ReturnMoney(AnnPayment) -> PaymentProvider
       PaymentProvider -> MoneyReturned(AnnPayment) -> Payments
-      Payments -> PaymentReturned(AnnOrder) -> ReturnsDesk
-      ReturnsDesk -> Refunded(AnnOrder, AnnOrder.total, "returned") -> Ann
+      Payments -> PaymentReturned(AnnOrder, AnnPayment.total) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, PaymentReturned.amount, "returned") -> Ann
     }
   }
 }

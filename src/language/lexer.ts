@@ -24,7 +24,7 @@ export class PulseSyntaxError extends SyntaxError {
   }
 }
 
-const lexical = /\s+|\/\/[^\r\n]*|"(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|=>|->|==|!=|<=|>=|~=|[{}()[\]:,;.$=<>+\-*/?]/y;
+const lexical = /\s+|\/\/[^\r\n]*|"(?:[^"\\\r\n]|\\[^\r\n])*"|[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|\.\.\.|=>|->|==|!=|<=|>=|~=|[{}()[\]:,;.$=<>+\-*/?]/y;
 
 /** All tokens including comments; whitespace is folded into `newlines`. */
 export function lex(source: string, sourceName = '<input>'): Token[] {

@@ -20,7 +20,7 @@ const battery = ({ fields = '', more = '', given = '', lines = '' } = {}) => {
         ${more}
       }
       module A { knows: All; writes: Battery; }
-      module B { knows: All; reads: Battery; }
+      module B { knows: All; }
     }`,
     's.pulse': `scenarios for "../x.pulse" { scenario S { run until 1h; Lamp Desk; Battery Big { capacity: 6; power: 3; price: 100; readAt: 1d + 2h; worn: 2; ${given} }
       story T at 1s { ${lines} } } }`,
@@ -127,11 +127,12 @@ describe('units', () => {
     expect(simulate(model).messages[0].payload).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
   });
 
-  test('a value is kept by its name or the one that is written, never because the type fits', () => {
-    const kept = (field: string) => findings({ fields: field, lines: 'A -> Reading(Big, 1, now()) -> B' });
-    expect(kept('left: MWh from Reading;')).toEqual([expect.stringMatching(/^Reading has no left, only battery, .*; write which one it keeps: from Reading\.…$/)]);
-    expect(kept('left: MWh from Reading.charge;')).toEqual([]);
-    expect(kept('left: MW from Reading.charge;')).toEqual(['Reading.charge is of another type']);
+  test('a spread copies the fields of the same name, never one because its type fits', () => {
+    const given = (line: string) => battery({ fields: 'left: MWh;', lines: `A -> Reading(Big, 1, now()) -> A\n change Big by A from Reading { ${line} }` });
+    expect(given('...Reading;').findings.map((f) => f.detail)).toEqual(['...Reading gives Big nothing: Battery has no field of the same name']);
+    const written = given('left: Reading.charge;');
+    expect(written.findings).toEqual([]);
+    expect(simulate(written).views.at(-1)!.state.get('Big')!.fields.left).toBe(1 * 3600);
   });
 
   test('the report shows units, and formatting keeps them', () => {

@@ -9,32 +9,28 @@ system Shop {
   // What is sold, and for how much.
   knowledge Products {
     entity Supplier;
-    entity Product {
-      description: Text from AddProduct, ChangeProduct;
-      price: EUR from AddProduct, ChangeProduct;
-    }
+    entity Product { description: Text; price: EUR; }
 
     message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
-    message ShowProduct { product: id Product; price: EUR; description: Text; }
+    // All of it, as it is now.
+    message ShowProduct { product: Product; }
   }
 
   // What a customer picks and orders, and what the shop answers.
   knowledge Orders {
     entity Customer;
+    // The customer's: each product as it was shown.
     entity Cart {
-      customer: Customer;
-      items: list Product from AddToCart.product;
-      // At today's prices.
+      items: list Product;
       total: EUR = sum(x in items: x.price);
     }
     entity Order {
-      cart: id Cart from PlaceOrder;
+      // As the customer sent it: what it costs is fixed here.
+      cart: Cart;
       // Where this order goes.
-      address: symbol from PlaceOrder;
-      items: list id Product;
-      // What the customer saw and agreed to.
-      total: EUR from PlaceOrder;
+      address: symbol;
+      total: EUR = cart.total;
       status: lifecycle;
     }
     lifecycle Order {
@@ -46,24 +42,19 @@ system Shop {
       Packed -> Shipped on ShipOrder;
     }
 
-    // Without a cart, it starts one.
-    message AddToCart { product: id Product; cart: id Cart?; }
-    // The page before ordering: what it costs now.
-    message ShowCart { cart: id Cart; total: EUR; }
-    message PlaceOrder { cart: id Cart; address: symbol; total: EUR; }
-    message OrderConfirmed { order: id Order; }
+    message PlaceOrder { cart: Cart; address: symbol; }
+    // The whole order: what was bought, for how much.
+    message OrderConfirmed { order: Order; }
     message OrderRefused { order: id Order; reason: Text; }
     message OrderCancelled { order: id Order; reason: Text; }
 
     message CancelOrder { order: id Order; }
     message CancelRefused { order: id Order; reason: Text; }
-    // The whole order: what was bought, for how much.
-    message SendInvoice { order: Order; }
   }
 
   // Goods that come back, and the money for them.
   knowledge Returns {
-    entity Return { order: id Order from ReturnItem; status: lifecycle; }
+    entity Return { order: id Order; status: lifecycle; }
     lifecycle Return {
       Open -> Expected on ReturnExpected;
       Expected -> Refunded on Refunded;
@@ -79,22 +70,24 @@ system Shop {
     enum Availability { InStock, FewLeft, NoneLeft }
 
     entity Stock {
-      product: id Product from SupplyDelivered;
+      product: id Product;
       // One entry per delivery.
-      supplied: list Number from SupplyDelivered.quantity;
+      supplied: list Number;
       // Held while the customer pays.
       reserved: Number = sum(
-        s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
+        s in StockShare where s.status == Reserved:
+          count(x in s.order.cart.items where x == product)
       );
       // What came back stays here: it is not for sale again.
-      sold: Number =
-        sum(s in StockShare where s.status == Sold: count(x in s.order.items where x == product));
+      sold: Number = sum(
+        s in StockShare where s.status == Sold: count(x in s.order.cart.items where x == product)
+      );
       left: Number = sum(supplied) - reserved - sold;
       availability: Availability =
         if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
     // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare { order: Order from ReserveItems; status: lifecycle; }
+    entity StockShare { order: Order; status: lifecycle; }
     lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;
@@ -105,8 +98,8 @@ system Shop {
 
     message SupplyDelivered { product: id Product; quantity: Number; }
     message ShowStock { product: id Product; availability: Availability; }
-    // The warehouse looks up what is in the order.
-    message ReserveItems { order: id Order; }
+    // What is in the order, and where it goes.
+    message ReserveItems { order: Order; }
     message ItemsReserved { order: id Order; }
     message SoldOut { order: id Order; }
     message ReservationExpired { order: id Order; }
@@ -148,7 +141,7 @@ system Shop {
 
   // What the shop and its customer say about paying for an order.
   knowledge Paying {
-    message AskForPayment { order: id Order; }
+    message AskForPayment { order: id Order; total: EUR; }
     message PaymentFailed { order: id Order; }
     message TryAgain { order: id Order; card: symbol; }
     message PaymentSecured { order: id Order; }
@@ -157,12 +150,13 @@ system Shop {
     message StopPayment { order: id Order; }
     // All of it: only whole orders come back.
     message RefundPayment { order: id Order; }
-    message PaymentReturned { order: id Order; }
+    // How much went back.
+    message PaymentReturned { order: id Order; amount: EUR; }
   }
 
   // Which payment is for which order.
   knowledge OrderPayments {
-    entity OrderPayment { order: id Order from AskForPayment; payment: id Payment; }
+    entity OrderPayment { order: id Order; payment: id Payment; }
   }
 
   // Parcels on their way to a customer and back. What is in them is the shop's business.
@@ -200,37 +194,32 @@ system Shop {
   // The moment of buying: turns a cart into an accepted order.
   module Checkout {
     knows: Products, Orders, Warehousing, Paying;
-    writes: Cart, Order;
-    reads: Product;
-    receives: AddToCart, PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
-    sends: ShowCart, ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
+    writes: Order;
+    receives: PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
+    sends: ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
   }
 
   // Gets an accepted order packed, paid and shipped, or cancels it.
   module OrderDesk {
-    knows: Orders, Warehousing, Paying, id Product;
+    knows: Products, Orders, Warehousing, Paying;
     writes: Order.status;
-    reads: Order;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
       AlreadyShipped;
-    sends: PackOrder, TakePayment, SendInvoice, ShipOrder, StopOrder, StopPayment, OrderCancelled,
-      CancelRefused;
+    sends: PackOrder, TakePayment, ShipOrder, StopOrder, StopPayment, OrderCancelled, CancelRefused;
   }
 
   // After shipping: takes goods back and returns the money.
   module ReturnsDesk {
     knows: Orders, Returns, Warehousing, Paying, id Product;
     writes: Return;
-    reads: Order;
     receives: ReturnItem, RefundDue, PaymentReturned;
     sends: ReturnExpected, RefundPayment, Refunded;
   }
 
   // Makes a payment out of an order, and remembers which is for which.
   module Payments {
-    knows: Paying, CardPayment, OrderPayments, id Order, Order.total;
+    knows: Paying, CardPayment, OrderPayments, id Order;
     writes: Payment.total, OrderPayment;
-    reads: Order.total;
     receives: MoneyReturned, AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused,
       TryAgain, StopPayment, RefundPayment;
     sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
@@ -239,9 +228,8 @@ system Shop {
 
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
-    knows: Orders, Warehousing, Delivery, OrderParcels, id Product;
+    knows: Products, Orders, Warehousing, Delivery, OrderParcels;
     writes: Stock, StockShare, OrderParcel;
-    reads: Order;
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned;
     sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,

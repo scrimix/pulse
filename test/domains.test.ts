@@ -2,14 +2,22 @@
 // doctor and an online shop. Each test pins the finding its scenario is there to show.
 import { describe, expect, test } from 'vitest';
 import type { Run } from '../src/core/runtime';
-import { runModel as runFile, violated, without } from './helpers';
+import { runModel as runFile, unsent, violated, without } from './helpers';
 
-const knowledge = (r: Run) => r.knowledgeViolations.flatMap((v) => v.problems);
+/**
+ * What the rules of copies and ids found in a model that was made before them (a thing is its maker's, nobody reads
+ * what is another's live, nobody names what it was not told about), kept for its redesign: pinned in a test of its own.
+ */
+const redesign = (problem: string) => /, which is \w+'s: it is sent a copy, or asks$|, which is the world: a device tells it$|^\w+ is \w+'s: only \w+ changes it|, which nobody told \w+ about$/.test(problem);
+const knowledge = (r: Run) => r.knowledgeViolations.flatMap((v) => v.problems).filter((p) => !redesign(p));
+const findings = (r: Run) => r.model.findings.filter((f) => !redesign(f.detail));
+/** Everything the rules of copies and ids find, by who: `Module: problem`. */
+const notOwn = (r: Run) => [...new Set([...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.flatMap((v) => v.problems.map((p) => `${v.module}: ${p}`))].filter((p) => redesign(p.slice(p.indexOf(': ') + 2))))];
 
 /** Runs a scenario that must be well told (nothing undefined, nothing said or read without knowing it); returns the run. */
 const told = (file: string, scenario: string, patch?: (text: string) => string) => {
   const r = runFile(file, scenario, patch);
-  expect(r.model.findings).toEqual([]);
+  expect(findings(r)).toEqual([]);
   expect(knowledge(r)).toEqual([]);
   expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
   return r;
@@ -27,11 +35,11 @@ describe('battery trading: sun and battery behind one cable', () => {
   const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `D${p}`)[field]) / MWh * 100) / 100);
   const broken = (r: Run) => [...new Set(r.violations.map((v) => v.constraint))].sort();
   /** Not sold, the extra sun lets the battery give less. */
-  const keepsExtraSun = (text: string) => without(/\(ExtraSun|WithExtraSun/)(text.replace(/ *Sale ExtraSun \{[^}]*\}\n/, ''));
+  const keepsExtraSun = without(/\(ExtraSun|WithExtraSun|change ExtraSun /);
   /** The trader offers the extra sun in every period, as if the cable had room. */
   const offers = (power: string) => (text: string) => text.replace('[0, 0, 0, 0, 1, 1, 1, 1]', power);
   const sellsTooMuch = offers('[1, 1, 1, 1, 1, 1, 1, 1]');
-  const nothingBreaks = without(/-> breakPart\(|-> PowerIsLimited\(|-> ReserveUnavailable\(/);
+  const nothingBreaks = (text: string) => without(/-> breakPart\(/)(unsent('PowerIsLimited', 'ReserveUnavailable')(text));
   /** The balancer calls the last two quarters as well. */
   const calledToTheEnd = (text: string) => text.replace(/( *)story Day3Settlement/, `
     story LastCalls at 1d + 18h + 20min {
@@ -60,7 +68,8 @@ $&`);
   test('the room is sold twice at 15:00, hours before a call finds out', () => {
     const first = (name: string) => evening(sellsTooMuch).violations.find((v) => v.constraint === name)!;
     expect(first('RoomIsPromisedOnce')).toMatchObject({ key: 'P1700', start: { time: h(15) + 3 } });
-    expect(first('PromisedIsDelivered')).toMatchObject({ key: 'D1730', start: { time: h(17.75) } });
+    // A second after the reading: the balancer writes it down as a line of its own.
+    expect(first('PromisedIsDelivered')).toMatchObject({ key: 'D1730', start: { time: h(17.75) + 1 } });
   });
 
   test('the bill: sold energy that is missing, and reserve that was not there, called or not', () => {
@@ -123,24 +132,56 @@ $&`);
   });
 
   test('a thing is made out of others: whoever makes it knows them, and looks at what is in them', () => {
-    const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...r.model.findings.map((f) => f.detail), ...r.knowledgeViolations.flatMap((v) => v.problems)]; };
+    const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...findings(r).map((f) => f.detail), ...knowledge(r)]; };
     const sale = (from: string) => (text: string) => text.replace('AuctionSale by Trader from AfterReserve', `AuctionSale by Trader from ${from}`);
     expect(odd(String)).toEqual([]);
     expect(odd(sale('AfterReserve, Evening'))).toEqual([]); // several
-    expect(odd(sale('AfterReserve, DayBefore'))).toEqual(expect.arrayContaining([expect.stringMatching(/^must know Sun: makes Sale from Forecast/), expect.stringMatching(/^reads DayBefore.power/)]));
+    expect(odd(sale('AfterReserve, DayBefore'))).toEqual([expect.stringMatching(/^must know Sun: makes Sale from Forecast/)]);
+    // Nobody sent the trader the forecast: it reads the forecaster's.
+    expect(notOwn(runFile(file, undefined, sale('AfterReserve, DayBefore')))).toContain('Trader: reads DayBefore.power = [2, 2, 2, 2, 1, 1, 1, 1] MW, which is Forecaster\'s: it is sent a copy, or asks');
     expect(odd(sale('WithMoreSun'))).toContain('makes AuctionSale from WithMoreSun, which is not there yet');
     expect(odd(sale('Nothing'))).toContain('AuctionSale is made from Nothing, which is not a message or a thing');
     expect(runFile(file, undefined, sale('AfterReserve, Evening')).events.find((e) => e.born?.name === 'AuctionSale')!.label).toMatch(/ from AfterReserve, Evening$/);
   });
 
-  test('a value given in a story is read by whoever works it out, and needs knowing like any other', () => {
-    const outside = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`);
-    const noLookup = (text: string) => offers('WithMoreSun.power')(text).replace('reads: Availability, Reserve;', 'reads: Reserve;');
+  test('what is another\'s is read only in the copy that was sent: the trader offers what the dispatcher says is available', () => {
+    const trader = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.filter((v) => v.module === 'Trader' && v.kind === 'holds').flatMap((v) => v.problems);
+    const offersWhatIsLeft = offers('WithMoreSun.power');
     expect([...evening().usage.used.get('Trader')!.get('Availability')!]).toEqual(['Availability.power', 'Availability.energy']);
-    // Told in a message, it need not be looked up; neither told nor looked up, it is a leak.
-    expect(outside(noLookup)).toEqual([]);
-    expect(outside((text) => without(/ParkIsAvailable\(WithMoreSun/)(noLookup(text)))).toEqual([expect.stringMatching(/^Trader: reads WithMoreSun.power = .*, outside its knowledge; reads WithMoreSun.energy/)]);
-    expect(outside(without(/-> PricesPublished\(/))).toEqual([expect.stringContaining('BillingOffice: reads AuctionSale.price')]);
+    // Sent in a message, it is a copy of its own; not sent, it is the dispatcher's.
+    expect(trader(offersWhatIsLeft)).toEqual([]);
+    expect(trader((text) => without(/ParkIsAvailable\(WithMoreSun/)(offersWhatIsLeft(text)))).toEqual(['power', 'energy'].map((f) => expect.stringMatching(new RegExp(`^reads WithMoreSun.${f} = .*, which is Dispatcher's: it is sent a copy, or asks$`))));
+  });
+
+  test('made before the rules of copies and ids: what it reads live, and changes, that is not its own', () => {
+    // The Reserve is the trader's offer, and the balancer writes its price into it; the formulas of the
+    // dispatcher, the balancer and the billing office read what others keep, as if they shared one database;
+    // the site controller reads the battery instead of being told by it.
+    expect(notOwn(evening()).sort()).toEqual([
+      'Day1SellsReserve, line 55: Evening is Trader\'s: only Trader changes it, not GridBalancer',
+      'APartBreaks, line 178: Evening is Trader\'s: only Trader changes it, not GridBalancer',
+      'SiteController: reads BigBattery.charge = 1 MWh, which is the world: a device tells it',
+      'Dispatcher: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
+      'Dispatcher: reads P1700.sold = 0 MW, which is Trader\'s: it is sent a copy, or asks',
+      'Dispatcher: reads P1700.reserved = 0 MW, which is Trader\'s: it is sent a copy, or asks',
+      'Dispatcher: reads P1700.number = 0, which is Trader\'s: it is sent a copy, or asks',
+      'Dispatcher: reads power of DayBefore, which is Forecaster\'s: it is sent a copy, or asks',
+      'Dispatcher: reads limit of ParkCable, which is SiteController\'s: it is sent a copy, or asks',
+      'GridBalancer: Evening is Trader\'s: only Trader changes it',
+      'GridBalancer: reads AuctionSale.status = Made, which is Trader\'s: it is sent a copy, or asks',
+      'GridBalancer: reads AuctionSale.power = [4, 4, 4, 4, 3, 3, 3, 3] MW, which is Trader\'s: it is sent a copy, or asks',
+      'GridBalancer: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
+      'SiteController: reads output of FirstSchedule, WithExtraSun, which is Dispatcher\'s: it is sent a copy, or asks',
+      'Dispatcher: reads start of FirstCall, which is GridBalancer\'s: it is sent a copy, or asks',
+      'Dispatcher: reads FirstCall.power = 1 MW, which is GridBalancer\'s: it is sent a copy, or asks',
+      'GridBalancer: reads Evening.end = 1d 19h, which is Trader\'s: it is sent a copy, or asks',
+      'SiteController: reads BigBattery.canGive = 2 MW, which is the world: a device tells it',
+      'BillingOffice: reads AuctionSale.price = [140, 150, 160, 170, 180, 180, 170, 160] EUR/MWh, which is Trader\'s: it is sent a copy, or asks',
+      'BillingOffice: reads missing of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
+      'BillingOffice: reads position of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
+      'BillingOffice: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
+      'BillingOffice: reads reserveMissing of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
+    ].sort());
   });
 
   test('what is available can be old: a part breaks while the trader is selling', () => {
@@ -166,11 +207,11 @@ $&`));
   test('a part breaks: the balancer is warned at once and calls nobody here, so nothing is missing', () => {
     const r = evening();
     expect(broken(r)).toEqual(['PowerIsPromisedOnce']);
-    expect(r.drifts.filter((d) => d.entity === 'KnownBigBattery')).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 601 } }]);
+    expect(r.drifts.filter((d) => d.entity === 'KnownBigBattery')).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 602 } }]);
   });
 
   test('a part breaks and nobody says so: the balancer calls, and the last two periods fall short', () => {
-    const r = evening((text) => calledToTheEnd(without(/-> PowerIsLimited\(|-> ReserveUnavailable\(/)(text)));
+    const r = evening((text) => calledToTheEnd(unsent('PowerIsLimited', 'ReserveUnavailable')(text)));
     expect(violated(r).filter((v) => v.startsWith('PromisedIsDelivered'))).toEqual(['PromisedIsDelivered/D1830', 'PromisedIsDelivered/D1845']);
   });
 
@@ -213,7 +254,7 @@ $&`));
   }
 }`) : text));
     // Full after an hour, an hour before it was told to stop.
-    expect(r.model.findings).toEqual([]);
+    expect(findings(r)).toEqual([]);
     expect(r.views.find((v) => v.state.get('BigBattery')!.fields.charge === 6 * MWh)!.time).toBe(h(12) + 1);
   });
 });
@@ -235,15 +276,15 @@ describe('family doctor: one case, told by two national registers and an employe
   });
 
   test('extended only in the doctor\'s own software: the employer finds no sick leave for the third week', () => {
-    expect(violated(ben((text) => endsOnDay18(without(/-> ExtendSickLeave\(/)(noIbuprofen(text)))))).toEqual(['AbsenceIsCovered/BenAbsence']);
+    expect(violated(ben((text) => endsOnDay18(unsent('ExtendSickLeave')(noIbuprofen(text)))))).toEqual(['AbsenceIsCovered/BenAbsence']);
   });
 
   test('the employer forgets the wage: the fund cannot pay', () => {
-    expect(violated(ben((text) => endsOnDay18(without(/-> (AddWage|PayBenefit)\(/)(noIbuprofen(text)))))).toEqual(['BenefitIsPaid/BenBenefit']);
+    expect(violated(ben((text) => endsOnDay18(unsent('AddWage', 'PayBenefit')(noIbuprofen(text)))))).toEqual(['BenefitIsPaid/BenBenefit']);
   });
 
   test('Ben keeps the place in the queue after the paid visit: nobody else can have it', () => {
-    expect(violated(ben((text) => endsOnDay18(without(/-> CancelVisit\(/)(noIbuprofen(text)))))).toEqual(['NoPlaceIsWasted/InTheQueue']);
+    expect(violated(ben((text) => endsOnDay18(unsent('CancelVisit')(noIbuprofen(text)))))).toEqual(['NoPlaceIsWasted/InTheQueue']);
   });
 
   test('the referral goes to no specialist, and its answer waits until the doctor looks', () => {
@@ -266,22 +307,38 @@ describe('family doctor: one case, told by two national registers and an employe
     expect(r.messages.filter((m) => m.from === 'Ben' && 'illness' in m.payload)).toEqual([]);
   });
 
+  test('made before the rules of copies and ids: what it reads live, and names unasked, that is not its own', () => {
+    // Before, the doctor, the specialist and the pharmacy looked these up (`reads:`); a register answers when asked.
+    expect(notOwn(ben()).sort()).toEqual([
+      'Specialist: reads BenReferral.patient = Ben, which is HealthInformationSystem\'s: it is sent a copy, or asks',
+      'FamilyDoctor: names BenLeave, which nobody told FamilyDoctor about',
+      'Specialist: names BenReferral, which nobody told Specialist about',
+      'Pharmacy: names Ibuprofen, which nobody told Pharmacy about',
+      'FamilyDoctor: reads BenReferral.answer = no asthma; takes warfarin, which is HealthInformationSystem\'s: it is sent a copy, or asks',
+      'Employer: reads BenLeave.employerPays = 5, which is HealthInsuranceFund\'s: it is sent a copy, or asks',
+    ].sort());
+  });
+
   test('something created on the last line of a story still comes into being', () => {
-    const r = ben((text) => text.replace(/( *new DoctorVisit BenLastVisit.*\n)[^]*-> PayBenefit.*\n/, '$1'));
+    const r = ben((text) => text.replace(/( *new DoctorVisit BenLastVisit[^}]*\}\n)[^]*?(\n    \}\n  \}\n\}\s*)$/, '$1$2'));
     expect(r.views.at(-1)!.state.get('BenLastVisit')).toMatchObject({ kind: 'DoctorVisit' });
   });
 });
 
 describe('online shop', () => {
-  const play = (file: string) => {
+  const play = (file: string, found: string[] = []) => {
     const r = runFile(`shop/scenarios/${file}.pulse`);
-    expect(r.model.findings).toEqual([]);
+    expect(r.model.findings.map((f) => f.kind)).toEqual(found);
     expect(knowledge(r)).toEqual([]);
+    expect(r.staleCopies).toEqual([]);
     expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
     expect(violated(r)).toEqual([]);
     const end = r.views.at(-1)!.state;
     return { r, end, status: (...things: string[]) => things.map((thing) => end.get(thing)!.fields.status).join(' ') };
   };
+  const ann = (patch: (text: string) => string) => runFile('shop/scenarios/ann-buys.pulse', undefined, patch);
+  const problems = (r: Run) => [...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`)];
+  const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price}, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }\n`;
 
   test('Ann buys a lamp and a chair, and everything goes right', () => {
     const { status } = play('ann-buys');
@@ -310,72 +367,63 @@ describe('online shop', () => {
     expect(end.get('LampStock')!.fields.left).toBe(1);
   });
 
-  test('the price goes up: Dan has ordered and pays the old one, Cara only has it in the cart and sees and pays the new one', () => {
-    const { r, end } = play('price-goes-up');
+  test('the price goes up: Dan has ordered and pays the old one, Cara sees the lamp again and pays the new one', () => {
+    // The model cannot tell that Cara looks again: carts that hold products that change may be used stale.
+    const { end } = play('price-goes-up', ['stale-copy']);
     expect(['DanPayment', 'CaraPayment'].map((x) => end.get(x)!.fields.total)).toEqual([80, 95]);
-    expect(r.messages.filter((m) => m.type === 'ShowCart').map((m) => [m.to, m.payload.total])).toEqual([['Dan', 80], ['Cara', 95]]);
   });
 
-  // The order as it was before the customer said what they agreed to: it works out the total itself.
-  const worksOut = (s: string, until = ' until AskForPayment') => s.replace(/items: list id Product;(\s+\/\/.*\n\s+)total: EUR from PlaceOrder;/, `items: list Product;$1total: EUR = sum(x in items: x.price)${until};`)
-    .replace('address: symbol; total: EUR; }', 'address: symbol; }').replace(/(PlaceOrder\(\w+, \w+), \w+\.total\)/g, '$1)').replace('knows: Orders, Warehousing, Paying, id Product;', 'knows: Products, Orders, Warehousing, Paying;');
-
-  test('without the lock the total goes on changing while Dan pays, and so does the charge', () => {
-    const paid = (lock: string) => {
-      const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => worksOut(s, lock));
-      return [r.views.at(-1)!.state.get('DanPayment')!.fields.total, r.locks.map((l) => `${l.entity}.${l.field} ${l.by}`)];
-    };
-    expect(paid(' until AskForPayment')).toEqual([80, ['DanOrder.total AskForPayment', 'CaraOrder.total AskForPayment']]);
-    expect(paid('')).toEqual([95, []]);
+  test('a cart holds each product as it was shown: Cara orders without looking again, and the run says her copy is old', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/( *story CaraOrders.*\n).*\n.*\n/, '$1'));
+    expect(r.views.at(-1)!.state.get('CaraPayment')!.fields.total).toBe(80);
+    expect(r.staleCopies.map((c) => [c.who, ...c.copies.map((x) => `${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`)])).toEqual([['Cara', 'CaraCart Lamp.price 80 EUR -> 95 EUR']]);
   });
 
-  test('what is fixed before a scenario starts is given there; a story cannot give it', () => {
-    const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => worksOut(s).replace('price: 80;', 'price: 95;'));
-    expect(r.views.at(-1)!.state.get('AnnOrder')!.fields.total).toBe(180);
-    expect(r.locks).toEqual([{ entity: 'AnnOrder', field: 'total', time: 0 }]);
-    const given = runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => worksOut(s).replace('items: AnnCart.items;', 'items: AnnCart.items; total: 5;'));
-    expect(given.model.findings.map((f) => f.detail)).toEqual([expect.stringMatching(/^is calculated .*cannot be given$/)]);
+  test('a stale copy is one that is used: a price change after the order is placed touches nothing', () => {
+    const inTheCart = ann((s) => s.replace('      wait 1min;\n', `${lampCosts(95)}      wait 1min;\n`));
+    expect(inTheCart.staleCopies.flatMap((c) => c.copies.map((x) => `${c.who}: ${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`))).toEqual(['Ann: AnnCart Lamp.price 80 EUR -> 95 EUR']);
+    const later = ann((s) => s.replace('    story Ship at 14h {', `    story PriceGoesUp at 12h {\n${lampCosts(95)}    }\n    story Ship at 14h {`));
+    expect(later.staleCopies).toEqual([]);
+    // Statically, both are the same: a Cart is changed after it is made, and holds products that change.
+    expect([inTheCart, later].map((r) => r.model.findings.map((f) => f.kind))).toEqual([['stale-copy'], ['stale-copy']]);
   });
 
-  describe('what somebody agreed to is read again', () => {
-    const again = (scenario: string, ...edits: [string | RegExp, string][]) => runFile(`shop/scenarios/${scenario}.pulse`, undefined, (s: string) => edits.reduce((text, [from, to]) => text.replace(from, to), worksOut(s)))
-      .rereads.map((r) => `${r.party} ${r.told} ${r.answer}: ${r.use} ${r.how} ${r.facts.map((f) => `${f.fact} (${f.by.join(', ')})`).join(', ')}`);
-    const items = 'Ann ShowCart.total PlaceOrder: AnnOrder.items made AnnCart.items (AddToCart)';
+  test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
+    expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
+      'Order, line 57: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Checkout: changes AnnCart and gives it items, which no module writes',
+      'Checkout: AnnCart is Ann\'s: only Ann changes it',
+    ]);
+  });
 
-    test('found where nothing changes, from the changes the model has', () => {
-      expect(again('ann-buys')).toEqual([items, 'Ann ShowCart.total PlaceOrder: AnnOrder.total fixed Lamp.price (ChangeProduct), Chair.price (ChangeProduct)']);
-      expect(again('ann-buys', [/from AddProduct, ChangeProduct/g, 'from AddProduct'])).toEqual([items]); // prices never change
-      expect(again('returns')).toEqual([]);
-    });
+  test('what is another\'s is read only in a copy: the payments service is sent the total, not the order', () => {
+    expect(problems(ann((s) => s.replace('HoldMoney(AnnPayment, AnnPayment.total)', 'HoldMoney(AnnPayment, AnnOrder.total)')))).toEqual([
+      'Payments: must know Order.total: makes HoldMoney.total from Order.total',
+      'Payments: reads AnnOrder.total = 180 EUR, which is Checkout\'s: it is sent a copy, or asks',
+    ]);
+  });
 
-    test('gone when the answer carries the value, or the value is fixed when it is shown', () => {
-      expect(again('ann-buys', ['= sum(x in items: x.price) until AskForPayment', 'from PlaceOrder'], ['address: symbol; }', 'address: symbol; total: EUR; }'], ['annHome)', 'annHome, AnnCart.total)'])).toEqual([items]); // as the shop does it
-      expect(again('ann-buys', ['total: EUR = sum(x in items: x.price);', 'total: EUR = sum(x in items: x.price) until ShowCart;'], ['= sum(x in items: x.price) until AskForPayment', ''], ['items: AnnCart.items;', 'items: AnnCart.items; total: AnnCart.total;'])).toEqual([items]);
-    });
-
-    test('not gone when only the story copies it', () => {
-      expect(again('ann-buys', ['= sum(x in items: x.price) until AskForPayment', ''], ['items: AnnCart.items;', 'items: AnnCart.items; total: AnnCart.total;'])).toHaveLength(2);
-    });
-
-    test('also when the price was seen in another story', () => {
-      const found = again('price-goes-up', ['      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara\n', '']);
-      expect(found.filter((x) => x.startsWith('Cara'))).toEqual(['Cara ShowProduct.price PlaceOrder: CaraOrder.total fixed Lamp.price (ChangeProduct)']);
-    });
+  test('a copy keeps no calculated values: they are worked out over it, and cannot be given', () => {
+    expect(problems(ann((s) => s.replace('{ ...PlaceOrder; }', '{ ...PlaceOrder; total: 5; }')))).toEqual(['AnnOrder.total: is calculated (cart.total); it cannot be given']);
   });
 
   test('an id says only which one: nothing is worked out from what is behind it', () => {
-    const findings = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
-    expect(findings('items: list Product from', 'items: list id Product from')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price']);
-    expect(findings('{ order: Order from ReserveItems', '{ order: id Order from ReserveItems')).toEqual(['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.items: s.order says only which Order it is (id), not its items`));
+    const found = (from: string, to: string) => ann((s) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
+    expect(found('items: list Product;', 'items: list id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
+    expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
+      'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
+      ...['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.cart.items: s.order.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
+    ]);
     // Also when a story works it out.
-    expect(findings('AnnOrder.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));
+    expect(found('AnnStockShare.order.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));
   });
 
-  test('a lock needs a calculated value, and a message that exists, says which thing it is, and reaches the owner', () => {
-    const findings = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s: string) => worksOut(s).replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
-    expect(findings('until AskForPayment;', 'until Nothing;')).toEqual(['Order.total is calculated until Nothing, which is not defined']);
-    expect(findings('items: list Product;\n', 'items: list Product until AskForPayment;\n')).toEqual(['Order.items is not calculated, so there is nothing to fix with until AskForPayment']);
-    expect(findings('until AskForPayment;', 'until TakePayment;')).toEqual(['Order.total Checkout writes it but does not send or hear TakePayment']);
-    expect(findings('until AskForPayment;', 'until AddProduct;')).toContain('Order.total AddProduct does not say which Order it is about');
+  test('a spread copies the fields of the same name, and says so when there are none', () => {
+    expect(problems(ann((s) => s.replace('new Parcel AnnParcel by Warehouse;', 'new Parcel AnnParcel by Warehouse from ShipOrder { ...ShipOrder; }')))).toEqual(['Ship, line 69: ...ShipOrder gives AnnParcel nothing: Parcel has no field of the same name']);
+  });
+
+  test('a line uses only what its maker heard or said in this story', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/( *story CaraOrders.*\n).*\n/, '$1'));
+    expect(problems(r)).toContain('CaraOrders, line 62: Cara uses ShowProduct, which it has not heard or said in this story');
   });
 });

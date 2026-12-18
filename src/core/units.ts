@@ -408,7 +408,7 @@ class UnitCheck {
         const target = one(e.target);
         if (e.field === 'time' && (e.target.k === 'firstTime' || (e.target.k === 'call' && e.target.fn === 'start'))) return { quantity: moment };
         // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
-        if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}`);
+        if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}: hold a copy, or ask its owner`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
       case 'index': {

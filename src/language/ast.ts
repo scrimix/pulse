@@ -62,8 +62,8 @@ export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at:
  * `replica of e`: the field is a module's copy of a world value. For a map field, each entry's value
  * copies `e` with `key` bound to the entry's key (`state at: map Part to Location replica of key.location`).
  */
-/** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, written by nobody. With `until Message` it stays as it is from that message on. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; key?: boolean; init?: Expr; /** `total: EUR = e until AskForPayment`: the message that fixes a calculated value. */ until?: string; replicaOf?: Expr; /** `from Message, …`: the field keeps the value of its name that these messages carry (a list collects). */ from?: string[]; /** `from SupplyDelivered.quantity`: which value, where it has another name, by message. */ picks?: Record<string, string>; at: SourceLocation }
+/** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, worked out by the owner over what its thing holds. */
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
@@ -99,7 +99,7 @@ export interface Instance {
   name: string;
   /** `Payment DanPayment by Payments`: who makes it, in a story. */
   by?: string;
-  /** `from AddProduct` or `from AfterReserve, Evening`: the messages and things it is made out of. Fields kept `from` such a message get their values. */
+  /** `from AddProduct`: the messages that caused it. Without, it is the maker's own decision. `{ ...AddProduct; }` in `fields` (name `...`) copies the fields of the same names. */
   from?: string[];
   at?: Expr;
   in?: Expr;

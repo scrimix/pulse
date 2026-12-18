@@ -72,7 +72,7 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
   const drift = new Map<string, string>();
   for (const d of run.drifts) if (lasts(d)) drift.set(`${d.entity}.${d.field}`, driftValue(run, d, d.actual));
 
-  const fixed = new Map(run.locks.filter((lock) => lock.time <= t).map((lock) => [`${lock.entity}.${lock.field}`, lock.by ? `fixed by ${lock.by}` : 'fixed before this starts']));
+  const fixed = new Map<string, string>();
 
   const tableHtml = ({ kind, fields, ids, widths }: Table): string => {
     const things = ids.filter((id) => current.state.has(id));

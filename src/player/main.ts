@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { rereadParts, rereadText } from '../core/report.ts';
+import { staleText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -126,7 +126,7 @@ function renderMarkers() {
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
     ...run.driftDecisions.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
-    ...run.rereads.map((v) => `<i class="possible" ${at(v.time, v.event)} title="${esc(`${v.use} could have changed before ${fmt(v.time)}`)}"></i>`),
+    ...run.staleCopies.map((v) => `<i class="constraint" ${at(v.time, v.event)} title="${esc(`stale copy: ${v.who} at ${fmt(v.time)}`)}"></i>`),
     ...run.stuck.map((v) => `<i class="constraint" ${at(v.since, v.event)} title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
   ].join('');
 }
@@ -152,10 +152,10 @@ function renderTrace() {
       ...(e.index ? [] : run.model.findings).map((f) => `<div class="odd">? ${esc(f.subject)}: ${esc(f.detail)}</div>`),
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${esc(v.detail)}</div>`),
       ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),
-      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
+      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => (v.kind ? `<div class="bad">⚠ not ${esc(v.module)}'s: ${esc(v.problems.join('; '))}</div>` : `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`)),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
-      ...run.rereads.filter((v) => v.event === e.index).map((v) => `<div class="possible">warning[second-look]: ${esc(rereadText(v))}</div>`),
+      ...run.staleCopies.filter((v) => v.event === e.index).map((v) => `<div class="bad">error[stale-copy]: ${esc(v.copies.map((c) => staleText(c, fmt)).join('; '))}</div>`),
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
@@ -222,17 +222,13 @@ function findProblems(): Problem[] {
       notes: v.held.length ? [note(`never started: ${v.held.join(', ')}`)] : [], help: [], places: at(v.event), source: v })),
     ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `invalid status change ${transitionText(v)}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.module} decides on a stale copy`, notes: v.drifts.map((x) => note(x)), help: [], places: at(v.event), source: v })),
-    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
-    ...run.rereads.map((v): Problem => {
-      const facts = or(v.facts.map((f) => f.fact)), by = or(v.facts.flatMap((f) => f.by));
-      return { time: v.time, event: v.event, kind: 'possible', label: 'second-look', text: rereadText(v), places: at(v.event), source: v,
-        notes: [
-          note(`${v.told} is calculated from ${facts}`, v.via ? fieldPlace(v.via.kind, v.via.field) : placeOf(v.toldAt)[0]),
-          note(`${v.party} sends ${v.answer} after receiving ${v.told.split('.')[0]}`, placeOf(v.answeredAt)[0]),
-          ...v.facts.map((f) => note(`${or(f.by)} changes ${f.fact}`, fieldPlace(f.kind, f.field))),
-        ],
-        help: [`send the value with ${v.answer}, and take it from there`, `refuse ${v.answer} if ${facts} changed after ${v.told.split('.')[0]}`, `do not let ${facts} change until ${v.use} is taken`] };
-    }),
+    ...run.knowledgeViolations.map((v): Problem => (v.kind
+      ? { time: v.time, event: v.event, kind: 'broken', label: v.kind === 'owner' ? 'owner' : 'not-own', text: v.kind === 'owner' ? `${v.module} changes what is not its own` : `${v.module} reads what is not its own`,
+        notes: v.problems.map((x) => note(x)), help: v.kind === 'owner' ? ['ask the owner to change it, in a message'] : ['send a copy with a message, and use that', 'or ask the owner, in a message'], places: at(v.event), source: v }
+      : { time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
+    ...run.staleCopies.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.who} uses a copy that is out of date`, places: at(v.event), source: v,
+      notes: v.copies.map((c) => note(staleText(c, fmt))),
+      help: ['send a new copy before it is used', 'or check it against the owner, and refuse it when it differs'] })),
   ].sort((a, b) => a.event - b.event);
 }
 
@@ -307,7 +303,7 @@ function renderAlerts() {
   const active = run.violations.filter((v) => v.start.time <= t && v.start.moment <= now && (!v.end || v.end.time > t || v.end.moment > now));
   const recent = run.knowledgeViolations.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   const transitions = badTransitions().filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
-  const again = run.rereads.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
+  const stale = run.staleCopies.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   const decided = run.driftDecisions.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
   // One box for each constraint, however many things break it.
   const broken = new Map<string, typeof active>();
@@ -317,7 +313,7 @@ function renderAlerts() {
     ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"${tipFor(...all)}><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...again.map((v) => { const [head, tail] = rereadParts(v); return `<div class="alert possible" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>◇ ${esc(head)}</b><small>${esc(tail)}</small></div>`; }),
+    ...stale.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.who)}</b> uses a copy that is out of date<small>${esc(staleText(v.copies[0], fmt))}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }

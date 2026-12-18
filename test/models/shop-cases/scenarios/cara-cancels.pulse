@@ -10,11 +10,12 @@ scenarios for "../shop.pulse" {
     Customer Cara;
 
     story Supply at 0s {
-      new Product Lamp;
-      Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+            Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
 
       new Stock LampStock { product: Lamp; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
+      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
 
     story Order at 10min {
@@ -23,6 +24,7 @@ scenarios for "../shop.pulse" {
 
       new Cart CaraCart { customer: Cara; }
       Cara -> AddToCart(CaraCart, Lamp) -> Checkout
+      change CaraCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
       Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
@@ -32,7 +34,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout
       Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
 
-      new Payment CaraPayment { order: CaraOrder; amount: CaraOrder.total; }
+      new Payment CaraPayment by Payments from AskForPayment { ...AskForPayment; }
       Payments -> HoldMoney(CaraOrder, CaraPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(CaraOrder) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout

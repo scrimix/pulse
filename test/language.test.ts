@@ -62,7 +62,7 @@ describe('Pulse language', () => {
     expect(system('entity E { mood: lifecycle; }')).toThrow(/only `status` is a lifecycle, not mood/);
     expect(system('lifecycle E { }')).toThrow(/lifecycle E needs transitions/);
     expect(model.lifecycles.get('Shipment.status')).toMatchObject({ states: ['Planned', 'ShieldLaid', 'Stacked', 'OnChariot'], transitions: [{ on: 'Shifted' }, { on: 'CargoStacked' }, { on: 'Shifted' }] });
-    expect(findings(/(zone: id PalletizationZone from ShipCargo;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
+    expect(findings(/(zone: id PalletizationZone;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
     expect(findings(/lifecycle Shipment \{[^}]*\}/, '')).toContain('there is no `lifecycle Shipment { … }`');
     expect(findings('ShieldLaid -> Stacked on CargoStacked;', 'ShieldLaid -> Stacked on CargoStaked;')).toContain('ShieldLaid -> Stacked on CargoStaked: unknown message CargoStaked');
   });
@@ -95,10 +95,10 @@ describe('Pulse language', () => {
     expect(show(spec)).toBe('{ article: CAB600L; kind: sidePanel }');
   });
 
-  test('writes and reads name data that exists', () => {
+  test('writes name data that exists; a module does not read what is not its own', () => {
     expect(findings('writes: StoredPart;', 'writes: StoredPart, Shelf;')).toEqual(['writes Shelf, which is not described']);
     expect(findings('writes: StoredPart;', 'writes: StoredPart, Part.colour;')).toContain('writes Part.colour; Part has no colour');
-    expect(findings('writes: StoredPart;', 'writes: StoredPart;\n    reads: Part;')).toContain('reads Part, which no module writes');
+    expect(() => findings('writes: StoredPart;', 'writes: StoredPart;\n    reads: Part;')).toThrow('a module does not read what is not its own: it asks the owner in a message, or is sent a copy');
   });
 
   test('a value must fit: any node or carrier is a Location, a word is not', () => {

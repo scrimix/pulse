@@ -8,8 +8,8 @@ system Shop {
   knowledge Products {
     entity Supplier;
     entity Product {
-      description: Text from AddProduct, ChangeProduct;
-      price: Number from AddProduct, ChangeProduct;
+      description: Text;
+      price: Number;
     }
 
     message AddProduct { product: id Product; price: Number; description: Text; }
@@ -22,7 +22,7 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      items: list Product from AddToCart.product;
+      items: list Product;
     }
     entity Order {
       cart: Cart;
@@ -43,7 +43,7 @@ system Shop {
 
     message AddToCart { cart: id Cart; product: id Product; }
     message PlaceOrder { cart: id Cart; address: symbol; }
-    message OrderConfirmed { order: id Order; }
+    message OrderConfirmed { order: Order; }
     message OrderRefused { order: id Order; reason: Text; }
     message OrderCancelled { order: id Order; reason: Text; }
 
@@ -76,7 +76,7 @@ system Shop {
     entity Stock {
       product: id Product;
       // One entry per delivery.
-      supplied: list Number from SupplyDelivered.quantity;
+      supplied: list Number;
       // Held while the customer pays.
       reserved: Number = sum(
           s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)
@@ -103,7 +103,7 @@ system Shop {
     message SupplyDelivered { product: id Product; quantity: Number; }
     message ShowStock { product: id Product; availability: Availability; }
     // The warehouse looks up what is in the order.
-    message ReserveItems { order: id Order; }
+    message ReserveItems { order: Order; }
     message ItemsReserved { order: id Order; }
     message SoldOut { order: id Order; }
     message ReservationExpired { order: id Order; }
@@ -202,7 +202,6 @@ system Shop {
   module Checkout {
     knows: Products, Orders, Warehousing, CardPayment;
     writes: Cart, Order;
-    reads: Product;
     receives: AddToCart, PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
     sends: ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
   }
@@ -211,7 +210,6 @@ system Shop {
   module OrderDesk {
     knows: Products, Orders, Warehousing, CardPayment;
     writes: Order.status;
-    reads: Order;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
       AlreadyShipped, ItemsMissing;
     sends: PackOrder, TakePayment, SendInvoice, ShipOrder, StopOrder, StopPayment, OrderCancelled,
@@ -222,7 +220,6 @@ system Shop {
   module ReturnsDesk {
     knows: Orders, Returns, Warehousing, CardPayment, id Product;
     writes: Return;
-    reads: Order;
     receives: ReturnItem, RefundDue, ReturnRejected, PaymentReturned;
     sends: ReturnExpected, RefundPayment, Refunded, RefundRefused;
   }
@@ -230,7 +227,7 @@ system Shop {
   // The shop's side of the payment provider.
   module Payments {
     knows: CardPayment, id Order;
-    reads: Payment;
+    writes: Payment;
     receives: AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused, TryAgain, StopPayment,
       RefundPayment, TakeRefused;
     sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
@@ -239,9 +236,8 @@ system Shop {
 
   // Counts, shows what is left, reserves, packs and ships.
   module Warehouse {
-    knows: Orders, Warehousing, Delivery, id Product;
+    knows: Products, Orders, Warehousing, Delivery;
     writes: Stock, StockShare, Parcel.order;
-    reads: Order;
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned, ParcelLost, DeliveryFailed;
     sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
@@ -252,8 +248,7 @@ system Shop {
   // Another company: holds, takes and returns money on customers' cards.
   module PaymentProvider {
     knows: CardPayment, id Order, Order.total;
-    writes: Payment;
-    reads: Order.total;
+    writes: Payment.status;
     receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
     sends: MoneyHeld, MoneyTaken, HoldRefused, TakeRefused;
   }

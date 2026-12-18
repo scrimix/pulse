@@ -31,6 +31,20 @@ export const furniture = (file: string, scenario?: string, patch?: (source: stri
 /** Leaves out every line that matches. */
 export const without = (...lines: RegExp[]) => (text: string): string => lines.reduce((rest, line) => rest.split('\n').filter((l) => !line.test(l)).join('\n'), text);
 
+/** Leaves out the messages, and the lines that make or change something from them (`change X by M from AddWage { … }`). */
+export const unsent = (...messages: string[]) => (text: string): string => {
+  const sent = new RegExp(`-> (${messages.join('|')})\\(`);
+  const from = new RegExp(`^\\s*(new|change) .* from (\\w+, )*(${messages.join('|')})\\b`);
+  const out: string[] = [];
+  let open = 0;
+  for (const line of text.split('\n')) {
+    if (open) { open += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length; continue; }
+    if (from.test(line)) { open = (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length; continue; }
+    if (!sent.test(line)) out.push(line);
+  }
+  return out.join('\n');
+};
+
 /** Olaf takes a part away and the shelf does not notice: the warehouse sends a robot for it. */
 export const unnoticed = (): Run => furniture('parts-go-wrong', 'PartIsGone', (s) => without(/Olaf -> PartLifted/)(s).replace(
   /(Hole: what the warehouse answers\.\n.*\n)/,

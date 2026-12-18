@@ -136,6 +136,10 @@ What the runs show:
 - **A part on its way back needs the same robot that feeds the line.** The warehouse has to wait until the robot is free; the first version of the run gave it a second order.
 - `RobotIsStillBusy` is now only a test: it showed that a constraint works, not something about the design.
 
+## Under copies and ids (2026-12-18)
+
+Moved to the rules of sprint 4: a part that is reserved or fails now changes the request and the cargo in a `change` line, things made from a message copy its fields (`{ ...PartIn; slot: R1S1; }`), and `reads:` is gone. The new rules find nothing in it: Palletization is sent the articles whole and passes those copies on to Machining.
+
 ## Questions for the designer
 
 - **Does the shield depend on the cargo**, by size or weight? Shipping is only told which cargo it is. If it does, Palletization has to say what the shield must fit.

@@ -199,7 +199,7 @@ class Parser {
         this.entries({
           knows: () => { module.knows = this.list(() => (this.isW('id') && this.peek()?.kind === 'name' ? `${this.ident()} ${this.ident()}` : this.fact().src)); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
-          reads: () => { module.reads = this.list(() => this.fact().src); },
+          reads: () => { this.fail('a module does not read what is not its own: it asks the owner in a message, or is sent a copy'); },
           receives: () => { module.receives = this.names(); },
           sends: () => { module.sends = this.names(); },
         });
@@ -356,13 +356,11 @@ class Parser {
     }
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
-    const until = this.optW('until') ? this.ident() : undefined;
-    const sources = this.optW('from') ? this.list(() => this.fact()) : undefined;
-    const from = sources?.map((source) => source.kind);
-    const picks = Object.fromEntries((sources ?? []).flatMap((source) => (source.field ? [[source.kind, source.field]] : [])));
+    if (this.isW('until')) this.fail(`a calculated value is not fixed with until: whoever needs it as it was holds a copy`);
+    if (this.isW('from')) this.fail(`a field does not say where its value comes from: the new or change line says it (\`new … from ${this.peek()?.text ?? 'Message'} { ...${this.peek()?.text ?? 'Message'}; }\`)`);
     const replicaOf = this.optW('replica') ? (this.word('of'), this.expr()) : undefined;
     this.punct(';');
-    return { name, type, state: state || Boolean(from), key, init, ...(until ? { until } : {}), replicaOf, from, ...(Object.keys(picks).length ? { picks } : {}), at };
+    return { name, type, state, key, init, replicaOf, at };
   }
 
   private type(): TypeRef {
@@ -570,6 +568,13 @@ class Parser {
     this.punct('{');
     const fields: { name: string; value: Expr }[] = [];
     while (!this.isP('}')) {
+      // `...AddProduct`: the fields of the same names.
+      if (this.optP('...')) {
+        const value = this.expr();
+        fields.push({ name: '...', value });
+        if (!this.optP(';')) break;
+        continue;
+      }
       const name = this.ident();
       this.punct(':');
       fields.push({ name, value: this.expr() });

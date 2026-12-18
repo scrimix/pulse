@@ -52,6 +52,9 @@ scenarios for "../furniture-line.pulse" {
       Machining -> load(CAB600L, CAB600L.layout) -> upperCnc
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
+      change CabinetCargo by Palletization from PartFailed {
+        skipped: skipped + [PartFailed.article];
+      }
     }
 
     // The warehouse takes it for the left side again, ready for the next cargo.
@@ -72,6 +75,9 @@ scenarios for "../furniture-line.pulse" {
       Machining -> load(CAB600R, CAB600R.layout) -> upperCnc
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
+      change CabinetCargo by Palletization from PartFailed {
+        skipped: skipped + [PartFailed.article];
+      }
     }
 
     story ReturnRight after MillRight, ReturnLeft {
@@ -144,6 +150,9 @@ scenarios for "../furniture-line.pulse" {
       Machining -> load(CAB600R, none) -> upperCnc
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
+      change CabinetCargo by Palletization from PartFailed {
+        skipped: skipped + [PartFailed.article];
+      }
     }
 
     story ReturnRight after MillRight, StackLeft {
@@ -168,7 +177,7 @@ scenarios for "../furniture-line.pulse" {
       Palletization -> CargoSplit(CabinetCargo, TopCargo, [CAB600T]) -> Machining
       Palletization -> CargoStacked(CabinetCargo) -> Shipping
       Palletization -> ShipCargo(TopCargo, zone2) -> Shipping
-      new Shipment TopShipment by Shipping from ShipCargo { stack: Stack02; }
+      new Shipment TopShipment by Shipping from ShipCargo { ...ShipCargo; stack: Stack02; }
     }
 
     // The chariot brings the new shield before it takes the first stack out.

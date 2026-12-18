@@ -55,7 +55,7 @@ system BatteryTrading {
       solar: SolarPark;
       limit: MW;
       // What the panels last said they give.
-      sun: MW from SunReading replica of solar.power;
+      sun: MW replica of solar.power;
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, last(map(s in Schedule: s.output))) - sun;
     }
@@ -70,9 +70,9 @@ system BatteryTrading {
     // What the dispatcher knows of the battery, from the last reading.
     entity KnownBattery {
       battery: id Battery;
-      charge: MWh from ChargeReading;
-      readAt: Time from ChargeReading;
-      canGive: MW from PowerIsLimited replica of battery.canGive;
+      charge: MWh;
+      readAt: Time;
+      canGive: MW replica of battery.canGive;
       // At the end of each delivery period, if the sun is as forecast and all reserve is called.
       chargeLeft: list MWh = map(
         p in Position:
@@ -141,7 +141,7 @@ system BatteryTrading {
       market: Market;
       // What the trader chose to offer.
       power: list MW;
-      price: list EUR / MWh from SaleMade;
+      price: list EUR / MWh;
       status: lifecycle;
       income: EUR = sum(p in Position: power[p.number] * price[p.number] * 15min);
     }
@@ -160,10 +160,10 @@ system BatteryTrading {
       end: Time;
       power: MW;
       // For keeping it ready, called or not.
-      price: EUR / MW / h from ReserveOrdered;
+      price: EUR / MW / h;
       // What is taken back, and from when.
-      lost: MW from ReserveUnavailable;
-      lostFrom: Time from ReserveUnavailable;
+      lost: MW;
+      lostFrom: Time;
       status: lifecycle;
     }
     lifecycle Reserve { Offered -> Ordered on ReserveOrdered; }
@@ -206,7 +206,7 @@ system BatteryTrading {
       }
     }
     // The readings of a meter, one for each delivery period.
-    entity MeterLog { meter: id Meter; energy: list MWh from MeterReading; }
+    entity MeterLog { meter: id Meter; energy: list MWh; }
     // The balancer's check of one delivery period.
     entity Delivery {
       position: Position;
@@ -254,7 +254,6 @@ system BatteryTrading {
   module SiteController {
     knows: Park;
     writes: Connection;
-    reads: Battery, Schedule, Charging;
     receives: FollowSchedule, SunReading, StoreSun;
     sends: ChargeReading, run, PowerIsLimited;
   }
@@ -270,7 +269,6 @@ system BatteryTrading {
   module Trader {
     knows: Planning, Trading, Reserves, Delivering, Settling;
     writes: Position, Sale, Reserve.start, Reserve.end, Reserve.power;
-    reads: Availability, Reserve;
     receives: ParkIsAvailable, ReserveOrdered, SaleMade, SettleEvening;
     sends: OfferReserve, KeepReserve, OfferSale, EnergyIsSold;
   }
@@ -279,7 +277,6 @@ system BatteryTrading {
   module Dispatcher {
     knows: Park, Sun, Planning, Reserves, Delivering;
     writes: Availability, Schedule, Charging, KnownBattery;
-    reads: Forecast, Position, Activation, Connection.limit;
     receives: ChargeReading, SolarForecast, KeepReserve, EnergyIsSold, CallReserve, PowerIsLimited;
     sends: ParkIsAvailable, FollowSchedule, StoreSun, ReserveUnavailable;
   }
@@ -295,7 +292,6 @@ system BatteryTrading {
   module GridBalancer {
     knows: Reserves, Delivering;
     writes: Reserve, Activation, MeterLog, Delivery;
-    reads: Position, Reserve.end;
     receives: OfferReserve, MeterReading, ReserveUnavailable;
     sends: ReserveOrdered, CallReserve;
   }
@@ -304,7 +300,6 @@ system BatteryTrading {
   module BillingOffice {
     knows: Trading, Reserves, Delivering, Settling;
     writes: Settlement;
-    reads: Reserve, Delivery, Position.number;
     receives: PricesPublished;
     sends: SettleEvening;
   }

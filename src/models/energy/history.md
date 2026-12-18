@@ -164,3 +164,13 @@ Assumptions not found in the sources, to check:
 Left out: what called energy earns, too much delivered, the sun sold outside these two hours, how forecasts are made, the two faster kinds of reserve, reserve that takes power in, the European platform that picks whom to call, passing reserve on to somebody else (allowed until an hour before), losses and wear.
 
 Sources: [a park like this one](https://www.indexbox.io/blog/evecon-and-mirova-complete-55-mw250-mwh-battery-storage-at-estonian-solar-park/), [reserve market rules, 2024 proposal](https://elering.ee/sites/default/files/2024-08/Baltic%20proposal%20for%20the%20Baltic%20balancing%20capacity%20market%20rules%20in%20accordance%20with%20EBGL%20Articles%2033%281%29%20and%2038%281%29%20clean.docx), [Elering's terms for this reserve (mFRR) and the product description](https://www.elering.ee/en/balancing-service), [the terms as revised in 2026 (Estonian)](https://elering.ee/node/3998), [exchange products and closing times](https://www.nordpoolgroup.com/49f00c/globalassets/download-center/rules-and-regulations/product-specifications-nordic-and-baltic-september-2025.pdf), [Elering's connection contract form (Estonian)](https://eleringweb.cdn.prismic.io/eleringweb/Hqkq_xVr6tqZWGuL_Lisa2_Liitumislepingut%C3%BC%C3%BCpvorm2025.06.01.pdf), [solar and battery behind one connection](https://modoenergy.com/research/en/co-location-battery-energy-storage-solar-ac-dc-coupling).
+
+## Under copies and ids (2026-12-18, not redesigned yet)
+
+Moved to the rules of sprint 4 without changing the design: what a message used to set by itself is now a `change` line after it (a reading, a sale's price, a limit), `reads:` is gone, and the sale is offered from what the trader was sent. The new rules find, and `test/domains.test.ts` pins:
+- **The Reserve is the trader's, and the balancer writes its price into it.** One thing with two owners; the order the balancer accepts is perhaps a thing of its own.
+- **Formulas read what others keep**, as if everybody shared one database: the dispatcher's schedule reads the trader's positions, the forecast and the calls; the balancer's deliveries read the trader's sales and positions; the billing office reads prices and deliveries; the site controller reads the dispatcher's schedule.
+- **The site controller reads the battery** instead of being told by it.
+
+Each is a question for the designer: who should be sent what, and when.
+

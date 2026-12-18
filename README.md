@@ -277,7 +277,6 @@ system Restaurant {
   module Website {
     knows: Bookings;
     writes: Booking;
-    reads: Table;
     receives: AskForTable;
     sends: Booked;
   }
@@ -360,7 +359,7 @@ system ParcelLocker {
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
-      action scan(parcel: Parcel) { emit ParcelScanned(parcel: parcel); }
+      action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
       action enterCode(code: Number) { emit CodeEntered(code: code); }
       action showOnMap(box: id Box) { map = box; }
       action sayWrongCode() { map = none; }
@@ -380,7 +379,7 @@ system ParcelLocker {
         light = Off;
         emit DoorClosed(box: self);
       }
-      action putIn(parcel: Parcel) { inside = parcel; }
+      action putIn(parcel: id Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
@@ -391,15 +390,15 @@ system ParcelLocker {
     entity Customer;
     entity Parcel {
       customer: id Customer;
-      box: id Box from ParcelIsHere;
-      code: Number from ParcelIsHere;
+      box: id Box;
+      code: Number;
       status: lifecycle;
     }
     lifecycle Parcel {
       OnItsWay -> Waiting on ParcelIsHere;
       Waiting -> PickedUp on ThanksForPickingUp;
     }
-    message ParcelScanned { parcel: Parcel; }
+    message ParcelScanned { parcel: id Parcel; }
     message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
     message CodeEntered { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
@@ -442,6 +441,7 @@ scenario DoorBouncesBack {
     Carl -> close() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ParcelIsHere(AnnParcel, Box7, 4821) -> Ann
+    change AnnParcel by LockerService from ParcelIsHere { ...ParcelIsHere; }
   }
   story PickUp at 2h {
     Ann -> enterCode(4821) -> Screen1
@@ -585,7 +585,7 @@ Each element makes you answer a question about the real system. An answer you do
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
 | `id` | Only which thing it is. Without it, the thing itself, as it is now. | Does this module need what is in it, or only which one it is? | `order: id Order` |
 | `new`, `change` | Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. | Who does this really, and what told them to? | `change Lamp by Catalog from ChangeProduct;` |
-| `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), the data of others it looks up (`reads`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }` |
+| `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (`extends SetUp from "set-up.pulse"`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |

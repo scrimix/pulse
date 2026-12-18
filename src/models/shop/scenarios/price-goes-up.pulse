@@ -1,6 +1,6 @@
 // A price changes while people are shopping.
 scenarios for "../shop.pulse" {
-  // The lamp goes from 80 to 95 euros. Dan has ordered and pays 80; Cara only has it in the cart, and pays 95.
+  // The lamp goes from 80 to 95 euros. Dan has ordered and pays 80; Cara only has it in the cart, sees it again, and pays 95.
   scenario PriceGoesUp {
     run until 1d;
 
@@ -13,59 +13,67 @@ scenarios for "../shop.pulse" {
 
     story Supply at 8h {
       Mia -> AddProduct(80, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct;
+      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
       Mia -> SupplyDelivered(10 Lamp) -> Warehouse
-      new Stock LampStock by Warehouse from SupplyDelivered;
+      new Stock LampStock by Warehouse from SupplyDelivered {
+        product: SupplyDelivered.product;
+        supplied: [SupplyDelivered.quantity];
+      }
     }
 
     story CaraFillsTheCart at 9h {
-      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Cara
-      Cara -> AddToCart(Lamp) -> Checkout
-      new Cart CaraCart by Checkout from AddToCart { customer: Cara; }
+      Catalog -> ShowProduct(Lamp) -> Cara
+      new Cart CaraCart by Cara { items: [ShowProduct.product]; }
     }
 
     story DanOrders at 10h {
-      Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Dan
-      Dan -> AddToCart(Lamp) -> Checkout
-      new Cart DanCart by Checkout from AddToCart { customer: Dan; }
+      Catalog -> ShowProduct(Lamp) -> Dan
+      new Cart DanCart by Dan { items: [ShowProduct.product]; }
 
-      Checkout -> ShowCart(DanCart, DanCart.total) -> Dan
-      Dan -> PlaceOrder(DanCart, danHome, DanCart.total) -> Checkout
+      Dan -> PlaceOrder(DanCart, danHome) -> Checkout
 
-      new Order DanOrder by Checkout from PlaceOrder { items: DanCart.items; }
+      new Order DanOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
-      new StockShare DanStockShare by Warehouse from ReserveItems;
+      new StockShare DanStockShare by Warehouse from ReserveItems { ...ReserveItems; }
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
-      Checkout -> AskForPayment(DanOrder) -> Payments
+      Checkout -> AskForPayment(DanOrder, DanOrder.total) -> Payments
 
       // Dan looks for the card.
       wait 10min;
-      new Payment DanPayment by Payments { total: DanOrder.total; }
-      new OrderPayment DanOrderPayment by Payments from AskForPayment { payment: DanPayment; }
+      new Payment DanPayment by Payments from AskForPayment { ...AskForPayment; }
+      new OrderPayment DanOrderPayment by Payments from AskForPayment {
+        ...AskForPayment;
+        payment: DanPayment;
+      }
       Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
       PaymentProvider -> MoneyHeld(DanPayment) -> Payments
       Payments -> PaymentSecured(DanOrder) -> Checkout
       Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
+      change DanCart by Dan from OrderConfirmed { items: []; }
     }
 
     story TheLampChanges at 10h + 5min {
       Mia -> ChangeProduct(Lamp, 95, "a desk lamp") -> Catalog
-      change Lamp by Catalog from ChangeProduct;
+      change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }
     }
 
-    // The cart shows the new price before Cara orders.
+    // The cart shows each product as it is now, before Cara orders.
     story CaraOrders at 11h {
-      Checkout -> ShowCart(CaraCart, CaraCart.total) -> Cara
-      Cara -> PlaceOrder(CaraCart, caraHome, CaraCart.total) -> Checkout
+      Catalog -> ShowProduct(Lamp) -> Cara
+      change CaraCart by Cara { items: [ShowProduct.product]; }
+      Cara -> PlaceOrder(CaraCart, caraHome) -> Checkout
 
-      new Order CaraOrder by Checkout from PlaceOrder { items: CaraCart.items; }
+      new Order CaraOrder by Checkout from PlaceOrder { ...PlaceOrder; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
-      new StockShare CaraStockShare by Warehouse from ReserveItems;
+      new StockShare CaraStockShare by Warehouse from ReserveItems { ...ReserveItems; }
       Warehouse -> ItemsReserved(CaraOrder) -> Checkout
-      Checkout -> AskForPayment(CaraOrder) -> Payments
+      Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
 
-      new Payment CaraPayment by Payments { total: CaraOrder.total; }
-      new OrderPayment CaraOrderPayment by Payments from AskForPayment { payment: CaraPayment; }
+      new Payment CaraPayment by Payments from AskForPayment { ...AskForPayment; }
+      new OrderPayment CaraOrderPayment by Payments from AskForPayment {
+        ...AskForPayment;
+        payment: CaraPayment;
+      }
       Payments -> HoldMoney(CaraPayment, CaraPayment.total) -> PaymentProvider
       PaymentProvider -> MoneyHeld(CaraPayment) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout

@@ -150,3 +150,14 @@ Assumptions not found in the sources, to check:
 Left out on purpose: an extension is on paper a second certificate that follows the first, for at most 30 days each.
 
 Sources: [digital referral](https://tervisekassa.ee/en/people/health-care-services/digital-referral), [seeing a specialist (Estonian)](https://www.terviseportaal.ee/arstiabi/eriarstiabi), [visit fees](https://tervisekassa.ee/en/people/service-fees-and-co-payments), [paid times in the registry (Estonian)](https://www.err.ee/1609439759/digiregistratuur-suunab-patsienti-tasulist-arstiaega-valima), [sickness benefit](https://tervisekassa.ee/en/people/benefits-provided-health-insurance-fund/sickness-benefit), [what the employer does](https://tervisekassa.ee/en/employers/benefit-temporary-incapacity-work/transfer-data-certificate-incapacity-work), [digital prescription](https://www.haigekassa.ee/en/people/digital-prescription), [interaction check](https://tervisekassa.ee/en/node/166395/clinical-decision-supports/drug-interaction-decision-support), [questions from family doctors, 2026 (Estonian)](https://tervisekassa.ee/sites/default/files/26.02.2026_perearstide_infotunni_kusimuste_vastused_tvl-ide_kohta.docx).
+
+## Under copies and ids (2026-12-18, not redesigned yet)
+
+Moved to the rules of sprint 4 without changing the design: confirming a visit, extending or closing a sick leave and the other changes are now `change` lines, and `reads:` is gone. Before, the doctor, the specialist and the pharmacy looked things up in the national registers; now nobody tells them, and the run says so (pinned in `test/domains.test.ts`):
+- the family doctor names Ben's sick leave, and reads the specialist's answer in the referral;
+- the specialist names the referral, and reads which patient it is for;
+- the pharmacy names ibuprofen;
+- the employer reads how many days it pays from the fund's sick leave.
+
+In Estonia these are looked up in the health information system and the fund's portal. Whether that is a request and its answer, or a copy that is sent, is for the designer.
+

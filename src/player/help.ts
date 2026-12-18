@@ -150,7 +150,6 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   module Website {
     knows: Bookings;
     writes: Booking;
-    reads: Table;
     receives: AskForTable;
     sends: Booked;
   }
@@ -206,7 +205,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
-      action scan(parcel: Parcel) { emit ParcelScanned(parcel: parcel); }
+      action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
       action enterCode(code: Number) { emit CodeEntered(code: code); }
       action showOnMap(box: id Box) { map = box; }
       action sayWrongCode() { map = none; }
@@ -226,7 +225,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
         light = Off;
         emit DoorClosed(box: self);
       }
-      action putIn(parcel: Parcel) { inside = parcel; }
+      action putIn(parcel: id Parcel) { inside = parcel; }
       action takeOut() { inside = none; }
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
@@ -237,15 +236,15 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     entity Customer;
     entity Parcel {
       customer: id Customer;
-      box: id Box from ParcelIsHere;
-      code: Number from ParcelIsHere;
+      box: id Box;
+      code: Number;
       status: lifecycle;
     }
     lifecycle Parcel {
       OnItsWay -&gt; Waiting on ParcelIsHere;
       Waiting -&gt; PickedUp on ThanksForPickingUp;
     }
-    message ParcelScanned { parcel: Parcel; }
+    message ParcelScanned { parcel: id Parcel; }
     message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
     message CodeEntered { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
@@ -285,6 +284,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Carl -&gt; close() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ParcelIsHere(AnnParcel, Box7, 4821) -&gt; Ann
+    change AnnParcel by LockerService from ParcelIsHere { ...ParcelIsHere; }
   }
   story PickUp at 2h {
     Ann -&gt; enterCode(4821) -&gt; Screen1
@@ -373,7 +373,7 @@ change Lamp by Catalog from ChangeProduct;</pre>
 <tr><th><i>message</i></th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
 <tr><th><i>id</i></th><td>Only which thing it is. Without it, the thing itself, as it is now. <em>Does this module need what is in it, or only which one it is?</em><code>order: id Order</code></td></tr>
 <tr><th><i>new</i>, <i>change</i></th><td>Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. <em>Who does this really, and what told them to?</em><code>change Lamp by Catalog from ChangeProduct;</code></td></tr>
-<tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), the data of others it looks up (<i>reads</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; reads: Product; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
+<tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th><i>constraint</i></th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
 <tr><th><i>scenario</i></th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>

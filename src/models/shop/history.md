@@ -169,6 +169,20 @@ Left out: the name and price of each item in the order. Without them an invoice 
 
 Sources: [WooCommerce, cart](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-cart-session.php) and [checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-checkout.php), [commercetools](https://docs.commercetools.com/api/carts-orders-overview), [Umbraco Commerce](https://docs.umbraco.com/umbraco-commerce/key-concepts/price-freezing), [Amazon Business pricing policy](https://digprjsurvey.amazon.com/csad/help/node/GUKKCM63WPRVL86G).
 
+## Sketch 4: copies and ids (2026-12-18, for review)
+
+Sprint 4 made the rules the designer asked for: everything is a copy or an id, whoever makes a thing owns it, and a `new` or `change` line says everything it sets. What sketch 3 got wrong under them:
+- **The cart was Checkout's**, though Ann fills it: `AddToCart` asked Checkout to change it. Now Ann makes her cart on her first pick, from what Catalog showed her (`new Cart AnnCart by Ann { items: [ShowProduct.product]; }`), and adds to it herself. `AddToCart` and `ShowCart` are gone.
+- **`PlaceOrder` carried the total** next to the cart, so the total was said twice. Now it carries the cart, as a copy: the order holds that copy, and its total is the cart's total in it (`total = cart.total`). Nothing added to the cart later reaches the order.
+- **Payments looked the total up in the order.** Now `AskForPayment` says it; the provider still never sees the order.
+- The cart is emptied by Ann when the order is confirmed (`from OrderConfirmed { items: []; }`), as in real shops. `SendInvoice` is gone: nothing in the scenarios used it. OrderDesk and Warehouse know Products, since they are sent whole orders.
+
+**Decided, for review:** in `PriceGoesUp` Cara sees the lamp again before she orders, and her cart takes it as it is now, so she pays 95. Without that line she pays 80, and the run says her cart's copy of the lamp is old.
+
+The static warning stays in `PriceGoesUp`: carts hold products, and both change, and the model cannot tell that Cara looks again.
+
+"Open, for the designer" above is changed by this: the items are no longer taken from the cart after `PlaceOrder`, and a price that changes between seeing the cart and placing the order is now reported as a stale copy.
+
 The four scenarios are not reviewed by the designer yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
