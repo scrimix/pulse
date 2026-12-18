@@ -93,10 +93,10 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
-/** `ChangeProduct could change Lamp.price after Ann is told ShowCart.total and before AnnOrder.total is fixed; …`: possible, not what happened. */
-export function rereadText({ party, told, answer, use, how, facts }: Run['rereads'][number]): string {
+/** `AnnOrder.total may not be what Ann agreed to: ChangeProduct can change Lamp.price after PlaceOrder, and it is read again`: possible, not what happened. */
+export function rereadText({ party, answer, use, facts }: Run['rereads'][number]): string {
   const list = (names: string[]) => [...new Set(names)].join(' or ');
-  return `${list(facts.flatMap((f) => f.by))} could change ${list(facts.map((f) => f.fact))} after ${party} is told ${told} and before ${use} is ${how}; ${party}'s ${answer} was about the old one`;
+  return `${use} may not be what ${party} agreed to: ${list(facts.flatMap((f) => f.by))} can change ${list(facts.map((f) => f.fact))} after ${answer}, and it is read again`;
 }
 /** Ways to design that out. */
 export const REREAD_FIXES = 'carry the value in the answer and use that; refuse an answer to an old value; or fix the value for a while';

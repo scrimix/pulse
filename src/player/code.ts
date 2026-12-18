@@ -18,4 +18,8 @@ export function codeFiles({ files, scenarioFile }: Sources): { what: CodeFile; n
 
 /** A numbered line each. Coloured line by line: nothing in Pulse goes over the end of one. A long line goes on below, further in than it began. */
 export const codeLines = (text: string, things = thingsIn(text)): string => text.trimEnd().split('\n')
-  .map((line, k) => `<div class="line" data-line="${k + 1}" style="--in: ${line.search(/\S|$/) + 4}ch">${highlight(line, things)}\n</div>`).join('');
+  .map((line, k) => {
+    // The text in a span of its own, so a problem's squiggle is under the text and not the indent.
+    const indent = line.search(/\S|$/);
+    return `<div class="line" data-line="${k + 1}" style="--in: ${indent + 4}ch">${line.slice(0, indent)}<span class="text">${highlight(line.slice(indent), things)}</span>\n</div>`;
+  }).join('');

@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { REREAD_FIXES, rereadText } from '../core/report.ts';
+import { rereadText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -155,21 +155,24 @@ function renderTrace() {
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
-      ...run.rereads.filter((v) => v.event === e.index).map((v) => `<div class="possible" title="${esc(`Ways out: ${REREAD_FIXES}`)}">◇ Possible: ${esc(rereadText(v))}</div>`),
+      ...run.rereads.filter((v) => v.event === e.index).map((v) => `<div class="possible">◇ Possible: ${esc(rereadText(v))}</div>`),
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
     const here = problems.filter((p) => p.event === e.index && (e.index || p.label === 'model'));
-    return `<div class="ev${isTold(e) ? '' : ' device'}${here.length ? ` problem-${worst(here)}` : ''}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span><span class="said">${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}</span>${flags}</span></div>`;
+    return `<div class="ev${isTold(e) ? '' : ' device'}${here.length ? ` problem-${worst(here)}` : ''}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span><span class="said"${here.length ? ` data-tip="${here.map((p) => problems.indexOf(p)).join(',')}"` : ''}>${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}</span>${flags}</span></div>`;
   }).join('');
 }
 
 type Severity = 'broken' | 'odd' | 'possible';
 /** Where a problem shows in the code: a line of the scenario (`path` undefined) or of a file it starts from, or of the system. */
 interface Place { system?: boolean; path?: string; line: number }
-interface Problem { time: number; event: number; kind: Severity; label: string; text: string; title?: string; places: Place[] }
+/** `text`: one line, for the list; `tip`: the same, laid out to be read. `source`: what the run reported. */
+interface Problem { time: number; event: number; kind: Severity; label: string; text: string; tip: string; places: Place[]; source: unknown }
 let problems: Problem[] = [];
 const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2 };
+/** What the chip at the top of a tip says. */
+const SEVERITY: Record<Severity, string> = { broken: 'Error', odd: 'Warning', possible: 'Warning' };
 
 /** The scenario line of an event, or of the last one before it that has a line (a constraint breaks on what a device did). */
 function placeOf(event: number): Place[] {
@@ -185,19 +188,66 @@ function declared(words: string): Place[] {
   return k < 0 ? [] : [{ system: true, line: k + 1 }];
 }
 
+/** A tip: what kind of problem, a headline, then the parts. Names in `code` are set as code. */
+function tip(kind: Severity, what: string, headline: string, ...parts: string[]): string {
+  return `<header><span class="chip ${kind}">${SEVERITY[kind]}</span><span class="what">${esc(what)}</span></header><h4>${headline}</h4>${parts.join('')}`;
+}
+const code = (s: string) => `<code>${esc(s)}</code>`;
+const para = (html: string) => `<p>${html}</p>`;
+const bullets = (items: string[]) => `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+const numbered = (items: string[]) => `<ol>${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
+const or = (names: string[]) => [...new Set(names)].map(code).join(' or ');
+const HOW = { made: 'is made', changed: 'is changed', fixed: 'is fixed' } as const;
+
+/** Somebody agreed to a value, and what came of it was worked out again afterwards. */
+function rereadTip(v: Run['rereads'][number]): string {
+  const facts = v.facts.map((f) => f.fact), by = v.facts.flatMap((f) => f.by);
+  return tip('possible', 'could happen', `${code(v.use)} may not be what ${esc(v.party)} agreed to`,
+    numbered([`${esc(v.party)} is told ${code(v.told)}`, `${esc(v.party)} answers with ${code(v.answer)}`, `${code(v.use)} ${HOW[v.how]} by reading ${or(facts)} again`]),
+    para(`Between 1 and 3, ${or(by)} can change ${or(facts)}. It did not in this run, but nothing stops it.`),
+    `<h5>Ways out</h5>`,
+    bullets([`carry the value in ${code(v.answer)} and use that`, `refuse ${code(v.answer)} when the value is old`, `keep ${or(facts)} from changing for a while`]));
+}
+
+/** One rule, broken for one or more things: what it says, when, and the values that broke it. */
+function constraintTip(all: Run['violations']): string {
+  const v = all[0];
+  const doc = run.model.constraints.find((c) => c.name === v.constraint)?.doc;
+  const when = (x: Run['violations'][number]) => (x.end && fmt(x.end.time) === fmt(x.start.time) ? `at ${fmt(x.start.time)}` : `from ${fmt(x.start.time)} until ${x.end ? fmt(x.end.time) : 'the end of the run'}`);
+  const details = [...new Set(all.map((x) => x.detail))];
+  return tip('broken', `${v.kind} rule broken`, `${code(v.constraint)} is broken for ${all.map((x) => code(x.key)).join(', ')}`,
+    doc ? para(esc(doc)) : '',
+    para(`${[...new Set(all.map(when))].join('; ').replace(/^./, (c) => c.toUpperCase())}.`),
+    ...details.map((d) => `<pre>${esc(d)}</pre>`));
+}
+
 /** Everything the run found, in order, so none of it waits to be played to be seen. */
 function findProblems(): Problem[] {
   const at = (event: number, more: Place[] = []) => [...placeOf(event), ...more];
+  const docOf = (name: string) => run.model.constraints.find((c) => c.name === name)?.doc;
   return [
-    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}`, places: [] })),
-    ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'broken', text: `${v.constraint} [${v.key}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${v.detail}`, places: at(v.start.moment, declared(`constraint ${v.constraint}`)) })),
-    ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits to the end for: ${v.line}`, places: at(v.event) })),
-    ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `${transitionText(v)}: ${v.problems.join('; ')}`, places: at(v.event) })),
-    ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'copy', text: `${v.module} used a wrong copy: ${v.drifts.join('; ')}`, places: at(v.event) })),
-    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} outside its declared knowledge: ${v.problems.join('; ')}`, places: at(v.event) })),
-    ...run.rereads.map((v): Problem => ({ time: v.time, event: v.event, kind: 'possible', label: 'possible', text: rereadText(v), title: `Ways out: ${REREAD_FIXES}`, places: at(v.event) })),
+    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}`, places: [], source: f,
+      tip: tip('odd', 'in the model', code(f.subject), para(esc(f.detail))) })),
+    ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'broken', text: `${v.constraint} [${v.key}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${v.detail}`, places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v,
+      tip: constraintTip([v]) })),
+    ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits to the end for: ${v.line}`, places: at(v.event), source: v,
+      tip: tip('broken', 'stuck', `${code(v.story)} waits to the end of the run`, para(`From ${fmt(v.since)} it waits for:`), `<pre>${esc(v.line)}</pre>`,
+        v.held.length ? para(`So these never start: ${v.held.map(code).join(', ')}.`) : '') })),
+    ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `${transitionText(v)}: ${v.problems.join('; ')}`, places: at(v.event), source: v,
+      tip: tip('broken', 'bad status change', code(transitionText(v)), bullets(v.problems.map(esc))) })),
+    ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'copy', text: `${v.module} used a wrong copy: ${v.drifts.join('; ')}`, places: at(v.event), source: v,
+      tip: tip('broken', 'wrong copy', `${code(v.module)} decided on a copy that was out of date`, bullets(v.drifts.map(esc))) })),
+    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} outside its declared knowledge: ${v.problems.join('; ')}`, places: at(v.event), source: v,
+      tip: tip('odd', 'outside declared knowledge', `${code(v.module)} reads or writes what it is not declared to know`, bullets(v.problems.map(esc))) })),
+    ...run.rereads.map((v): Problem => ({ time: v.time, event: v.event, kind: 'possible', label: 'possible', text: rereadText(v), places: at(v.event), source: v, tip: rereadTip(v) })),
   ].sort((a, b) => a.event - b.event);
 }
+
+/** `data-tip` for the problems some things of the run are. */
+const tipFor = (...sources: unknown[]) => {
+  const ks = sources.map((x) => problems.findIndex((p) => p.source === x)).filter((k) => k >= 0);
+  return ks.length ? ` data-tip="${ks.join(',')}"` : '';
+};
 
 /** The worst of some problems, as a class. */
 const worst = (all: Problem[]) => all.map((p) => p.kind).sort((a, b) => RANK[a] - RANK[b])[0];
@@ -208,7 +258,7 @@ function renderProblems() {
   count.textContent = String(problems.length);
   count.className = worst(problems) ?? '';
   $('tab-problems').innerHTML = problems.length
-    ? problems.map((r, k) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}" data-p="${k}"${r.title ? ` title="${esc(r.title)}"` : ''}><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
+    ? problems.map((r, k) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}" data-p="${k}" data-tip="${k}"><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
     : '<p class="muted">The run found nothing. That does not make the design right.</p>';
 }
 
@@ -223,7 +273,7 @@ function markProblemLines() {
     const el = $('code-text').querySelector<HTMLElement>(`[data-line="${line}"]`);
     if (!el) continue;
     el.classList.add('problem', worst(all));
-    el.title = [...new Set(all.map((p) => `${p.label}: ${p.text}`))].join('\n');
+    el.dataset.tip = [...new Set(all)].map((p) => problems.indexOf(p)).join(',');
   }
 }
 
@@ -253,12 +303,12 @@ function renderAlerts() {
   const broken = new Map<string, typeof active>();
   for (const v of active) broken.set(v.constraint, [...(broken.get(v.constraint) ?? []), v]);
   $('alerts').innerHTML = [
-    ...run.stuck.filter((v) => v.event <= now).map((v) => `<div class="alert" data-t="${v.since}" data-i="${v.event}"><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
-    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
-    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
-    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...again.map((v) => `<div class="alert possible" data-t="${v.time}" data-i="${v.event}" title="${esc(`Ways out: ${REREAD_FIXES}`)}"><b>◇ Possible:</b> ${esc(v.use)} could differ from what ${esc(v.party)} agreed to<small>${esc(rereadText(v))}</small></div>`),
-    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
+    ...run.stuck.filter((v) => v.event <= now).map((v) => `<div class="alert" data-t="${v.since}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
+    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"${tipFor(...all)}><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
+    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
+    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
+    ...again.map((v) => `<div class="alert possible" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>◇ ${esc(v.use)}</b> may not be what ${esc(v.party)} agreed to<small>${esc(rereadText(v).replace(/^.*?: /, ''))}</small></div>`),
+    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
 
@@ -517,6 +567,37 @@ document.addEventListener('click', (e) => {
     frame();
     if (target.dataset.p !== undefined) showProblem(problems[Number(target.dataset.p)]);
   }
+});
+
+// A problem's tip shows at once, under what it is about, and stays inside the window.
+const tipBox = document.createElement('div');
+tipBox.id = 'tip';
+tipBox.hidden = true;
+document.body.append(tipBox);
+let tipOver: HTMLElement | null = null;
+document.addEventListener('mouseover', (e) => {
+  const over = (e.target as HTMLElement).closest<HTMLElement>('[data-tip]');
+  if (over === tipOver) return;
+  tipOver = over;
+  const shown = over?.dataset.tip?.split(',').map((k) => problems[Number(k)]).filter(Boolean) ?? [];
+  tipBox.hidden = !shown.length;
+  if (!shown.length) return;
+  // The breaks of one rule are told together.
+  const rules = new Map<string, Run['violations']>();
+  const tips: [Severity, string][] = [];
+  for (const p of shown) {
+    const v = run.violations.includes(p.source as Run['violations'][number]) ? p.source as Run['violations'][number] : undefined;
+    if (!v) { tips.push([p.kind, p.tip]); continue; }
+    if (!rules.has(v.constraint)) { rules.set(v.constraint, []); tips.push([p.kind, v.constraint]); }
+    rules.get(v.constraint)!.push(v);
+  }
+  const html = tips.map(([kind, t]) => [kind, rules.has(t) ? constraintTip(rules.get(t)!) : t] as const);
+  tipBox.innerHTML = html.slice(0, 3).map(([kind, t]) => `<section class="${kind}">${t}</section>`).join('') + (html.length > 3 ? `<p class="more">and ${html.length - 3} more in Problems</p>` : '');
+  const box = (over!.closest('.line') ?? over!).getBoundingClientRect();
+  const x = Math.min(Math.max(8, e.clientX - 20), innerWidth - tipBox.offsetWidth - 8);
+  const below = box.bottom + 6, above = box.top - tipBox.offsetHeight - 6;
+  tipBox.style.left = `${x}px`;
+  tipBox.style.top = `${below + tipBox.offsetHeight < innerHeight - 8 || above < 8 ? below : above}px`;
 });
 
 // The data flow view draws in screen pixels, so redraw it when its pane changes size.
