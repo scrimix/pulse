@@ -84,7 +84,7 @@ svg { width: 100%; height: auto; display: block; }
 .code .line.problem.odd::before, .code .line.problem.possible::before { color: var(--warn); }
 .code .line.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: #5a4a1c; } }
-#tip { position: fixed; z-index: 50; max-width: 460px; max-height: calc(100vh - 16px); overflow: hidden; background: #1f2126; border: 1px solid #3a3d45; border-radius: 8px; box-shadow: 0 8px 28px #000b; color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; pointer-events: none; }
+#tip { position: fixed; z-index: 50; max-width: 460px; max-height: calc(100vh - 16px); background: #1f2126; border: 1px solid #3a3d45; border-radius: 8px; box-shadow: 0 8px 28px #000b; color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; user-select: text; cursor: auto; overflow: auto; }
 #tip[hidden] { display: none; }
 #tip section { padding: 10px 14px 12px; border-left: 3px solid var(--warn); }
 #tip section.broken { border-left-color: var(--red); }

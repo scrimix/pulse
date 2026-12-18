@@ -93,11 +93,17 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
-/** `AnnOrder.total may not be what Ann agreed to: ChangeProduct can change Lamp.price after PlaceOrder, and it is read again`: possible, not what happened. */
-export function rereadText({ party, answer, use, facts }: Run['rereads'][number]): string {
+/**
+ * `DanOrder.items is taken from DanCart.items after Dan's PlaceOrder`, and `an AddToCart in between would make it differ from what Dan agreed to`:
+ * possible, not what happened.
+ */
+export function rereadParts({ party, answer, use, how, facts }: Run['rereads'][number]): [string, string] {
   const list = (names: string[]) => [...new Set(names)].join(' or ');
-  return `${use} may not be what ${party} agreed to: ${list(facts.flatMap((f) => f.by))} can change ${list(facts.map((f) => f.fact))} after ${answer}, and it is read again`;
+  const taken = how === 'made' ? 'is taken from' : how === 'changed' ? 'is changed from' : 'is fixed from';
+  return [`${use} ${taken} ${list(facts.map((f) => f.fact))} after ${party}'s ${answer}`,
+    `${list(facts.flatMap((f) => f.by))} in between would make it differ from what ${party} agreed to`];
 }
+export const rereadText = (r: Run['rereads'][number]) => rereadParts(r).join(': ');
 /** Ways to design that out. */
 export const REREAD_FIXES = 'carry the value in the answer and use that; refuse an answer to an old value; or fix the value for a while';
 

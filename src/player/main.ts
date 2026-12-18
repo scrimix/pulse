@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { rereadText } from '../core/report.ts';
+import { rereadParts, rereadText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -197,16 +197,16 @@ const para = (html: string) => `<p>${html}</p>`;
 const bullets = (items: string[]) => `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;
 const numbered = (items: string[]) => `<ol>${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
 const or = (names: string[]) => [...new Set(names)].map(code).join(' or ');
-const HOW = { made: 'is made', changed: 'is changed', fixed: 'is fixed' } as const;
+const HOW = { made: 'is taken', changed: 'is changed', fixed: 'is fixed' } as const;
 
 /** Somebody agreed to a value, and what came of it was worked out again afterwards. */
 function rereadTip(v: Run['rereads'][number]): string {
   const facts = v.facts.map((f) => f.fact), by = v.facts.flatMap((f) => f.by);
-  return tip('possible', 'could happen', `${code(v.use)} may not be what ${esc(v.party)} agreed to`,
-    numbered([`${esc(v.party)} is told ${code(v.told)}`, `${esc(v.party)} answers with ${code(v.answer)}`, `${code(v.use)} ${HOW[v.how]} by reading ${or(facts)} again`]),
-    para(`Between 1 and 3, ${or(by)} can change ${or(facts)}. It did not in this run, but nothing stops it.`),
+  return tip('possible', 'could happen', `${code(v.use)} ${HOW[v.how]} from ${or(facts)} after ${esc(v.party)}'s ${code(v.answer)}`,
+    numbered([`${esc(v.party)} is told ${code(v.told)}: this is what ${esc(v.party)} agrees to`, `${esc(v.party)} answers with ${code(v.answer)}`, `Only then ${code(v.use)} ${HOW[v.how]}, from ${or(facts)} as it is at that moment`]),
+    para(`If ${or(by)} comes between 1 and 3, ${code(v.use)} is not what ${esc(v.party)} agreed to. It did not happen in this run, but nothing in the model stops it.`),
     `<h5>Ways out</h5>`,
-    bullets([`carry the value in ${code(v.answer)} and use that`, `refuse ${code(v.answer)} when the value is old`, `keep ${or(facts)} from changing for a while`]));
+    bullets([`${code(v.answer)} carries the value, and ${code(v.use)} is taken from it`, `refuse ${code(v.answer)} when the value has changed since`, `keep ${or(facts)} from changing for a while`]));
 }
 
 /** One rule, broken for one or more things: what it says, when, and the values that broke it. */
@@ -279,8 +279,11 @@ function markProblemLines() {
 
 /** Opens the code at a problem's first line, in the file it is in. */
 function showProblem(problem: Problem) {
-  const place = problem.places[0];
-  if (!place) return;
+  showPlace(problem.places[0], true);
+}
+/** Shows a line in the code view, switching to its file; `open` opens the code view when it is closed. */
+function showPlace(place: Place | undefined, openIt: boolean) {
+  if (!place || (!openIt && !open.includes('code'))) return;
   const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? place.path === undefined : f.path === place.path));
   if (!file) return;
   if (!open.includes('code')) chooseViews(open.length > 1 ? [open[0], 'code'] : [...open, 'code']);
@@ -307,7 +310,7 @@ function renderAlerts() {
     ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"${tipFor(...all)}><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...again.map((v) => `<div class="alert possible" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>◇ ${esc(v.use)}</b> may not be what ${esc(v.party)} agreed to<small>${esc(rereadText(v).replace(/^.*?: /, ''))}</small></div>`),
+    ...again.map((v) => { const [head, tail] = rereadParts(v); return `<div class="alert possible" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>◇ ${esc(head)}</b><small>${esc(tail)}</small></div>`; }),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }
@@ -565,7 +568,9 @@ document.addEventListener('click', (e) => {
     // A marker or an alert brings its line in the trace into sight.
     if (!target.closest('#tab-trace')) following = true;
     frame();
+    // A problem opens the code at its line; anything else shows its line if the code is open, in whichever file.
     if (target.dataset.p !== undefined) showProblem(problems[Number(target.dataset.p)]);
+    else if (index !== undefined && index > 0) showPlace(placeOf(index)[0], false);
   }
 });
 
@@ -575,11 +580,21 @@ tipBox.id = 'tip';
 tipBox.hidden = true;
 document.body.append(tipBox);
 let tipOver: HTMLElement | null = null;
+let tipHide: ReturnType<typeof setTimeout> | undefined;
+// It stays while the mouse is on it, to read or copy it, and goes a moment after the mouse leaves both.
 document.addEventListener('mouseover', (e) => {
+  const keep = () => { clearTimeout(tipHide); tipHide = undefined; };
+  if ((e.target as HTMLElement).closest('#tip')) { keep(); return; }
   const over = (e.target as HTMLElement).closest<HTMLElement>('[data-tip]');
-  if (over === tipOver) return;
+  if (over === tipOver) { keep(); return; }
+  if (!over) {
+    if (!tipBox.hidden && !tipHide) tipHide = setTimeout(() => { tipBox.hidden = true; tipOver = null; tipHide = undefined; }, 250);
+    return;
+  }
+  clearTimeout(tipHide);
+  tipHide = undefined;
   tipOver = over;
-  const shown = over?.dataset.tip?.split(',').map((k) => problems[Number(k)]).filter(Boolean) ?? [];
+  const shown = over.dataset.tip!.split(',').map((k) => problems[Number(k)]).filter(Boolean);
   tipBox.hidden = !shown.length;
   if (!shown.length) return;
   // The breaks of one rule are told together.
@@ -595,7 +610,7 @@ document.addEventListener('mouseover', (e) => {
   tipBox.innerHTML = html.slice(0, 3).map(([kind, t]) => `<section class="${kind}">${t}</section>`).join('') + (html.length > 3 ? `<p class="more">and ${html.length - 3} more in Problems</p>` : '');
   const box = (over!.closest('.line') ?? over!).getBoundingClientRect();
   const x = Math.min(Math.max(8, e.clientX - 20), innerWidth - tipBox.offsetWidth - 8);
-  const below = box.bottom + 6, above = box.top - tipBox.offsetHeight - 6;
+  const below = box.bottom + 1, above = box.top - tipBox.offsetHeight - 1;
   tipBox.style.left = `${x}px`;
   tipBox.style.top = `${below + tipBox.offsetHeight < innerHeight - 8 || above < 8 ? below : above}px`;
 });
