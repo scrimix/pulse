@@ -91,6 +91,7 @@ function load(name: string) {
   // The slider moves by event, like playback: a quiet day takes no more room than a busy minute.
   ($('time') as HTMLInputElement).max = String(steps.length - 1);
   speedOptions();
+  problems = findProblems();
   renderCode();
   const floor = hasFloor(run);
   openViews(savedViews() ?? ['dataflow', 'code']);
@@ -158,28 +159,87 @@ function renderTrace() {
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
-    return `<div class="ev${isTold(e) ? '' : ' device'}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span>${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}${flags}</span></div>`;
+    const here = problems.filter((p) => p.event === e.index && (e.index || p.label === 'model'));
+    return `<div class="ev${isTold(e) ? '' : ' device'}${here.length ? ` problem-${worst(here)}` : ''}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span><span class="said">${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}</span>${flags}</span></div>`;
   }).join('');
 }
 
-/** Everything the run found, in order, so none of it waits to be played to be seen. A click goes to its moment. */
-function renderProblems() {
-  type Row = { time: number; event: number; kind: 'broken' | 'odd' | 'possible'; label: string; text: string; title?: string };
-  const rows: Row[] = [
-    ...run.model.findings.map((f): Row => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}` })),
-    ...run.violations.map((v): Row => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'broken', text: `${v.constraint} [${v.key}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${v.detail}` })),
-    ...run.stuck.map((v): Row => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits to the end for: ${v.line}` })),
-    ...badTransitions().map((v): Row => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `${transitionText(v)}: ${v.problems.join('; ')}` })),
-    ...run.driftDecisions.map((v): Row => ({ time: v.time, event: v.event, kind: 'broken', label: 'copy', text: `${v.module} used a wrong copy: ${v.drifts.join('; ')}` })),
-    ...run.knowledgeViolations.map((v): Row => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} outside its declared knowledge: ${v.problems.join('; ')}` })),
-    ...run.rereads.map((v): Row => ({ time: v.time, event: v.event, kind: 'possible', label: 'possible', text: rereadText(v), title: `Ways out: ${REREAD_FIXES}` })),
+type Severity = 'broken' | 'odd' | 'possible';
+/** Where a problem shows in the code: a line of the scenario (`path` undefined) or of a file it starts from, or of the system. */
+interface Place { system?: boolean; path?: string; line: number }
+interface Problem { time: number; event: number; kind: Severity; label: string; text: string; title?: string; places: Place[] }
+let problems: Problem[] = [];
+const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2 };
+
+/** The scenario line of an event, or of the last one before it that has a line (a constraint breaks on what a device did). */
+function placeOf(event: number): Place[] {
+  for (let k = Math.min(event, run.events.length - 1); k > 0; k--) {
+    const e = run.events[k];
+    if (e.line !== undefined) return [{ path: e.file, line: e.line }];
+  }
+  return [];
+}
+/** The line of the system file that declares something, by its first words (`constraint NotOversold`). */
+function declared(words: string): Place[] {
+  const k = sources.files[codeFiles(sources)[0].path].split('\n').findIndex((line) => line.trim().startsWith(words + ' ') || line.trim() === words);
+  return k < 0 ? [] : [{ system: true, line: k + 1 }];
+}
+
+/** Everything the run found, in order, so none of it waits to be played to be seen. */
+function findProblems(): Problem[] {
+  const at = (event: number, more: Place[] = []) => [...placeOf(event), ...more];
+  return [
+    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}`, places: [] })),
+    ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'broken', text: `${v.constraint} [${v.key}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${v.detail}`, places: at(v.start.moment, declared(`constraint ${v.constraint}`)) })),
+    ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits to the end for: ${v.line}`, places: at(v.event) })),
+    ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `${transitionText(v)}: ${v.problems.join('; ')}`, places: at(v.event) })),
+    ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'copy', text: `${v.module} used a wrong copy: ${v.drifts.join('; ')}`, places: at(v.event) })),
+    ...run.knowledgeViolations.map((v): Problem => ({ time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} outside its declared knowledge: ${v.problems.join('; ')}`, places: at(v.event) })),
+    ...run.rereads.map((v): Problem => ({ time: v.time, event: v.event, kind: 'possible', label: 'possible', text: rereadText(v), title: `Ways out: ${REREAD_FIXES}`, places: at(v.event) })),
   ].sort((a, b) => a.event - b.event);
+}
+
+/** The worst of some problems, as a class. */
+const worst = (all: Problem[]) => all.map((p) => p.kind).sort((a, b) => RANK[a] - RANK[b])[0];
+
+/** The list, with its count on the tab. A click goes to its moment, and to its line in the code. */
+function renderProblems() {
   const count = $('problem-count');
-  count.textContent = String(rows.length);
-  count.className = rows.some((r) => r.kind === 'broken') ? 'bad' : rows.some((r) => r.kind === 'odd') ? 'odd' : rows.length ? 'possible' : '';
-  $('tab-problems').innerHTML = rows.length
-    ? rows.map((r) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}"${r.title ? ` title="${esc(r.title)}"` : ''}><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
+  count.textContent = String(problems.length);
+  count.className = worst(problems) ?? '';
+  $('tab-problems').innerHTML = problems.length
+    ? problems.map((r, k) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}" data-p="${k}"${r.title ? ` title="${esc(r.title)}"` : ''}><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
     : '<p class="muted">The run found nothing. That does not make the design right.</p>';
+}
+
+/** Whether a place is in the file the code view shows. */
+const inShownFile = (place: Place) => (place.system ? codeFile === 'system' : shownPath !== false && place.path === shownPath);
+
+/** Squiggles under the lines of the shown file that have problems, like a linter's; hover to read them. */
+function markProblemLines() {
+  const byLine = new Map<number, Problem[]>();
+  for (const p of problems) for (const place of p.places) if (inShownFile(place)) byLine.set(place.line, [...(byLine.get(place.line) ?? []), p]);
+  for (const [line, all] of byLine) {
+    const el = $('code-text').querySelector<HTMLElement>(`[data-line="${line}"]`);
+    if (!el) continue;
+    el.classList.add('problem', worst(all));
+    el.title = [...new Set(all.map((p) => `${p.label}: ${p.text}`))].join('\n');
+  }
+}
+
+/** Opens the code at a problem's first line, in the file it is in. */
+function showProblem(problem: Problem) {
+  const place = problem.places[0];
+  if (!place) return;
+  const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? place.path === undefined : f.path === place.path));
+  if (!file) return;
+  if (!open.includes('code')) chooseViews(open.length > 1 ? [open[0], 'code'] : [...open, 'code']);
+  if (codeFile !== file.what) { codeFile = file.what; renderCode(); frame(); }
+  const el = $('code-text').querySelector<HTMLElement>(`[data-line="${place.line}"]`);
+  el?.scrollIntoView({ block: 'center' });
+  el?.classList.remove('flash');
+  void el?.offsetWidth;
+  el?.classList.add('flash');
 }
 
 /** Alerts over the view: constraint violations while they last, knowledge violations for a while. */
@@ -298,6 +358,7 @@ function renderCode() {
   shownPath = file.what === 'scenarios' ? undefined : file.what.startsWith('start') && file.path;
   $('code').scrollTop = 0;
   shownLine = undefined;
+  markProblemLines();
 }
 $('code-files').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest('button');
@@ -454,6 +515,7 @@ document.addEventListener('click', (e) => {
     // A marker or an alert brings its line in the trace into sight.
     if (!target.closest('#tab-trace')) following = true;
     frame();
+    if (target.dataset.p !== undefined) showProblem(problems[Number(target.dataset.p)]);
   }
 });
 

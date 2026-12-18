@@ -75,9 +75,23 @@ svg { width: 100%; height: auto; display: block; }
 .ev.problem.odd { color: #ff9f43; }
 .ev.problem.possible { color: var(--text); }
 .ev.problem.possible .type { color: var(--muted); }
+/* Problems in the code and the trace, the way a linter marks them. */
+.code .line.problem { text-decoration: underline wavy; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.code .line.problem.broken { text-decoration-color: var(--red); }
+.code .line.problem.odd { text-decoration-color: #ff9f43; }
+.code .line.problem.possible { text-decoration-color: var(--muted); }
+.code .line.problem::before { font-weight: 700; }
+.code .line.problem.broken::before { color: var(--red); }
+.code .line.problem.odd::before { color: #ff9f43; }
+.code .line.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { background: #5a4a1c; } }
+.ev[class*="problem-"] .said { text-decoration: underline wavy; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.ev.problem-broken .said { text-decoration-color: var(--red); }
+.ev.problem-odd .said { text-decoration-color: #ff9f43; }
+.ev.problem-possible .said { text-decoration-color: var(--muted); }
 /* The count says at a glance that there is something to look at. */
 #problem-count { padding: 0 5px; border-radius: 8px; }
-#problem-count.bad { background: var(--red); color: #fff; }
+#problem-count.broken { background: var(--red); color: #fff; }
 #problem-count.odd { background: #ff9f43; color: #000; }
 #problem-count.possible { border: 1px dashed var(--muted); color: var(--text); }
 .ev { display: grid; grid-template-columns: 74px 60px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
