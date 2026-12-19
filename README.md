@@ -4,6 +4,10 @@
 
 Pulse is a formal language for brainstorming a system, alone, with others or with an AI assistant. You describe a situation, play it, look at it together and ask: would this really happen? Why does this module need to know about payments? How can we express global constraints? The questions and answers are the design work. The sketch and its run give you something concrete to ask about.
 
+![The Pulse player: the data flow diagram, the code of the scenario and the trace, all at the moment Ann places her order](docs/images/player.png)
+
+*An online shop, played: Ann places her order. The diagram, the scenario and the trace show the same message.*
+
 You sketch with a few elements, and without databases, protocols or code:
 
 - A `module` takes care of something and works with some `knowledge`. It is described from the outside, and its algorithms are never written.
