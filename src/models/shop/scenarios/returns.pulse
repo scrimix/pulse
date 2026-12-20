@@ -21,7 +21,7 @@ scenarios for "../shop.pulse" {
       parcel: AnnParcel;
       status: HandedOver;
     }
-    Payment AnnPayment { total: 180; status: Taken; }
+    Payment AnnPayment { total: 180; until: 20min; status: Taken; }
     Order AnnOrder {
       cart: AnnCart;
       address: "Ann's home";
@@ -39,7 +39,7 @@ scenarios for "../shop.pulse" {
       parcel: DanParcel;
       status: HandedOver;
     }
-    Payment DanPayment { total: 80; status: Taken; }
+    Payment DanPayment { total: 80; until: 20min; status: Taken; }
     Order DanOrder {
       cart: DanCart;
       address: "Dan's home";
@@ -63,9 +63,11 @@ scenarios for "../shop.pulse" {
       // Warehouse opens the parcel and says what is in it. What to do about it is not its business.
       change AnnPacking by Warehouse { found: AsSent; }
       Warehouse -> ItemsChecked(AnnPacking, AnnPacking.found) -> ReturnsDesk
-      ReturnsDesk -> ReturnMoney(AnnOrder.payment) -> PaymentProvider
-      PaymentProvider -> MoneyReturned(AnnPayment, AnnPayment.total) -> ReturnsDesk
-      ReturnsDesk -> Refunded(AnnOrder, MoneyReturned.amount, "returned") -> Ann
+      ReturnsDesk -> RefundPayment(AnnOrder.payment) -> Payments
+      Payments -> ReturnMoney(AnnPayment) -> PaymentProvider
+      PaymentProvider -> MoneyReturned(AnnPayment, AnnPayment.total) -> Payments
+      Payments -> PaymentReturned(AnnPayment, MoneyReturned.amount) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, PaymentReturned.amount, "returned") -> Ann
     }
 
     story DanForgetsTheLamp at 11h {

@@ -359,22 +359,42 @@ describe('online shop', () => {
     const { r } = play('ann-buys');
     expect(JSON.stringify(r.messages.filter((m) => [m.from, m.to].includes('Warehouse')))).not.toContain('AnnOrder');
     expect(r.model.modules.get('Warehouse')!.knows.join()).not.toContain('Order');
-    for (const name of ['Warehousing', 'Delivery', 'CardPayment']) expect(r.model.domains.get(name)!.knows.join(), name).not.toContain('Order');
+    for (const name of ['Warehousing', 'Delivery', 'Paying', 'CardPayment']) expect(r.model.domains.get(name)!.knows.join(), name).not.toContain('Order');
   });
 
   test('an order is taken back only within the return period, which starts when they arrive', () => {
     const { end } = play('ann-buys');
-    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 12);
+    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 14);
     const late = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace('end: 13d;', 'end: 1h;'));
     expect(violated(late)).toEqual(['ReturnedInTime/AnnReturn']);
   });
 
-  test('the last lamp: held for Ben, who never pays, sold out for Cara, and hers when his time is up', () => {
+  test('the last lamp: held for Ben, who does not pay in time, sold out for Cara, and hers when his time is up', () => {
     const { end, status } = play('last-lamp');
     expect(status('BenPacking', 'BenPayment', 'BenOrder')).toBe('Expired Refused Refused');
     expect(status('CaraOrder')).toBe('Refused');
     expect(status('CaraNewPacking', 'CaraNewPayment', 'CaraNewOrder')).toBe('Confirmed Held Accepted');
     expect(end.get('LampStock')!.fields.left).toBe(0);
+  });
+
+  test('a refused card and a second one are one payment, and the order is told of it when the money is there', () => {
+    const { r, status } = play('second-card');
+    expect(status('BenPacking', 'BenPayment', 'BenOrder')).toBe('Confirmed Held Accepted');
+    expect(r.transitions.filter((t) => t.entity === 'BenPayment').map((t) => t.to)).toEqual(['Refused', 'Asked', 'Held']);
+    expect(r.messages.filter((m) => m.to === 'Checkout' && m.type.startsWith('Payment')).map((m) => m.type)).toEqual(['PaymentSecured']);
+  });
+
+  test('a card that is accepted too late, and a deadline later than the items are held, are found by constraints', () => {
+    const late = runFile('shop/scenarios/last-lamp.pulse', undefined, (s: string) => s.replace('HoldRefused(BenPayment, "too late") -> Payments\n      Payments -> PaymentFailed(BenPayment, HoldRefused.reason) -> Ben', 'MoneyHeld(BenPayment) -> Payments'));
+    expect(violated(late)).toEqual(['HeldInTime/BenPayment']);
+    const longer = runFile('shop/scenarios/second-card.pulse', undefined, (s: string) => s.replace('ItemsHeld.until)', 'ItemsHeld.until + 1h)'));
+    expect(violated(longer)).toEqual(['PaidWhileItemsAreHeld/BenOrder']);
+  });
+
+  test('only Payments knows how cards work, and it is told nothing of orders', () => {
+    const { r } = play('second-card');
+    expect([...r.model.modules.values()].filter((m) => m.knows.includes('CardPayment')).map((m) => m.name)).toEqual(['Payments', 'PaymentProvider']);
+    expect(JSON.stringify(r.messages.filter((m) => [m.from, m.to].includes('Payments')))).not.toContain('BenOrder');
   });
 
   test('items are held as long as the shop says: not longer, not shorter', () => {
@@ -462,13 +482,13 @@ $&`)
     expect(r.events.filter((e) => e.changed?.name === 'AnnOrder' && e.kind === 'change').length).toBe(3); // packing, payment, accepted
     expect([r.model.findings, r.staleCopies]).toEqual([[], []]); // Ann empties her cart in between
     // Changing the cart in it would make it something that is worked on.
-    const worked = ann((s) => s.replace('from MoneyHeld { payment; }', 'from MoneyHeld { payment; cart: PlaceOrder.cart; }'));
+    const worked = ann((s) => s.replace('from PaymentSecured { payment; }', 'from PaymentSecured { payment; cart: PlaceOrder.cart; }'));
     expect(worked.model.findings.map((f) => `${f.kind} ${f.subject}`)).toEqual(['stale-copy Order.cart']);
   });
 
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 53: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Order, line 55: AnnCart is Ann\'s: only Ann changes it, not Checkout',
       'Checkout: changes AnnCart and gives it items, which no module writes',
       'Checkout: AnnCart is Ann\'s: only Ann changes it',
     ]);

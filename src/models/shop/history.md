@@ -224,7 +224,7 @@ Real systems were looked up. Shopify has a fulfillment order apart from the orde
 **Wrong again, the same day:** the LLM separated everything and tied it together with more things. `StockShare` became a `Reservation` and a `FulfilmentJob`; four links (`OrderPayment`, `OrderReservation`, `OrderJob`, `JobParcel`) said what belonged to what; and a module, `OrderFulfilment`, translated 13 messages of the shop into 13 of the warehouse. Sixteen entities and thirteen knowledge blocks, and every run was clean. The designer: many structs, is it complexity or duplication? What is the difference between a payment and an order payment? Why not have the payment as a part of the order?
 
 **Fix:** whoever asks for something keeps its id, and whoever is asked never learns what it is for.
-- An order holds the ids of its payment and its packing; a packing holds the id of its parcel. The four links are gone, and with them `OrderFulfilment` and `Payments`, which had nothing left to remember. Eleven entities, six blocks.
+- An order holds the ids of its payment and its packing; a packing holds the id of its parcel. The four links are gone, and with them `OrderFulfilment` and `Payments`, which had nothing left to remember (`Payments` came back, see below). Eleven entities, six blocks.
 - The reservation and the job are one `Packing`: held, confirmed, packed, handed over. They had never lived apart. `StockShare` had been right to be one thing; what was wrong was the order in it.
 - Whoever is asked makes the thing: the provider a `Payment`, the delivery company a `Parcel`. Both used to have two writers.
 - An order is placed, refused, accepted or cancelled: what the shop decides. There is no `Shipped` or `Arrived`; `ReturnPeriod` says until when it can be returned.
@@ -234,13 +234,22 @@ Real systems were looked up. Shopify has a fulfillment order apart from the orde
 
 The names were the designer's corrections: `WarehouseOrder` (a second kind of order), `Shipment` (the warehouse's or the delivery's?), `PackingJob` ("you could add job to everything"). "Goods", "items" and "products" were used for the same things: now a product is what is sold, and items are the pieces.
 
-**To judge:** without `Payments`, three modules (Checkout, OrderDesk, ReturnsDesk) know how card payments work, and the same three know the warehouse. An order has room for one payment, so a second card would replace the refused one.
+**`Payments` comes back (2026-12-20, for review):** without it, three modules (Checkout, OrderDesk, ReturnsDesk) knew how card payments work. The LLM had dropped it because it had nothing left to remember and only passed messages on. The designer asked why, and asked for a second try when a card is refused.
+- Only `Payments` knows how cards work. The others ask for money in plain words (`AskForPayment`, `TakePayment`, `RefundPayment`) and keep the payment's id. `Payments` is never told about orders.
+- A second card is a second try of the same payment, as at Stripe, where a refused payment stays open for another card. The order still has one payment, and is told its id only when the money is held (`second-card`).
+- The customer hears of a refused card from `Payments`, not from Checkout.
+- A payment has a deadline, `until`: as long as the items are held. The LLM had found that Ben could pay with a second card after his order was refused, and proposed that Checkout stops the payment. The designer doubted that shops do that. Stripe's payment page has an expiry time of its own, set when it is made, and its guide uses it for limited stock. So the deadline goes along with the question, and the provider turns down a late card (`last-lamp`).
+- Two constraints check it: `HeldInTime` (the provider) and `PaidWhileItemsAreHeld` (the shop). "No money stays held for a refused order" was tried first and found nothing: a refused order was never told its payment.
+
+**To judge:**
+- Money held in the last second before the deadline: Checkout may hear of it when the items are already for sale again. A shop would set the payment's deadline a little earlier.
+- Holding items at all is the shop's choice; one with plenty of them may not need it.
+- Checkout, OrderDesk and ReturnsDesk all know the warehouse.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:
 - items whose time runs out between the payment and the packing
-- paying with another card after the first was refused
 - a return that comes too late, and sending back one item of several
 - goods that come back used or damaged: the shop may pay back less
 - paying back on proof that the parcel was sent, before it arrives

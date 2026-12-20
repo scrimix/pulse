@@ -1,6 +1,6 @@
 // Two people want the last lamp.
 scenarios for "../shop.pulse" {
-  // Ben reserves it but never pays, so Cara is told it is sold out. When his reservation ends, she can buy it.
+  // Ben reserves it but does not pay in time, so Cara is told it is sold out. When his reservation ends, she can buy it.
   scenario LastLamp {
     run until 1d;
 
@@ -34,18 +34,24 @@ scenarios for "../shop.pulse" {
       Checkout -> HoldItems(BenOrder.cart.items) -> Warehouse
       // From now on the lamp is kept for Ben.
       new Packing BenPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(BenPacking) -> Checkout
+      Warehouse -> ItemsHeld(BenPacking, BenPacking.heldUntil) -> Checkout
       change BenOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> HoldMoney(BenOrder.total) -> PaymentProvider
-      new Payment BenPayment by PaymentProvider from HoldMoney { total; }
-      PaymentProvider -> HoldRefused(BenPayment, "not enough money") -> Checkout
-      change BenOrder by Checkout from HoldRefused { payment; }
-      Checkout -> PaymentFailed(BenOrder, HoldRefused.reason) -> Ben
+      Checkout -> AskForPayment(BenOrder.total, ItemsHeld.until) -> Payments
+      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+      new Payment BenPayment by PaymentProvider from HoldMoney { total; until; }
+      PaymentProvider -> HoldRefused(BenPayment, "not enough money") -> Payments
+      Payments -> PaymentFailed(BenPayment, HoldRefused.reason) -> Ben
 
-      // Ben gives up and tells nobody. The lamp is for sale again when his time is up.
+      // Ben looks for another card for too long. The lamp is for sale again when his time is up.
       wait 30min;
       Warehouse -> HoldExpired(BenPacking) -> Checkout
       Checkout -> OrderRefused(BenOrder, "not paid in time") -> Ben, OrderDesk
+
+      wait 5min;
+      Ben -> TryAnotherCard(BenPayment) -> Payments
+      Payments -> HoldOnAnotherCard(BenPayment) -> PaymentProvider
+      PaymentProvider -> HoldRefused(BenPayment, "too late") -> Payments
+      Payments -> PaymentFailed(BenPayment, HoldRefused.reason) -> Ben
     }
 
     // Cara sees the lamp while it is still there, and orders while it is reserved.
@@ -76,12 +82,14 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProducts(AskForProducts.products) -> Checkout
       Checkout -> HoldItems(CaraNewOrder.cart.items) -> Warehouse
       new Packing CaraNewPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(CaraNewPacking) -> Checkout
+      Warehouse -> ItemsHeld(CaraNewPacking, CaraNewPacking.heldUntil) -> Checkout
       change CaraNewOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> HoldMoney(CaraNewOrder.total) -> PaymentProvider
-      new Payment CaraNewPayment by PaymentProvider from HoldMoney { total; }
-      PaymentProvider -> MoneyHeld(CaraNewPayment) -> Checkout
-      change CaraNewOrder by Checkout from MoneyHeld { payment; }
+      Checkout -> AskForPayment(CaraNewOrder.total, ItemsHeld.until) -> Payments
+      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+      new Payment CaraNewPayment by PaymentProvider from HoldMoney { total; until; }
+      PaymentProvider -> MoneyHeld(CaraNewPayment) -> Payments
+      Payments -> PaymentSecured(CaraNewPayment) -> Checkout
+      change CaraNewOrder by Checkout from PaymentSecured { payment; }
       Checkout -> OrderConfirmed(CaraNewOrder) -> Cara, OrderDesk
       change CaraCart by Cara from OrderConfirmed { items: []; }
 

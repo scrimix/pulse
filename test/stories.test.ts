@@ -103,8 +103,8 @@ describe('stories', () => {
 
   test('who knows a part of the domain knows what it speaks of, also when nothing of it is sent', () => {
     const shop = (from: string, to: string) => findings(runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace(from, to)));
-    // The payment provider has nothing to do with orders, and the delivery company neither.
-    expect(shop('entity Payment { total: EUR;', 'entity Payment { order: id Order?; total: EUR;')).toEqual(['must know id Order: CardPayment speaks of it (Payment), writes Payment.order']);
+    // Payments and the payment provider have nothing to do with orders, and the delivery company neither.
+    expect(shop('entity Payment {', 'entity Payment { order: id Order?;')).toEqual(['must know id Order: CardPayment speaks of it (Payment)', 'must know id Order: CardPayment speaks of it (Payment), writes Payment.order']);
     expect(shop('message MoneyHeld { payment: id Payment; }', 'message MoneyHeld { order: id Order; }')).toContainEqual(expect.stringMatching(/^must know id Order: .*CardPayment speaks of it \(MoneyHeld\)/));
     expect(shop('entity Parcel { address: Text;', 'entity Parcel { order: id Order; address: Text;')).toEqual(['AnnParcel has no order: give it one, or put a ? after its type if it can be missing', 'must know id Order: Delivery speaks of it (Parcel)', 'must know id Order: Delivery speaks of it (Parcel), writes Parcel.order']);
   });
@@ -124,7 +124,7 @@ describe('stories', () => {
     const r = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys');
     const k = r.events.findIndex((e) => e.born?.name === 'AnnPayment');
     expect(steps(r).slice(k, k + 3)).toEqual([
-      ['new', 'PaymentProvider', 'Payment AnnPayment { total: 180 EUR } from HoldMoney'],
+      ['new', 'PaymentProvider', 'Payment AnnPayment { total: 180 EUR, until: 10h 31min 7s } from HoldMoney'],
       ['message', 'PaymentProvider', expect.stringContaining('MoneyHeld')],
       ['change', 'PaymentProvider', 'AnnPayment { status: Held, was Asked } from MoneyHeld'],
     ]);
@@ -143,7 +143,7 @@ describe('stories', () => {
     expect(findings(shop('AnnPayment by PaymentProvider', 'AnnPayment by Checkout'))).toContain('makes AnnPayment and gives it total, which PaymentProvider writes');
     expect(findings(shop('AnnPayment by PaymentProvider', 'AnnPayment by Nobody'))).toContain('AnnPayment is made by Nobody, which is not a module, a person or a device');
     // Nobody is guessed when the story does not say.
-    expect(maker(shop('AnnPayment by PaymentProvider from HoldMoney { total; }', 'AnnPayment { total: 180; }'), 'AnnPayment')).toBeUndefined();
+    expect(maker(shop('AnnPayment by PaymentProvider from HoldMoney { total; until; }', 'AnnPayment { total: 180; until: 11h; }'), 'AnnPayment')).toBeUndefined();
   });
 
   test('a new thing is made from the message that its maker heard', () => {

@@ -47,7 +47,6 @@ system Shop {
     }
 
     message PlaceOrder { cart: Cart; address: Text; }
-    message PaymentFailed { order: id Order; reason: Text; }
     // The whole order: what was bought, for how much.
     message OrderConfirmed { order: Order; }
     message OrderRefused { order: id Order; reason: Text; }
@@ -131,7 +130,7 @@ system Shop {
     message ShowStock { product: id Product; availability: Availability; }
 
     message HoldItems { items: list of id Product; }
-    message ItemsHeld { packing: id Packing; }
+    message ItemsHeld { packing: id Packing; until: Time; }
     // Not all of them are there, so nothing is held.
     message SoldOut { items: list of id Product; }
     message HoldExpired { packing: id Packing; }
@@ -152,24 +151,49 @@ system Shop {
     message ItemsChecked { packing: id Packing; found: Found; }
   }
 
+  // Getting money from a customer and giving it back, however they pay.
+  knowledge Paying {
+    knows: id Payment;
+
+    message AskForPayment { total: EUR; until: Time; }
+    // The customer can try another card.
+    message PaymentFailed { payment: id Payment; reason: Text; }
+    message TryAnotherCard { payment: id Payment; }
+    // The money is there for us, but not ours yet.
+    message PaymentSecured { payment: id Payment; }
+    message TakePayment { payment: id Payment; }
+    message PaymentTaken { payment: id Payment; }
+    message StopPayment { payment: id Payment; }
+    // All of it: only whole orders come back.
+    message RefundPayment { payment: id Payment; }
+    message PaymentReturned { payment: id Payment; amount: EUR; }
+  }
+
   // A payment by card: the bank first holds the money, and it is taken later.
   knowledge CardPayment {
-    entity Payment { total: EUR; status: lifecycle; }
+    // One payment, however many cards are tried.
+    entity Payment {
+      total: EUR;
+      // No card is accepted after this.
+      until: Time;
+      status: lifecycle;
+    }
     lifecycle Payment {
       Asked -> Held on MoneyHeld;
       Asked -> Refused on HoldRefused;
+      Refused -> Asked on HoldOnAnotherCard;
       Held -> Released on ReleaseHold;
       Held -> Taken on MoneyTaken;
       Taken -> GivenBack on MoneyReturned;
     }
 
-    message HoldMoney { total: EUR; }
+    message HoldMoney { total: EUR; until: Time; }
     message MoneyHeld { payment: id Payment; }
     message HoldRefused { payment: id Payment; reason: Text; }
+    message HoldOnAnotherCard { payment: id Payment; }
     message ReleaseHold { payment: id Payment; }
     message TakeMoney { payment: id Payment; }
     message MoneyTaken { payment: id Payment; }
-    // All of it: only whole orders come back.
     message ReturnMoney { payment: id Payment; }
     message MoneyReturned { payment: id Payment; amount: EUR; }
   }
@@ -206,30 +230,38 @@ system Shop {
 
   // The moment of buying: turns a cart into an accepted order. Keeps the orders.
   module Checkout {
-    knows: Products, Orders, Warehousing, CardPayment, id Parcel;
+    knows: Products, Orders, Warehousing, Paying, id Payment, id Parcel;
     writes: Order;
-    receives: PlaceOrder, ShowProducts, ItemsHeld, SoldOut, HoldExpired, MoneyHeld, HoldRefused,
+    receives: PlaceOrder, ShowProducts, ItemsHeld, SoldOut, HoldExpired, PaymentSecured,
       AskForOrder;
-    sends: AskForProducts, HoldItems, HoldMoney, PaymentFailed, OrderConfirmed, OrderRefused,
-      ShowOrder;
+    sends: AskForProducts, HoldItems, AskForPayment, OrderConfirmed, OrderRefused, ShowOrder;
   }
 
   // Gets an accepted order packed, paid and handed over, or cancels it.
   module OrderDesk {
-    knows: Products, Orders, Warehousing, CardPayment, id Parcel;
+    knows: Products, Orders, Warehousing, Paying, id Payment, id Parcel;
     writes: Order.status;
-    receives: OrderConfirmed, OrderRefused, ItemsPacked, MoneyTaken, ItemsHandedOver, ItemsArrived,
-      CancelOrder, PackingStopped;
-    sends: PackItems, TakeMoney, HandOver, OrderArrived, StopPacking, ReleaseHold, OrderCancelled,
+    receives: OrderConfirmed, OrderRefused, ItemsPacked, PaymentTaken, ItemsHandedOver,
+      ItemsArrived, CancelOrder, PackingStopped;
+    sends: PackItems, TakePayment, HandOver, OrderArrived, StopPacking, StopPayment, OrderCancelled,
       CancelRefused;
   }
 
   // Once it has arrived: takes orders back and returns the money.
   module ReturnsDesk {
-    knows: Products, Orders, Returns, Warehousing, CardPayment, id Parcel;
+    knows: Products, Orders, Returns, Warehousing, Paying, id Payment, id Parcel;
     writes: Return, ReturnPeriod;
-    receives: OrderArrived, ReturnItem, ShowOrder, ItemsChecked, MoneyReturned;
-    sends: AskForOrder, ReturnAccepted, ExpectBack, ReturnMoney, Refunded, ReturnRefused;
+    receives: OrderArrived, ReturnItem, ShowOrder, ItemsChecked, PaymentReturned;
+    sends: AskForOrder, ReturnAccepted, ExpectBack, RefundPayment, Refunded, ReturnRefused;
+  }
+
+  // Gets a payment through, and the money back. Only it knows how cards work; it is not told what is paid for.
+  module Payments {
+    knows: Paying, CardPayment;
+    receives: AskForPayment, MoneyHeld, HoldRefused, TryAnotherCard, TakePayment, MoneyTaken,
+      StopPayment, RefundPayment, MoneyReturned;
+    sends: HoldMoney, PaymentSecured, PaymentFailed, HoldOnAnotherCard, TakeMoney, PaymentTaken,
+      ReleaseHold, ReturnMoney, PaymentReturned;
   }
 
   // Works for any shop: counts, holds, packs and hands over, and checks what comes back.
@@ -246,7 +278,7 @@ system Shop {
   module PaymentProvider {
     knows: CardPayment;
     writes: Payment;
-    receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
+    receives: HoldMoney, HoldOnAnotherCard, TakeMoney, ReleaseHold, ReturnMoney;
     sends: MoneyHeld, HoldRefused, MoneyTaken, MoneyReturned;
   }
 
@@ -306,6 +338,18 @@ system Shop {
         (p.status == Held => now() <= p.heldUntil + 1min)
         and (became(p.status == Expired) => now() >= p.heldUntil and now() <= p.heldUntil + 1min)
     }
+  }
+
+  // No money is held after the payment's time is up.
+  constraint HeldInTime {
+    kind: obligation;
+    formula { forall p in Payment: became(p.status == Held) => now() <= p.until }
+  }
+
+  // A customer can pay only while the items are held.
+  constraint PaidWhileItemsAreHeld {
+    kind: obligation;
+    formula { forall o in Order: o.payment != none => o.payment.until <= o.packing.heldUntil }
   }
 
   // No money goes back before somebody has seen the items.

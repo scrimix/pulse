@@ -6,10 +6,11 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 
 | File | Read it for |
 |---|---|
-| `shop.pulse` | the grain to aim for: six knowledge blocks, seven thin modules, ten constraints |
+| `shop.pulse` | the grain to aim for: seven knowledge blocks, eight thin modules, twelve constraints |
 | `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
 | `scenarios/returns.pulse` | goods that come back: one parcel is complete and the money goes back, one is empty and the return is refused. It starts with delivered orders |
-| `scenarios/last-lamp.pulse` | one lamp, two people: it is held for somebody who never pays, and sold out for the other until his time is up |
+| `scenarios/last-lamp.pulse` | one lamp, two people: it is held for somebody who does not pay in time, and sold out for the other until his time is up |
+| `scenarios/second-card.pulse` | a refused card and a second try: still one payment, and the order is told when the money is held |
 | `scenarios/order-is-cancelled.pulse` | one cancellation in time and one too late |
 | `scenarios/price-goes-up.pulse` | a price that changes: an order keeps the total the customer agreed to, and an order at the old price is refused, with the reason |
 | `history.md` | how the design got there: wrong versions, the designer's corrections, rejected options |
@@ -21,15 +22,17 @@ Read `shop.pulse` and `ann-buys.pulse` before writing a first model of your own.
 ```pulse
 // A payment by card: the bank first holds the money, and it is taken later. It says nothing about orders.
 knowledge CardPayment {
-  entity Payment { total: EUR; status: lifecycle; }
+  entity Payment { total: EUR; until: Time; status: lifecycle; }
   lifecycle Payment {
     Asked -> Held on MoneyHeld;
     Asked -> Refused on HoldRefused;
+    Refused -> Asked on HoldOnAnotherCard;
     Held -> Taken on MoneyTaken;
   }
-  message HoldMoney { total: EUR; }
+  message HoldMoney { total: EUR; until: Time; }
   message MoneyHeld { payment: id Payment; }
   message HoldRefused { payment: id Payment; reason: Text; }
+  message HoldOnAnotherCard { payment: id Payment; }
   message MoneyTaken { payment: id Payment; }
 }
 
@@ -51,7 +54,7 @@ knowledge Orders {
 module PaymentProvider {
   knows: CardPayment;
   writes: Payment;
-  receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
+  receives: HoldMoney, HoldOnAnotherCard, TakeMoney, ReleaseHold, ReturnMoney;
   sends: MoneyHeld, HoldRefused, MoneyTaken, MoneyReturned;
 }
 ```
@@ -63,12 +66,14 @@ Checkout -> AskForProducts(AnnOrder.cart.items) -> Catalog
 Catalog -> ShowProducts(AskForProducts.products) -> Checkout
 Checkout -> HoldItems(AnnOrder.cart.items) -> Warehouse
 new Packing AnnPacking by Warehouse from HoldItems { items; }
-Warehouse -> ItemsHeld(AnnPacking) -> Checkout
+Warehouse -> ItemsHeld(AnnPacking, AnnPacking.heldUntil) -> Checkout
 change AnnOrder by Checkout from ItemsHeld { packing; }
-Checkout -> HoldMoney(AnnOrder.total) -> PaymentProvider
-new Payment AnnPayment by PaymentProvider from HoldMoney { total; }
-PaymentProvider -> MoneyHeld(AnnPayment) -> Checkout
-change AnnOrder by Checkout from MoneyHeld { payment; }
+Checkout -> AskForPayment(AnnOrder.total, ItemsHeld.until) -> Payments
+Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+new Payment AnnPayment by PaymentProvider from HoldMoney { total; until; }
+PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
+Payments -> PaymentSecured(AnnPayment) -> Checkout
+change AnnOrder by Checkout from PaymentSecured { payment; }
 ```
 
 ## How the design moved
@@ -90,6 +95,7 @@ change AnnOrder by Checkout from MoneyHeld { payment; }
 | Warehouse asked for the refund when a parcel came back | Nobody had looked inside, and it decided about money | Warehouse says what it found, and `ReturnsDesk` decides |
 | The warehouse was sent whole orders, and an order was packed and shipped by the warehouse's messages | Each had to know the other, though a warehouse works for any shop; every run was clean | A `Packing` that knows nothing of orders, and an order with only the shop's own decisions |
 | Links of their own (`OrderPayment`, `OrderParcel`), and a module that translated between shop and warehouse | Twice the things and messages, and nobody could say what the links were for | Whoever asks for something keeps its id |
+| No `Payments` module: it had nothing to remember, and only passed messages on | Three modules knew how card payments work | `Payments` alone knows it; the others ask for money and keep the payment's id |
 | "Shipped within two days" | An invented deadline nobody needs | Gone |
 
 Each row came from a run or from the designer reading the model, and most of the wrong versions ran without a finding. That is why the process has both.

@@ -1,0 +1,46 @@
+// A card is refused, and the customer takes another one.
+scenarios for "../shop.pulse" {
+  // Ben's first card has too little on it. He pays with the second while the lamp is still held for him.
+  scenario SecondCard {
+    run until 1d;
+
+    // Has two cards.
+    Customer Ben;
+
+    Product Lamp { description: "a desk lamp"; price: 80; }
+    Stock LampStock { product: Lamp; supplied: [1]; }
+
+    story BenBuysTheLamp at 10h {
+      Catalog -> ShowProducts([Lamp]) -> Ben
+      new Cart BenCart by Ben { items: [Lamp]; }
+      Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
+
+      new Order BenOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts(BenOrder.cart.items) -> Catalog
+      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
+      Checkout -> HoldItems(BenOrder.cart.items) -> Warehouse
+      new Packing BenPacking by Warehouse from HoldItems { items; }
+      Warehouse -> ItemsHeld(BenPacking, BenPacking.heldUntil) -> Checkout
+      change BenOrder by Checkout from ItemsHeld { packing; }
+
+      Checkout -> AskForPayment(BenOrder.total, ItemsHeld.until) -> Payments
+      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+      new Payment BenPayment by PaymentProvider from HoldMoney { total; until; }
+      PaymentProvider -> HoldRefused(BenPayment, "not enough money") -> Payments
+      Payments -> PaymentFailed(BenPayment, HoldRefused.reason) -> Ben
+
+      // Checkout hears nothing of the first card: it still waits for the payment.
+      wait 5min;
+      Ben -> TryAnotherCard(BenPayment) -> Payments
+      Payments -> HoldOnAnotherCard(BenPayment) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(BenPayment) -> Payments
+      Payments -> PaymentSecured(BenPayment) -> Checkout
+      change BenOrder by Checkout from PaymentSecured { payment; }
+      Checkout -> OrderConfirmed(BenOrder) -> Ben, OrderDesk
+      change BenCart by Ben from OrderConfirmed { items: []; }
+
+      OrderDesk -> PackItems(BenOrder.packing, BenOrder.address) -> Warehouse
+      change BenPacking by Warehouse from PackItems { address; }
+    }
+  }
+}

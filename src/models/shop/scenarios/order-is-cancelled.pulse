@@ -14,7 +14,7 @@ scenarios for "../shop.pulse" {
 
     Cart CaraCart { items: [Lamp]; }
     Packing CaraPacking { items: [Lamp]; heldUntil: 10h + 20min; status: Held; }
-    Payment CaraPayment { total: 80; status: Held; }
+    Payment CaraPayment { total: 80; until: 10h + 20min; status: Held; }
     Order CaraOrder {
       cart: CaraCart;
       address: "Cara's home";
@@ -25,7 +25,7 @@ scenarios for "../shop.pulse" {
 
     Cart DanCart { items: [Lamp]; }
     Packing DanPacking { items: [Lamp]; heldUntil: 11h + 20min; status: Held; }
-    Payment DanPayment { total: 80; status: Held; }
+    Payment DanPayment { total: 80; until: 11h + 20min; status: Held; }
     Order DanOrder {
       cart: DanCart;
       address: "Dan's home";
@@ -43,7 +43,8 @@ scenarios for "../shop.pulse" {
       Cara -> CancelOrder(CaraOrder) -> OrderDesk
       OrderDesk -> StopPacking(CaraOrder.packing) -> Warehouse
       Warehouse -> PackingStopped(CaraPacking) -> OrderDesk
-      OrderDesk -> ReleaseHold(CaraOrder.payment) -> PaymentProvider
+      OrderDesk -> StopPayment(CaraOrder.payment) -> Payments
+      Payments -> ReleaseHold(CaraPayment) -> PaymentProvider
       OrderDesk -> OrderCancelled(CaraOrder, "you cancelled") -> Cara
     }
 
@@ -53,8 +54,10 @@ scenarios for "../shop.pulse" {
       change DanPacking by Warehouse from PackItems { address; }
       wait 2h;
       Warehouse -> ItemsPacked(DanPacking) -> OrderDesk
-      OrderDesk -> TakeMoney(DanOrder.payment) -> PaymentProvider
-      PaymentProvider -> MoneyTaken(DanPayment) -> OrderDesk
+      OrderDesk -> TakePayment(DanOrder.payment) -> Payments
+      Payments -> TakeMoney(DanPayment) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(DanPayment) -> Payments
+      Payments -> PaymentTaken(DanPayment) -> OrderDesk
       OrderDesk -> HandOver(DanOrder.packing) -> Warehouse
       Warehouse -> BookDelivery(DanPacking.address) -> DeliveryCompany
       new Parcel DanParcel by DeliveryCompany from BookDelivery { address; }

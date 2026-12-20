@@ -42,12 +42,14 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProducts(AskForProducts.products) -> Checkout
       Checkout -> HoldItems(AnnOrder.cart.items) -> Warehouse
       new Packing AnnPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(AnnPacking) -> Checkout
+      Warehouse -> ItemsHeld(AnnPacking, AnnPacking.heldUntil) -> Checkout
       change AnnOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> HoldMoney(AnnOrder.total) -> PaymentProvider
-      new Payment AnnPayment by PaymentProvider from HoldMoney { total; }
-      PaymentProvider -> MoneyHeld(AnnPayment) -> Checkout
-      change AnnOrder by Checkout from MoneyHeld { payment; }
+      Checkout -> AskForPayment(AnnOrder.total, ItemsHeld.until) -> Payments
+      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+      new Payment AnnPayment by PaymentProvider from HoldMoney { total; until; }
+      PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
+      Payments -> PaymentSecured(AnnPayment) -> Checkout
+      change AnnOrder by Checkout from PaymentSecured { payment; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       // Bought: the cart starts again.
       change AnnCart by Ann from OrderConfirmed { items: []; }
@@ -58,8 +60,10 @@ scenarios for "../shop.pulse" {
 
     story Ship at 14h {
       Warehouse -> ItemsPacked(AnnPacking) -> OrderDesk
-      OrderDesk -> TakeMoney(AnnOrder.payment) -> PaymentProvider
-      PaymentProvider -> MoneyTaken(AnnPayment) -> OrderDesk
+      OrderDesk -> TakePayment(AnnOrder.payment) -> Payments
+      Payments -> TakeMoney(AnnPayment) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnPayment) -> Payments
+      Payments -> PaymentTaken(AnnPayment) -> OrderDesk
       OrderDesk -> HandOver(AnnOrder.packing) -> Warehouse
 
       Warehouse -> BookDelivery(AnnPacking.address) -> DeliveryCompany

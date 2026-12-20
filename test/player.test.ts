@@ -49,7 +49,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-are-stored', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'shop/ann-buys', 'shop/last-lamp', 'shop/order-is-cancelled', 'shop/price-goes-up', 'shop/returns']);
+    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-are-stored', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'shop/ann-buys', 'shop/last-lamp', 'shop/order-is-cancelled', 'shop/price-goes-up', 'shop/returns', 'shop/second-card']);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
@@ -234,7 +234,7 @@ describe('views for any model', () => {
       // The provider makes the payment right after that, a step of its own, from what Checkout told it.
       const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
       renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
-      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from HoldMoneytotal180 EUR$/);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from HoldMoneytotal180 EURuntil10h 31min 7s$/);
       expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
       expect(svg.innerHTML).toMatch(/data-module="PaymentProvider"><rect[^>]*stroke="#3fd0c9"/);
       // Nor does it look as if the provider answered with all it has on record: an id is all that is sent.

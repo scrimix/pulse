@@ -32,15 +32,17 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProducts(AskForProducts.products) -> Checkout
       Checkout -> HoldItems(DanOrder.cart.items) -> Warehouse
       new Packing DanPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(DanPacking) -> Checkout
+      Warehouse -> ItemsHeld(DanPacking, DanPacking.heldUntil) -> Checkout
       change DanOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> HoldMoney(DanOrder.total) -> PaymentProvider
+      Checkout -> AskForPayment(DanOrder.total, ItemsHeld.until) -> Payments
+      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
 
       // Dan looks for the card.
       wait 10min;
-      new Payment DanPayment by PaymentProvider from HoldMoney { total; }
-      PaymentProvider -> MoneyHeld(DanPayment) -> Checkout
-      change DanOrder by Checkout from MoneyHeld { payment; }
+      new Payment DanPayment by PaymentProvider from HoldMoney { total; until; }
+      PaymentProvider -> MoneyHeld(DanPayment) -> Payments
+      Payments -> PaymentSecured(DanPayment) -> Checkout
+      change DanOrder by Checkout from PaymentSecured { payment; }
       Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
       change DanCart by Dan from OrderConfirmed { items: []; }
 
