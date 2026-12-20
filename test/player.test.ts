@@ -311,7 +311,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   expect(violated(play(restaurant, window.replaceAll('FrontDesk', 'Website')))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
   expect(play(restaurant, window).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Website writes Booking, but FrontDesk already does']);
 
-  expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnParcel']);
+  expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnDelivery']);
   expect(play(locker, parcel).model.findings).toEqual([]);
   // The service never looks into a box: that is the point of the example.
   expect(play(locker, parcel).knowledgeViolations).toEqual([]);

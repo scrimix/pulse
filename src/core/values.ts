@@ -12,13 +12,11 @@ export interface Motion { motion: { points: Point[]; t0: number; t1: number; sca
 /** A recorded instant: the state after trace event `moment`. */
 export interface Moment { moment: number; time: number }
 export interface KindValue { kindOf: string }
-export interface KindAction { kindAction: [string, string] }
-export interface ActionRef { actionId: number }
 
 export type Value =
   | number | string | boolean | null
   | Value[]
-  | Ref | Copy | Motion | Moment | KindValue | KindAction | ActionRef
+  | Ref | Copy | Motion | KindValue
   | { [key: string]: Value };
 
 export const ref = (id: string): Ref => ({ ref: id });
@@ -28,10 +26,7 @@ export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref ===
 /** Is it the same thing? A copy of a product is still that product. */
 export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;
-export const isMoment = (v: unknown): v is Moment => isObject(v) && 'moment' in v;
 export const isKind = (v: unknown): v is KindValue => isObject(v) && 'kindOf' in v;
-export const isKindAction = (v: unknown): v is KindAction => isObject(v) && 'kindAction' in v;
-export const isActionRef = (v: unknown): v is ActionRef => isObject(v) && 'actionId' in v;
 export const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
 
 export const tolerance = 0.001;
@@ -90,10 +85,7 @@ export function show(v: unknown, keys?: Set<string>): string {
   if (isPoint(v)) return `(${round(v[0])}, ${round(v[1])})`;
   if (Array.isArray(v)) return `[${v.map((x) => show(x, keys)).join(', ')}]`;
   if (isRef(v)) return v.ref.includes('~') ? `${v.ref.split('~')[0]} (moving)` : v.ref;
-  if (isMoment(v)) return `${round(v.time)}s`;
   if (isKind(v)) return v.kindOf;
-  if (isKindAction(v)) return v.kindAction.join('.');
-  if (isActionRef(v)) return `action#${v.actionId}`;
   if (isMotion(v)) return `moving to ${show(motionValue(v.motion, v.motion.t1))}`;
   const record = v as Record<string, unknown>;
   const key = keys && Object.keys(record).find((k) => keys.has(k));
@@ -105,19 +97,4 @@ export function show(v: unknown, keys?: Set<string>): string {
 export function motionValue(motion: Motion['motion'], time: number): Point | number {
   const p = motionAt(motion, time);
   return motion.scalar ? p[0] : p;
-}
-
-/** Shortest distance from a point to a polyline. */
-export function distanceToPath(p: Point, path: Point[]): number {
-  if (path.length === 1) return distance(p, path[0]);
-  let best = Infinity;
-  for (let k = 1; k < path.length; k++) {
-    const [a, b] = [path[k - 1], path[k]];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = dx * dx + dy * dy;
-    const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
-    best = Math.min(best, distance(p, [a[0] + t * dx, a[1] + t * dy]));
-  }
-  return best;
 }

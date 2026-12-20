@@ -297,20 +297,20 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        o.packing.parcel.status == OnTheWay => o.payment.status in [Taken, GivenBack]
+        if o.packing.parcel.status == OnTheWay then o.payment.status in [Taken, GivenBack]
     }
   }
 
   // A cancelled order is not sent.
   constraint CancelledIsStopped {
     kind: obligation;
-    formula { forall o in Order: o.status == Cancelled => o.packing.status == Stopped }
+    formula { forall o in Order: if o.status == Cancelled then o.packing.status == Stopped }
   }
 
   // No order is accepted before its money is held.
   constraint AcceptedIsPaid {
     kind: obligation;
-    formula { forall o in Order: became(o.status == Accepted) => o.payment.status == Held }
+    formula { forall o in Order: if became(o.status == Accepted) then o.payment.status == Held }
   }
 
   // Nothing is held for an order whose products have changed since the customer saw them.
@@ -318,8 +318,8 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        became(o.packing.status == Held)
-        => forall x in o.cart.items:
+        if became(o.packing.status == Held) then
+          forall x in o.cart.items:
             exists p in Product where p == x: p.price == x.price and p.description == x.description
     }
   }
@@ -335,28 +335,30 @@ system Shop {
     kind: obligation;
     formula {
       forall p in Packing:
-        (p.status == Held => now() <= p.heldUntil + 1min)
-        and (became(p.status == Expired) => now() >= p.heldUntil and now() <= p.heldUntil + 1min)
+        (if p.status == Held then now() <= p.heldUntil + 1min)
+        and (
+            if became(p.status == Expired) then now() >= p.heldUntil and now() <= p.heldUntil + 1min
+          )
     }
   }
 
   // No money is held after the payment's time is up.
   constraint HeldInTime {
     kind: obligation;
-    formula { forall p in Payment: became(p.status == Held) => now() <= p.until }
+    formula { forall p in Payment: if became(p.status == Held) then now() <= p.until }
   }
 
   // A customer can pay only while the items are held.
   constraint PaidWhileItemsAreHeld {
     kind: obligation;
-    formula { forall o in Order: o.payment != none => o.payment.until <= o.packing.heldUntil }
+    formula { forall o in Order: if o.payment != none then o.payment.until <= o.packing.heldUntil }
   }
 
   // No money goes back before somebody has seen the items.
   constraint RefundedIsChecked {
     kind: obligation;
     formula {
-      forall o in Order: became(o.payment.status == GivenBack) => o.packing.found == AsSent
+      forall o in Order: if became(o.payment.status == GivenBack) then o.packing.found == AsSent
     }
   }
 
@@ -365,9 +367,8 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        o.packing.parcel.status == CameBack
-        and now() >= (first time (o.packing.parcel.status == CameBack)).time + 1d
-        => o.payment.status == GivenBack or o.packing.found == Missing
+        if o.packing.parcel.status == CameBack for 1d then
+          o.payment.status == GivenBack or o.packing.found == Missing
     }
   }
 
@@ -376,14 +377,14 @@ system Shop {
     kind: obligation;
     formula {
       forall r in Return:
-        became(r.status == Accepted)
-        => exists p in ReturnPeriod where p.order == r.order: now() <= p.end
+        if became(r.status == Accepted) then
+          exists p in ReturnPeriod where p.order == r.order: now() <= p.end
     }
   }
 
   // The card is charged what the order costs.
   constraint ChargedTheTotal {
     kind: obligation;
-    formula { forall o in Order: o.payment != none => o.payment.total == o.total }
+    formula { forall o in Order: if o.payment != none then o.payment.total == o.total }
   }
 }

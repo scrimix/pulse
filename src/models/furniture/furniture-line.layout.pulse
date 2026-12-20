@@ -12,8 +12,7 @@
 
 layout FurnitureLine {
   // ---------------------------------------------------------------- map
-  // Edges are declared, not derived from geometry: `MapIsWithinReach` checks the robot edges against
-  // reach. A robot serves the nodes around it; each warehouse robot serves its own racks, its lane
+  // Edges are declared, not derived from geometry. A robot serves the nodes around it; each warehouse robot serves its own racks, its lane
   // infeed and the central belt. The central belts' directions are assumed (hole). A rack is one
   // node: which slot a part is in is its location, and the Warehouse's own detail.
 
@@ -92,7 +91,7 @@ layout FurnitureLine {
   // ---------------------------------------------------------------- storage equipment
 
   Arm MllRobot { base: (1725, 290); reach: 200; cycle: 20s; }
-  Conveyor rackFeed12 { path: [(1797, 470), (1797, 690)]; speed: 20; }
+  Conveyor rackFeed12 { path: [(1797, 470), (1797, 690)]; speed: 20; next: rackFeed34.entry; }
   Conveyor rackFeed34 { path: [(1797, 690), (1797, 910)]; speed: 20; }
   Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; }
   Arm WarehouseRobot2 { base: (1745, 790); reach: 180; cycle: 20s; }

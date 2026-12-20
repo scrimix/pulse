@@ -417,11 +417,10 @@ class UnitCheck {
         return this.named(e.name, scope);
       case 'member': {
         const target = one(e.target);
-        if (e.field === 'time' && (e.target.k === 'firstTime' || (e.target.k === 'call' && e.target.fn === 'start'))) return { quantity: moment };
         // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
         if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}: hold a copy, or ask its owner`);
         if (target && 'thing' in target && !this.hasField(target.thing, e.field)) this.unknown(`${e.src}: ${target.thing} has no ${e.field}`);
-        if (target && 'kind' in target && model.kinds.has(target.kind) && !model.kinds.get(target.kind)!.actions.has(e.field)) this.unknown(`${e.src}: ${target.kind} has no action ${e.field}`);
+        if (target && 'kind' in target) this.unknown(`${e.src}: ${target.kind} is a kind, not one thing`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
       case 'index': {
@@ -452,13 +451,16 @@ class UnitCheck {
         if (e.else.k === 'none') return a;
         return this.alike(e, a, b, 'is either');
       }
-      case 'at': one(e.when); return one(e.e);
       case 'is':
         if (!model.kinds.has(e.type) && !otherTypes.has(e.type)) this.unknown(`${e.src}: ${e.type} is not defined`);
         one(e.e);
         return undefined;
-      case 'firstTime': one(e.e); return undefined;
-      case 'prefix': one(e.left); one(e.right); return undefined;
+      case 'for': {
+        one(e.e);
+        const over = one(e.over);
+        if (over && 'quantity' in over && (!isTime(over.quantity) || over.quantity.moment)) this.say(`${e.src}: for how long? ${e.over.src} is no length of time`);
+        return undefined;
+      }
       case 'tuple': e.items.forEach(one); return undefined;
       case 'list': {
         const items = e.items.map(one);
@@ -514,7 +516,7 @@ class UnitCheck {
     switch (e.fn) {
       case 'now': return { quantity: moment };
       case 'length': return { quantity: number };
-      case 'distance': case 'distanceToPath': case 'pathLength': return { quantity: builtin.Length };
+      case 'distance': case 'pathLength': return { quantity: builtin.Length };
       case 'abs': return args[0];
       case 'floor': {
         // 1.5h is 90min: what is left of it depends on the unit.
@@ -595,7 +597,7 @@ class UnitCheck {
 }
 
 /** What a formula can call (`call` in `runtime.ts`). */
-const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'sum', 'length', 'distanceToPath', 'pathLength', 'first', 'last', 'became', 'continuous', 'entryOrder', 'actions', 'hops', 'edges', 'nextNode', 'top', 'carried', 'members', 'edge', 'running', 'start']);
+const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'sum', 'length', 'pathLength', 'first', 'last', 'became']);
 
 /** Types that are no numbers, and that the language has. */
 const otherTypes = new Set(['Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);

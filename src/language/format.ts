@@ -65,7 +65,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after',
-  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'time', 'prefix', 'by', 'located', 'carries', 'outline', 'replica', 'emit',
+  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'for', 'do', 'by', 'located', 'carries', 'outline', 'replica', 'emit',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -262,18 +262,18 @@ function statementDoc(parts: Part[]): Doc {
   const tokens = parts as Tok[];
   if (isName(tokens[0], 'node') && isPunct(tokens[2], ':')) return nodeDoc(tokens);
   const colon = isPunct(tokens[1], ':') ? 1 : isName(tokens[1]) && isPunct(tokens[2], ':') ? 2 : -1;
-  if (colon > 0 && topLevel(tokens, (t) => isPunct(t, '=>')) < 0 && !keywords.has(tokens[0].text)) return entryDoc(tokens, colon);
+  if (colon > 0 && topLevel(tokens, (t) => isName(t, 'do')) < 0 && !keywords.has(tokens[0].text)) return entryDoc(tokens, colon);
   return rule(tokens, false);
 }
 
-/** `head => body`: a rule arrow at top level breaks before `=>` (kept when the source broke there). */
+/** `when head do body`: breaks before `do` (kept when the source broke there). */
 function rule(tokens: Tok[], beforeBlock: boolean): Doc {
-  const arrow = topLevel(tokens, (t) => isPunct(t, '=>'));
+  const arrow = isName(tokens[0], 'when') ? topLevel(tokens, (t) => isName(t, 'do')) : -1;
   if (arrow < 0) return expression(tokens);
   const head = expression(tokens.slice(0, arrow));
-  if (beforeBlock && arrow === tokens.length - 1) return [head, ' =>'];
+  if (beforeBlock && arrow === tokens.length - 1) return [head, ' do'];
   const brk = tokens[arrow].newlines > 0 ? hardline : line;
-  return group([head, indent([brk, '=> ', expression(tokens.slice(arrow + 1))])]);
+  return group([head, indent([brk, 'do ', expression(tokens.slice(arrow + 1))])]);
 }
 
 /** A map node: `node name: members` and, when too long, its outline on the next line. */
@@ -340,7 +340,7 @@ function around(tokens: Tok[], layout: (tokens: Tok[]) => Doc): Doc {
 }
 
 /** Binary operators, loosest first. */
-const logic = [['=>'], ['or'], ['and']];
+const logic = [['or'], ['and']];
 const arithmetic = [['==', '!=', '<', '<=', '>', '>=', '~='], ['+', '-'], ['*', '/']];
 /** Words that reach to the end of the expression: `forall x in S: a and b` is one operand. */
 const binders = new Set(['forall', 'exists', 'let', 'if']);

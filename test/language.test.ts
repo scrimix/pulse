@@ -21,19 +21,20 @@ describe('Pulse language', () => {
     expect(model.findings).toEqual([]);
   });
 
-  test('expression precedence: implication, at, is, prefix, exists where', () => {
-    const e = parseExpression('a and b => c or d');
+  test('expression precedence: implication, for, is, exists where', () => {
+    const e = parseExpression('if a and b then c or d');
     expect(e).toMatchObject({ k: 'binary', op: '=>', left: { op: 'and' }, right: { op: 'or' } });
-    expect(parseExpression('(x == 1) at first time p.started')).toMatchObject({ k: 'at', when: { k: 'firstTime' } });
+    expect(parseExpression('if a then b else c')).toMatchObject({ k: 'if' });
+    expect(() => parseExpression('a => b')).toThrow('unexpected "=>"');
+    expect(parseExpression('x == 1 for 1d and y')).toMatchObject({ op: 'and', left: { k: 'for', e: { op: '==' }, over: { value: 86400 } } });
     expect(parseExpression('p.place is ShelfSlot')).toMatchObject({ k: 'is', type: 'ShelfSlot' });
-    expect(parseExpression('packed is prefix of expected')).toMatchObject({ k: 'prefix' });
     expect(parseExpression('exists s in Shield where s.place == p')).toMatchObject({ k: 'quant', q: 'exists', where: undefined });
     expect(parseExpression('let x = a in x in xs')).toMatchObject({ k: 'let', value: { k: 'name' }, body: { op: 'in' } });
     expect(parseExpression('450ms + 1.2s')).toMatchObject({ left: { value: 0.45 }, right: { value: 1.2 } });
   });
 
   test('a device reacts by itself: the arrow is not swallowed by the condition', () => {
-    const { decls: [device] } = parseSystem('system S { device D { when a == b after 5ms => x = 1; } }');
+    const { decls: [device] } = parseSystem('system S { device D { when a == b after 5ms do x = 1; } }');
     expect(device).toMatchObject({ rules: [{ cond: { op: '==' }, delay: { value: 0.005 }, body: [{ s: 'assign' }] }] });
   });
 

@@ -3,10 +3,10 @@
 
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model, workedOn,
+  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
-  type Copy, deepEqual, distance, distanceToPath, isActionRef, isCopy, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
+  type Copy, deepEqual, distance, isCopy, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
   sameThing, show, tolerance, type Moment, type Point, type Value,
 } from './values.ts';
 import { known, showAs, showField } from './units.ts';
@@ -203,6 +203,8 @@ interface Env {
   /** State just before the view's event, at the same time (left limit). */
   prev: State;
   vars: Map<string, Value>;
+  /** What the `let` names stand for, to work them out again at an earlier moment. */
+  lets?: Map<string, { value: Expr; env: Env }>;
   self?: string;
   /** Working out a formula over a copy: its fields are the copy's. */
   copy?: Copy;
@@ -308,7 +310,7 @@ class Runtime {
 
   constructor(model: Model) {
     this.model = model;
-    this.working = new Set(workedOn(model).keys());
+    this.working = model.worked;
   }
 
   /** One event of the trace, if something happened. */
@@ -1494,23 +1496,10 @@ class Runtime {
           return `${e.src} is false`;
         }
         case 'let':
-          return this.explain(e.body, { ...env, vars: new Map([...env.vars, [e.name, this.eval(e.value, env)]]) });
-        case 'at': {
-          const at = this.viewAt(this.eval(e.when, env));
-          return at ? `${this.explain(e.e, { ...at, vars: env.vars, self: env.self })} (at ${this.show(at.view.time)}s)` : `${e.src}: never`;
-        }
-        case 'prefix':
-          return `${this.show(this.eval(e.left, env))} is not a prefix of ${this.show(this.eval(e.right, env))}`;
+          return this.explain(e.body, this.withLet(e, env));
         case 'is':
           return `${e.e.src} = ${this.show(this.eval(e.e, env))} is not ${e.type}`;
         case 'call':
-          if (e.fn === 'edge') {
-            const [from, to, device] = e.args.map((arg) => this.show(this.eval(arg, env)));
-            return `no edge ${from} -> ${to} by ${device} in the map`;
-          }
-          if (e.fn === 'continuous') {
-            return `${e.args[0].src} jumped from ${this.showValue(e.args[0], { ...env, view: { ...env.view, state: env.prev } })} to ${this.showValue(e.args[0], env)}`;
-          }
           return `${e.src} is false`;
         default:
           return `${e.src} is false`;
@@ -1732,26 +1721,6 @@ class Runtime {
     return null;
   }
 
-  private viewAt(when: Value): Env | null {
-    let index: number | undefined;
-    if (isMoment(when)) index = when.moment;
-    else if (typeof when === 'number') {
-      for (const view of this.views) if (view.time <= when + 1e-9) index = view.index;
-    }
-    if (index === undefined || !this.views[index]) return null;
-    return { view: this.views[index], prev: this.views[index - 1]?.state ?? this.views[index].state, vars: new Map() };
-  }
-
-  private actionValue(record: ActionRecord, field: string): Value {
-    switch (field) {
-      case 'device': return ref(record.device);
-      case 'start': return record.start;
-      case 'end': return record.end ?? null;
-      case 'action': return record.action;
-      default: return record.args[field] ?? null;
-    }
-  }
-
   eval(e: Expr, env: Env): Value {
     switch (e.k) {
       case 'num': return e.value;
@@ -1769,8 +1738,6 @@ class Runtime {
       case 'member': {
         const target = this.eval(e.target, env);
         if (target === null) return null;
-        if (isKind(target)) return { kindAction: [target.kindOf, e.field] };
-        if (isActionRef(target)) return this.actionValue(this.actions[target.actionId], e.field);
         // A copy says what was so when it was made: the holder's own, and nobody's read.
         if (isCopy(target)) return this.copyField(target, e.field, env);
         if (isRef(target)) return this.read(env, target.ref, e.field);
@@ -1800,12 +1767,6 @@ class Runtime {
         if (entity) return isSubtype(this.model, entity.kind, e.type);
         return this.deviceNodes.has(v.ref) && e.type === 'Node';
       }
-      case 'prefix': {
-        const left = this.eval(e.left, env);
-        const right = this.eval(e.right, env);
-        if (!Array.isArray(left) || !Array.isArray(right)) return false;
-        return left.length <= right.length && left.every((item, k) => deepEqual(item, right[k]));
-      }
       case 'quant': {
         const items = this.bound(e, env);
         const test = ([, inner]: [Value, Env]) => {
@@ -1819,22 +1780,31 @@ class Runtime {
         return e.k === 'count' ? chosen.length : chosen.map(([, inner]) => this.eval(e.body, inner));
       }
       case 'let':
-        return this.eval(e.body, { ...env, vars: new Map([...env.vars, [e.name, this.eval(e.value, env)]]) });
+        return this.eval(e.body, this.withLet(e, env));
       case 'if': return this.eval(this.truthy(this.eval(e.cond, env)) ? e.then : e.else, env);
-      case 'at': {
-        const at = this.viewAt(this.eval(e.when, env));
-        return at ? this.eval(e.e, { ...at, vars: env.vars, self: env.self }) : null;
-      }
-      case 'firstTime': {
-        for (let k = 0; k <= env.view.index && k < this.views.length; k++) {
+      case 'for': {
+        // Back through the states, as long as it was true in each.
+        const since = env.view.time - this.num(this.eval(e.over, env));
+        for (let k = env.view.index; k >= 0; k--) {
           const view = this.views[k];
-          const at = { ...env, view, prev: this.views[k - 1]?.state ?? view.state };
-          if (this.truthy(this.eval(e.e, at))) return { moment: k, time: view.time };
+          if (!this.truthy(this.eval(e.e, k === env.view.index ? env : this.asOf(env, view, this.views[k - 1]?.state ?? view.state)))) return false;
+          if (view.time <= since + 1e-9) return true;
         }
-        return null;
+        return false;
       }
       case 'call': return this.call(e.fn, e.args, env);
     }
+  }
+
+  private withLet(e: Expr & { k: 'let' }, env: Env): Env {
+    return { ...env, vars: new Map([...env.vars, [e.name, this.eval(e.value, env)]]), lets: new Map([...(env.lets ?? []), [e.name, { value: e.value, env }]]) };
+  }
+
+  /** The same names at an earlier moment: `let sun = …` is what it was then. */
+  private asOf(env: Env, view: View, prev: State): Env {
+    const vars = new Map(env.vars);
+    for (const [name, given] of env.lets ?? []) vars.set(name, this.eval(given.value, this.asOf(given.env, view, prev)));
+    return { ...env, view, prev, vars };
   }
 
   /** Each item of `x in S`, or `x, i in S`, with the names set to it and to its place. */
@@ -1842,7 +1812,8 @@ class Runtime {
     return this.items(this.eval(e.source, env), env).map((item, place) => {
       const vars = new Map([...env.vars, [e.name, item]]);
       if (e.place) vars.set(e.place, place);
-      return [item, { ...env, vars }];
+      const lets = env.lets && new Map([...env.lets].filter(([name]) => name !== e.name && name !== e.place));
+      return [item, { ...env, vars, lets }];
     });
   }
 
@@ -1917,12 +1888,6 @@ class Runtime {
         if (isObject(v)) return Object.keys(v).length;
         return 0;
       }
-      case 'distanceToPath': {
-        const p = this.pointOrNone(arg(0), env);
-        const path = arg(1);
-        if (!p || !Array.isArray(path) || !path.every(isPoint)) return Infinity;
-        return distanceToPath(p, path as Point[]);
-      }
       case 'pathLength': {
         const v = arg(0);
         if (!Array.isArray(v) || !v.every(isPoint)) return 0;
@@ -1932,107 +1897,8 @@ class Runtime {
       case 'last': { const v = arg(0); return Array.isArray(v) ? v[v.length - 1] ?? null : null; }
       case 'became': {
         const now = this.truthy(arg(0));
-        const before = this.truthy(this.eval(args[0], { ...env, view: { ...env.view, state: env.prev } }));
-        return now && !before;
-      }
-      case 'continuous': {
-        const now = this.eval(args[0], env);
-        const before = this.eval(args[0], { ...env, view: { ...env.view, state: env.prev } });
-        if (now === null || before === null) return true;
-        if (isPoint(now) && isPoint(before)) return distance(now, before) <= tolerance;
-        return deepEqual(now, before);
-      }
-      case 'entryOrder': {
-        const place = arg(0);
-        const kind = args[1] ? arg(1) : null;
-        if (!isRef(place)) return [];
-        const seen: Value[] = [];
-        for (const entry of this.writeLog) {
-          if (entry.index > env.view.index) break;
-          if (entry.field !== 'location' || !deepEqual(entry.after, place)) continue;
-          const entityKind = env.view.state.get(entry.entity)?.kind ?? '';
-          if (isKind(kind) && !isSubtype(this.model, entityKind, kind.kindOf)) continue;
-          if (!seen.some((s) => isRef(s) && s.ref === entry.entity)) seen.push(ref(entry.entity));
-        }
-        return seen;
-      }
-      case 'actions': {
-        const target = arg(0);
-        return this.actions
-          .filter((a) => a.start.moment <= env.view.index)
-          .filter((a) => (isKindAction(target)
-            ? isSubtype(this.model, a.kind, target.kindAction[0]) && a.action === target.kindAction[1]
-            : isRef(target) && a.device === target.ref))
-          .map((a) => ({ actionId: a.id }));
-      }
-      case 'hops': {
-        const kind = args[0] ? arg(0) : null;
-        return this.hops
-          .filter((h) => h.event <= env.view.index)
-          .filter((h) => !isKind(kind) || isSubtype(this.model, env.view.state.get(h.thing)?.kind ?? '', kind.kindOf))
-          .map((h) => ({
-            id: `${h.thing} ${h.from} -> ${h.to}`, thing: ref(h.thing), from: ref(h.from), to: ref(h.to),
-            device: h.device ? ref(h.device) : null, time: h.time,
-          }));
-      }
-      case 'edges': {
-        const kind = args[0] ? arg(0) : null;
-        return this.edges
-          .filter((e) => !isKind(kind) || isSubtype(this.model, env.view.state.get(e.device)?.kind ?? '', kind.kindOf))
-          .map((e) => ({ id: `${e.device} ${e.from} -> ${e.to}`, from: ref(e.from), to: ref(e.to), device: ref(e.device) }));
-      }
-      case 'nextNode': {
-        // The one node an edge of `device` leads to from `from`. A model error if there is none or
-        // several: the device would need a decision the map does not make.
-        const [from, device] = [arg(0), arg(1)];
-        if (!isRef(from) || !isRef(device)) return null;
-        const node = this.memberOf.get(from.ref) ?? from.ref;
-        const targets = this.edges.filter((e) => e.from === node && e.device === device.ref).map((e) => e.to);
-        if (targets.length !== 1) throw new EvalError(`nextNode(${node}, ${device.ref}): ${targets.length ? `several edges (${targets.join(', ')})` : 'no edge'} in the map`);
-        return ref(targets[0]);
-      }
-      case 'top': {
-        // The thing on top at a location: of the things located there, the last to arrive. A list of
-        // zero or one, so a device action can `forall m in top(from): …` without a conditional.
-        const at = arg(0);
-        if (!isRef(at)) return [];
-        let best: { id: string; index: number } | null = null;
-        for (const entry of this.writeLog) {
-          if (entry.index > env.view.index) break;
-          if (entry.field !== 'location' || !isRef(entry.after) || entry.after.ref !== at.ref) continue;
-          const now = env.view.state.get(entry.entity)?.fields.location;
-          if (isRef(now) && now.ref === at.ref && (!best || entry.index >= best.index)) best = { id: entry.entity, index: entry.index };
-        }
-        // Things placed there before the run (initial state) have no write: take them if nothing else.
-        if (!best) {
-          const there = [...env.view.state.values()].filter((e) => isRef(e.fields.location) && (e.fields.location as { ref: string }).ref === at.ref);
-          if (there.length) best = { id: there[there.length - 1].id, index: -1 };
-        }
-        return best ? [ref(best.id)] : [];
-      }
-      case 'carried': {
-        const by = arg(0);
-        if (!isRef(by)) return [];
-        return [...env.view.state.values()].filter((e) => isRef(e.fields.location) && (e.fields.location as { ref: string }).ref === by.ref).map((e) => ref(e.id));
-      }
-      case 'members': {
-        const node = arg(0);
-        if (!isRef(node)) return [];
-        return (this.nodeMembers.get(node.ref) ?? [node.ref]).map((id) => ref(id));
-      }
-      case 'edge': {
-        const [from, to, device] = [arg(0), arg(1), arg(2)];
-        return isRef(from) && isRef(to) && isRef(device) && this.edgeKeys.has(`${from.ref}|${to.ref}|${device.ref}`);
-      }
-      case 'running': {
-        const a = arg(0);
-        if (!isActionRef(a)) return false;
-        const record = this.actions[a.actionId];
-        return record.start.moment <= env.view.index && (!record.end || record.end.moment > env.view.index);
-      }
-      case 'start': {
-        const a = arg(0);
-        return isActionRef(a) ? this.actions[a.actionId].start : null;
+        const before = this.truthy(this.eval(args[0], { ...env, view: { ...env.view, index: env.view.index - 1, state: env.prev } }));
+        return now && !before && env.view.index > 0;
       }
     }
     throw new EvalError(`unknown function ${fn}`);

@@ -361,8 +361,8 @@ A parcel locker is a wall of boxes with one screen. Enter your code, and the doo
 ```pulse
 system ParcelLocker {
   knowledge Lockers {
-    knows: id Parcel;
-
+    // The box in the courier's hands, and later behind a door.
+    entity Parcel;
     enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
@@ -396,29 +396,31 @@ system ParcelLocker {
     message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
   }
-  knowledge Parcels {
-    knows: id Box;
+  knowledge Deliveries {
+    knows: id Parcel, id Box;
 
     entity Courier;
     entity Customer;
-    entity Parcel {
+    // What the service has written down about a parcel.
+    entity Delivery {
+      parcel: id Parcel;
       customer: id Customer;
       box: id Box?;
       code: Number?;
       status: lifecycle;
     }
-    lifecycle Parcel {
+    lifecycle Delivery {
       OnItsWay -> Waiting on ParcelIsHere;
       Waiting -> PickedUp on ThanksForPickingUp;
     }
-    message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
-    message ThanksForPickingUp { parcel: id Parcel; }
+    message ParcelIsHere { delivery: id Delivery; box: id Box; code: Number; }
+    message ThanksForPickingUp { delivery: id Delivery; }
   }
 
   // Finds a free box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
   module LockerService {
-    knows: Lockers, Parcels;
-    writes: Parcel;
+    knows: Lockers, Deliveries;
+    writes: Delivery;
     receives: ParcelScanned, CodeEntered, DoorClosed;
     sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
   }
@@ -426,7 +428,7 @@ system ParcelLocker {
   // A parcel that counts as picked up is no longer in its box.
   constraint PickedUpIsGone {
     kind: obligation;
-    formula { forall p in Parcel: p.status == PickedUp => p.box.inside != p }
+    formula { forall d in Delivery: if d.status == PickedUp then d.box.inside != d.parcel }
   }
 }
 ```
@@ -436,7 +438,8 @@ scenario DoorBouncesBack {
   run until 3h;
   Courier Carl;
   Customer Ann;
-  Parcel AnnParcel { customer: Ann; }
+  Parcel AnnParcel;
+  Delivery AnnDelivery { parcel: AnnParcel; customer: Ann; }
   Screen Screen1;
   Box Box6;
   Box Box7;
@@ -451,8 +454,8 @@ scenario DoorBouncesBack {
     Carl -> putIn(AnnParcel) -> Box7
     Carl -> close() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
-    LockerService -> ParcelIsHere(AnnParcel, Box7, 4821) -> Ann
-    change AnnParcel by LockerService from ParcelIsHere { box; code; }
+    LockerService -> ParcelIsHere(AnnDelivery, Box7, 4821) -> Ann
+    change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
     Ann -> enterCode(4821) -> Screen1
@@ -461,7 +464,7 @@ scenario DoorBouncesBack {
     LockerService -> showOnMap(Box7) -> Screen1
     Ann -> openTooHard() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
-    LockerService -> ThanksForPickingUp(AnnParcel) -> Ann
+    LockerService -> ThanksForPickingUp(AnnDelivery) -> Ann
   }
   story TryAgain after PickUp {
     Ann -> enterCode(4821) -> Screen1
@@ -503,7 +506,7 @@ Door7 -> DoorClosed(Door7) -> LockerService     // never comes: Carl left the do
 
 **The designer said:** there are many boxes in a locker, and a step is missing. Some lockers have a keypad on every box, others one large screen. Ours has the screen: the door opens a little by itself and lights up, and a map shows where it is. The LLM had one box, and no word on how Ann gives her code or finds the door.
 
-**Now:** the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.
+**Now:** the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann. What the service believes is written in the delivery, a thing of its own: the first versions had one `Parcel` for both, so the box in Carl's hands had a code and a status.
 
 [Mistakes](#common-design-mistakes) in writing the example: **missing thing** (the parcel); **invented thing** (the parcel was in the box from the start, and nobody put it there).
 
@@ -594,6 +597,52 @@ Because every change is written down, Pulse works a bit like a compiler for the 
 
 None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?
 
+## Knowledge organization
+
+The data flow says who tells whom, and the data formation how things come to be. The **knowledge organization** says how the understanding of the domain is divided: what somebody has to understand, and what they can do without.
+
+A `knowledge` block is an area of competence, such as warehousing, returns or card payments. It is what you have to understand to do that work, or to deal with whoever does it. The things, states and messages in it are only its words.
+
+| Knowledge | What it understands | Who needs it |
+|---|---|---|
+| `Warehousing` | how items are held, packed and handed over | Warehouse does it; Checkout, OrderDesk and ReturnsDesk ask for it |
+| `Orders` | what the shop has promised to a customer | Checkout and OrderDesk, who share the work; ReturnsDesk |
+| `Paying` | asking for money, having it, giving it back | everybody in the shop who deals with money |
+| `CardPayment` | how a bank holds money on a card and takes it later | Payments and the payment provider |
+
+### Knowledge and modules
+
+They overlap a lot, and that is normal. Warehousing is a competence, and somebody has to be good at it, so there is a warehouse. But **the module does the work, and the knowledge is what has to be understood.** Checkout is not a warehouse, yet it has to know what it means that items are held.
+
+Look closer where they don't match:
+
+- **Several modules work from the same knowledge**, such as Checkout and OrderDesk with orders. Are they really two modules?
+- **A module stands between two.** Payments understands both what the shop asks for and how cards work. Translating is its job.
+- **Nobody takes care of it**, such as the names of illnesses. It may be a vocabulary that everybody shares, or a module is missing.
+- **A module needs nearly all of it.** Maybe its work is like that, or the knowledge is divided badly.
+
+### How to divide it
+
+1. **Start with the work.** What would a new person have to learn to do it? Packing parcels and getting money from a bank are two different trainings, so they are two blocks.
+2. **Split where others need only a part.** A shop needs to know that the money is secured, not how a bank holds it. That is why `Paying` and `CardPayment` are apart. If customers can also pay by invoice one day, orders stay as they are.
+3. **Keep together what changes together.** If every new rule about returns changes two blocks, the line between them is in the wrong place.
+4. **Listen to the words.** Where the same word means something else, you are in another area. A return is money owed for the returns desk, and a parcel for the courier.
+5. **Place the things last.** Each entity, state and message goes where it is understood. A block can be without entities: `Paying` has only messages.
+
+### What rests on what
+
+One block can need another. You can't explain an order without products, so `Orders` knows `Products`. You can explain packing without orders: a warehouse packs a list of items for anybody. The block says it in its first line:
+
+```pulse
+knowledge Orders { knows: Products, id Payment; }
+knowledge Warehousing { knows: id Product; }
+```
+
+- **Often an id is enough.** An order remembers which payment is its own, and needs to know nothing else about it. The payment doesn't know what it is for.
+- **Formulas count too.** If the stock is counted from orders, warehousing rests on orders, although no message says so.
+
+Pulse reports what a block uses without saying so. Nothing is passed on: whoever knows `Orders` does not know `Products` through it. Don't just add the missing line, because then the report is gone and the dependency stays. Ask first whether an id is enough, whether something is in the wrong block, or whether the block is really two.
+
 ## The elements of the language
 
 Each element makes you answer a question about the real system. An answer you don't have is worth finding out, or marking as an assumption.
@@ -617,7 +666,7 @@ Numbers with units convert by themselves: `power * 15min` is an energy, and `cha
 
 A module is described from the outside: `knows` lists the knowledge it works with, and `writes` the data it is responsible for. `receives` and `sends` (optional) list the messages it can be told and can tell. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 
-A `knowledge` block says in the same way which others it `knows`. An order has products in it, so `Orders` knows `Products`. A warehouse packs for anybody, so `Warehousing` does not know `Orders`. Pulse reports what a block uses without saying so: a field, a formula, or a message that moves its states. Nothing is passed on: whoever knows `Orders` does not know `Products` through it. When Pulse reports one, don't just add the line. Ask first whether the two really belong together, or whether an id is enough (`knows: id Payment;`).
+A `knowledge` block says in the same way which others it `knows`: see [Knowledge organization](#knowledge-organization).
 
 **Is the model true?**
 

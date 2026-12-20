@@ -95,7 +95,11 @@ scenarios for "../family-doctor.pulse" {
       Ben -> AskForDrug(Ben, Warfarin) -> Pharmacy
       Pharmacy -> AskForPrescriptions(AskForDrug.patient) -> PrescriptionCentre
       PrescriptionCentre -> ShowPrescriptions([BenWarfarin]) -> Pharmacy
-      new Purchase BenBuysWarfarin by Pharmacy from AskForDrug { patient; drug; }
+      new Purchase BenBuysWarfarin by Pharmacy from AskForDrug {
+        patient;
+        drug;
+        prescription: BenWarfarin;
+      }
       Pharmacy -> SellDrug(BenBuysWarfarin) -> Ben
       Pharmacy -> PrescriptionUsed(BenWarfarin) -> PrescriptionCentre
     }
@@ -128,7 +132,11 @@ scenarios for "../family-doctor.pulse" {
 
       wait 1h;
       Ben -> AskForDrug(Ben, Paracetamol) -> Pharmacy
-      new Purchase BenBuysParacetamol by Pharmacy from AskForDrug { patient; drug; }
+      new Purchase BenBuysParacetamol by Pharmacy from AskForDrug {
+        patient;
+        drug;
+        prescription: none;
+      }
       Pharmacy -> SellDrug(BenBuysParacetamol) -> Ben
       wait 1d;
       HealthInsuranceFund -> SickLeaveExtended(BenLeave) -> Employer

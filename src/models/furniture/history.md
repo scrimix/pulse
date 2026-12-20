@@ -146,6 +146,8 @@ Knowledge blocks say what they know of others since 2026-12-20 (for review). Two
 
 The rest rests on others by its nature, and says so: milling on articles and on what the warehouse reserves, storage on what the robots report.
 
+**Too much about the machines** (2026-12-20). The LLM had added ten functions to the language for this one model, most of them for rules about the floor plan: whether moves follow the map, belts meet, the gantry stays on its rail. The designer: they should be gone or generalized, the use is shallow. The five rules and the functions are gone, also those for what a device is doing: how many orders it has is now state of the device, and a constraint allows one. The rest says the same with what every model has, and the runs did not change. None of the five rules was broken in the scenarios as they are now; only tests broke them, by moving equipment in the layout or sending a robot across the plant.
+
 ## Questions for the designer
 
 - **Does the shield depend on the cargo**, by size or weight? Shipping is only told which cargo it is. If it does, Palletization has to say what the shield must fit.

@@ -2,7 +2,7 @@
 
 import { parseLayout, parseScenarios, parseSystem } from '../language/parser.ts';
 import type { LayoutFile, ScenarioFile, SystemFile } from '../language/ast.ts';
-import { buildModel, type Finding, type Model } from './model.ts';
+import { buildModel, workedOn, type Finding, type Model } from './model.ts';
 
 /** A system with no floor: no equipment and no map. */
 const emptyLayout: LayoutFile = { name: '', instances: [], edges: [], groups: [], places: [] };
@@ -59,22 +59,45 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
     if (seenFrom(path, file.system) !== seenFrom(scenarioFile, scenarios.system)) throw new Error(`${path} plays ${file.system}, another system than ${scenarioFile}`);
     return { file, path };
   });
-  model.findings.push(...neverPlayed(system, model, files, scenarios, scenarioFile));
+  const { all, broken } = scenarioFiles(files, scenarios, scenarioFile);
+  // Whether a cart is worked on is the same in every scenario, also in one where nobody happens to change a cart.
+  const created = kindsIn(all);
+  model.worked = new Set([
+    ...workedOn(model).keys(),
+    ...all.flatMap((file) => {
+      const here = kindsIn([file]);
+      return file.scenarios.flatMap((scenario) => [...workedOn(model, scenario.stories, (name) => here.get(name) ?? created.get(name)).keys()]);
+    }),
+  ]);
+  model.findings.push(...neverPlayed(system, model, all, broken));
   return model;
 }
 
+/** The things that scenarios name, by name → kind. */
+const kindsIn = (files: ScenarioFile[]) => new Map(files.flatMap((file) => file.scenarios).flatMap(({ instances, stories }) => [
+  ...instances, ...stories.flatMap((story) => story.lines).flatMap((line) => (line.l === 'new' ? [line.instance] : [])),
+]).map(({ name, kind }) => [name, kind]));
+
+/** All the scenario files of the system that are there, and the first one that does not parse. */
+function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string): { all: ScenarioFile[]; broken?: string } {
+  const all = [scenarios];
+  let broken: string | undefined;
+  for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && /^\s*scenarios\s+for\b/m.test(text)) {
+    try {
+      const file = parseScenarios(text, name);
+      if (seenFrom(name, file.system) === seenFrom(scenarioFile, scenarios.system)) all.push(file);
+    } catch { broken ??= name; }
+  }
+  return { all, broken };
+}
+
 /** Messages a module lists that no scenario of the system plays: when does this happen? */
-function neverPlayed(system: SystemFile, model: Model, files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string): Finding[] {
+function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], broken?: string): Finding[] {
   const listing = system.decls.flatMap((decl) => (decl.d === 'module' && decl.receives.length + decl.sends.length ? [decl] : []));
   if (!listing.length) return [];
-  const all = [{ file: scenarios, name: scenarioFile }];
-  for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && /^\s*scenarios\s+for\b/m.test(text)) {
-    try { all.push({ file: parseScenarios(text, name), name }); } catch {
-      return [{ kind: 'model', subject: name, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
-    }
-  }
+  if (broken !== undefined) return [{ kind: 'model', subject: broken, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
   const played = { sends: new Set<string>(), receives: new Set<string>() };
-  for (const { file, name } of all) if (seenFrom(name, file.system) === seenFrom(scenarioFile, scenarios.system)) for (const scenario of file.scenarios) for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'message') {
+  for (const file of all) for (const scenario of file.scenarios) for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     played.sends.add(`${line.from} ${line.message}`);
     for (const to of line.to) played.receives.add(`${to} ${line.message}`);
   }

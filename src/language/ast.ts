@@ -16,14 +16,13 @@ export type Expr = (
   | { k: 'unary'; op: '-' | 'not'; e: Expr }
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }
-  | { k: 'prefix'; left: Expr; right: Expr }
   | { k: 'quant'; q: 'forall' | 'exists'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'count'; name: string; place?: string; source: Expr; where?: Expr }
   | { k: 'map'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'let'; name: string; value: Expr; body: Expr }
   | { k: 'if'; cond: Expr; then: Expr; else: Expr }
-  | { k: 'at'; e: Expr; when: Expr }
-  | { k: 'firstTime'; e: Expr }
+  /** `l.status == Closed for 30d`: it has been so without a break for that long. */
+  | { k: 'for'; e: Expr; over: Expr }
   | { k: 'tuple'; items: Expr[] }
   | { k: 'list'; items: Expr[] }
   | { k: 'record'; fields: { name: string; value: Expr }[] }
@@ -55,7 +54,7 @@ export type Step = (
   | { s: 'emit'; message: string; args: { name: string; value: Expr }[] }
 ) & { at: SourceLocation; src: string };
 
-/** What a device or node does by itself: `when condition [after d] => body;` */
+/** What a device or node does by itself: `when condition [after d] do body;` */
 export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at: SourceLocation }
 
 /** `key` marks the field that identifies a record type's values (a spec's article number). */

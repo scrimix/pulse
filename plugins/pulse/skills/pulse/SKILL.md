@@ -143,6 +143,8 @@ To find more, take each message and ask: what if it doesn't come, comes twice, c
 
 **The data formation says what things are.** Beside who tells whom, write down how each thing comes to be and changes: who does it, out of what, because of which message (`new`, `change`). Ask two kinds of questions about it. What is it: who makes it, is it still the same one after a change, the thing itself or only which one? When is it true: whose value of which moment does somebody act on, and can it have changed since? Everything a module has from another is a copy or an id, and whoever makes a thing owns it.
 
+**The knowledge organization says what has to be understood, and by whom.** A `knowledge` block is an area of competence (warehousing, returns, card payments): what you have to understand to do that work or to deal with whoever does it. It often matches a module, and the places where it doesn't are worth a question: shared by several, translated by one, taken care of by nobody. Divide it by the work, not by the entities: what would a new person have to learn? Split where others need only a part, and keep together what changes together. Then say which blocks rest on which (`knows`); often an id is enough, and formulas count too.
+
 1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes. Decisions are *played* in scenarios, as stories made of messages. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.
@@ -287,8 +289,8 @@ Per scenario (`--brief` shortens the trace):
 - `after` starts a story when others are over. Do not type times you worked out from a run.
 - A story's instances come into being with the next message. Declare one outside only if it is really there from the start.
 - Copies are compared exactly. A copy of a continuously changing number drifts at every change, so read drift on numbers with that in mind.
-- Deadlines (`now() >= t.due => …`) are judged at events. A miss shows at the next event, the horizon at the latest.
-- `first time φ` returns a moment. Write `(first time φ).time`.
+- Deadlines (`if now() >= t.due then …`) are judged at events. A miss shows at the next event, the horizon at the latest.
+- `φ for 30d` is true when φ has been true without a break for that long: `if l.status == Closed for 30d then …`. Like every deadline, it is judged at events.
 
 ## When the language falls short
 

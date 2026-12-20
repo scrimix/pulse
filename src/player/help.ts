@@ -203,8 +203,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p>A parcel locker is a wall of boxes with one screen. Enter your code, and the door of your box opens a little by itself and lights up, while the screen shows on a map where it is. Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door too hard. It bounces back and locks before she can take the parcel out.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
-    knows: id Parcel;
-
+    // The box in the courier's hands, and later behind a door.
+    entity Parcel;
     enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
@@ -238,29 +238,31 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
   }
-  knowledge Parcels {
-    knows: id Box;
+  knowledge Deliveries {
+    knows: id Parcel, id Box;
 
     entity Courier;
     entity Customer;
-    entity Parcel {
+    // What the service has written down about a parcel.
+    entity Delivery {
+      parcel: id Parcel;
       customer: id Customer;
       box: id Box?;
       code: Number?;
       status: lifecycle;
     }
-    lifecycle Parcel {
+    lifecycle Delivery {
       OnItsWay -&gt; Waiting on ParcelIsHere;
       Waiting -&gt; PickedUp on ThanksForPickingUp;
     }
-    message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
-    message ThanksForPickingUp { parcel: id Parcel; }
+    message ParcelIsHere { delivery: id Delivery; box: id Box; code: Number; }
+    message ThanksForPickingUp { delivery: id Delivery; }
   }
 
   // Finds a free box for each parcel, opens it for the right code, and keeps track of which parcels are waiting.
   module LockerService {
-    knows: Lockers, Parcels;
-    writes: Parcel;
+    knows: Lockers, Deliveries;
+    writes: Delivery;
     receives: ParcelScanned, CodeEntered, DoorClosed;
     sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
   }
@@ -268,14 +270,15 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   // A parcel that counts as picked up is no longer in its box.
   constraint PickedUpIsGone {
     kind: obligation;
-    formula { forall p in Parcel: p.status == PickedUp =&gt; p.box.inside != p }
+    formula { forall d in Delivery: if d.status == PickedUp then d.box.inside != d.parcel }
   }
 }</pre>
 <pre>scenario DoorBouncesBack {
   run until 3h;
   Courier Carl;
   Customer Ann;
-  Parcel AnnParcel { customer: Ann; }
+  Parcel AnnParcel;
+  Delivery AnnDelivery { parcel: AnnParcel; customer: Ann; }
   Screen Screen1;
   Box Box6;
   Box Box7;
@@ -290,8 +293,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Carl -&gt; putIn(AnnParcel) -&gt; Box7
     Carl -&gt; close() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
-    LockerService -&gt; ParcelIsHere(AnnParcel, Box7, 4821) -&gt; Ann
-    change AnnParcel by LockerService from ParcelIsHere { box; code; }
+    LockerService -&gt; ParcelIsHere(AnnDelivery, Box7, 4821) -&gt; Ann
+    change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
     Ann -&gt; enterCode(4821) -&gt; Screen1
@@ -300,7 +303,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     LockerService -&gt; showOnMap(Box7) -&gt; Screen1
     Ann -&gt; openTooHard() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
-    LockerService -&gt; ThanksForPickingUp(AnnParcel) -&gt; Ann
+    LockerService -&gt; ThanksForPickingUp(AnnDelivery) -&gt; Ann
   }
   story TryAgain after PickUp {
     Ann -&gt; enterCode(4821) -&gt; Screen1
@@ -322,7 +325,7 @@ Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left 
 <p><b>The designer asked:</b> where is the parcel put in? In the next version it was in the box from the start, as if by magic.</p>
 <p><b>The designer said:</b> people do not forget the one parcel they came for. The LLM had let Ann forget it. What really happens: you open such a door too hard, and it bounces back and locks.</p>
 <p><b>The designer said:</b> there are many boxes in a locker, and a step is missing. Some lockers have a keypad on every box, others one large screen. Ours has the screen: the door opens a little by itself and lights up, and a map shows where it is. The LLM had one box, and no word on how Ann gives her code or finds the door.</p>
-<p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann.</p>
+<p><b>Now:</b> the parcel is a thing that is in the box or not, whatever the locker believes. Carl puts it there, and the box and the code come from the message to Ann. What the service believes is written in the delivery, a thing of its own: the first versions had one <i>Parcel</i> for both, so the box in Carl's hands had a code and a status.</p>
 <p>Mistakes in writing the example: <b>missing thing</b> (the parcel); <b>invented thing</b> (the parcel was in the box from the start, and nobody put it there).</p>
 <p><b>Take from it:</b> read each line as a sentence, because "Carl brings Ann" shows that a thing is missing. Ask how the things really behave, such as a door that bounces. Walk through it as the person who stands there: what do I see, what do I touch, how do I know which door? And ask of everything that is there at the start how it got there.</p>
 </details>`,
@@ -377,6 +380,30 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
 <p>None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?</p>`,
   },
   {
+    title: 'Knowledge organization',
+    page: `<p>The data flow says who tells whom, and the data formation how things come to be. The <b>knowledge organization</b> says how the understanding of the domain is divided: what somebody has to understand, and what they can do without.</p>
+<p>A <i>knowledge</i> block is an area of competence, such as warehousing, returns or card payments. It is what you have to understand to do that work, or to deal with whoever does it. The things, states and messages in it are only its words.</p>
+<table>
+<tr><th></th><td><b>What it understands</b></td><td><b>Who needs it</b></td></tr>
+<tr><th><i>Warehousing</i></th><td>how items are held, packed and handed over</td><td>Warehouse does it; Checkout, OrderDesk and ReturnsDesk ask for it</td></tr>
+<tr><th><i>Orders</i></th><td>what the shop has promised to a customer</td><td>Checkout and OrderDesk, who share the work; ReturnsDesk</td></tr>
+<tr><th><i>Paying</i></th><td>asking for money, having it, giving it back</td><td>everybody in the shop who deals with money</td></tr>
+<tr><th><i>CardPayment</i></th><td>how a bank holds money on a card and takes it later</td><td>Payments and the payment provider</td></tr>
+</table>
+<h3>Knowledge and modules</h3>
+<p>They overlap a lot, and that is normal. Warehousing is a competence, and somebody has to be good at it, so there is a warehouse. But <b>the module does the work, and the knowledge is what has to be understood.</b> Checkout is not a warehouse, yet it has to know what it means that items are held.</p>
+<p>Look closer where they don't match:</p>
+<ul><li><b>Several modules work from the same knowledge</b>, such as Checkout and OrderDesk with orders. Are they really two modules?</li><li><b>A module stands between two.</b> Payments understands both what the shop asks for and how cards work. Translating is its job.</li><li><b>Nobody takes care of it</b>, such as the names of illnesses. It may be a vocabulary that everybody shares, or a module is missing.</li><li><b>A module needs nearly all of it.</b> Maybe its work is like that, or the knowledge is divided badly.</li></ul>
+<h3>How to divide it</h3>
+<ol><li><b>Start with the work.</b> What would a new person have to learn to do it? Packing parcels and getting money from a bank are two different trainings, so they are two blocks.</li><li><b>Split where others need only a part.</b> A shop needs to know that the money is secured, not how a bank holds it. That is why <i>Paying</i> and <i>CardPayment</i> are apart. If customers can also pay by invoice one day, orders stay as they are.</li><li><b>Keep together what changes together.</b> If every new rule about returns changes two blocks, the line between them is in the wrong place.</li><li><b>Listen to the words.</b> Where the same word means something else, you are in another area. A return is money owed for the returns desk, and a parcel for the courier.</li><li><b>Place the things last.</b> Each entity, state and message goes where it is understood. A block can be without entities: <i>Paying</i> has only messages.</li></ol>
+<h3>What rests on what</h3>
+<p>One block can need another. You can't explain an order without products, so <i>Orders</i> knows <i>Products</i>. You can explain packing without orders: a warehouse packs a list of items for anybody. The block says it in its first line:</p>
+<pre>knowledge Orders { knows: Products, id Payment; }
+knowledge Warehousing { knows: id Product; }</pre>
+<ul><li><b>Often an id is enough.</b> An order remembers which payment is its own, and needs to know nothing else about it. The payment doesn't know what it is for.</li><li><b>Formulas count too.</b> If the stock is counted from orders, warehousing rests on orders, although no message says so.</li></ul>
+<p>Pulse reports what a block uses without saying so. Nothing is passed on: whoever knows <i>Orders</i> does not know <i>Products</i> through it. Don't just add the missing line, because then the report is gone and the dependency stays. Ask first whether an id is enough, whether something is in the wrong block, or whether the block is really two.</p>`,
+  },
+  {
     title: 'Language',
     page: `<p>Each element makes you answer a question about the real system.</p>
 <table>
@@ -394,7 +421,7 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
 <tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
 <p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as <i>MW</i> added to <i>MWh</i>. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
-<p>An order has products in it, so <i>Orders</i> knows <i>Products</i>. A warehouse packs for anybody, so <i>Warehousing</i> does not know <i>Orders</i>. Pulse reports what a block uses without saying so. Before adding the line, ask whether the two really belong together, or whether an id is enough (<i>knows: id Payment;</i>).</p>
+<p>A <i>knowledge</i> block says in the same way which others it <i>knows</i>: see <b>Knowledge organization</b>.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,

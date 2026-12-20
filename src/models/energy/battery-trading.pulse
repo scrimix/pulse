@@ -399,7 +399,7 @@ system BatteryTrading {
     kind: physical;
     formula {
       forall d in Delivery:
-        d.metered != none => forall c in Connection: d.metered <= c.limit * 15min + 0.01 MWh
+        if d.metered != none then forall c in Connection: d.metered <= c.limit * 15min + 0.01 MWh
     }
   }
 
@@ -429,7 +429,7 @@ system BatteryTrading {
     kind: resource;
     formula {
       forall d in Delivery:
-        now() < d.start + 15min => forall c in Connection: d.sold + d.reserved <= c.limit
+        if now() < d.start + 15min then forall c in Connection: d.sold + d.reserved <= c.limit
     }
   }
 
@@ -439,16 +439,8 @@ system BatteryTrading {
     formula {
       forall d in Delivery:
         let sun = last(map(f in Forecast: f.power))[d.number] in
-        now() <= d.start and sun != none
-        => forall b in Battery:
-            d.sold + d.reserved <= sun + b.canGive
-            or now()
-              <= (
-                  first time (
-                    d.sold + d.reserved > last(map(f in Forecast: f.power))[d.number] + b.canGive
-                  )
-                ).time
-                + 1min
+        if now() <= d.start and sun != none then
+          forall b in Battery: not (d.sold + d.reserved > sun + b.canGive for 1min)
     }
   }
 
@@ -459,7 +451,7 @@ system BatteryTrading {
       forall d in Delivery:
         forall p in ParkPlan:
           let left = p.chargeLeft[d.number] in
-          now() <= d.start and left != none => left >= -0.01 MWh
+          if now() <= d.start and left != none then left >= -0.01 MWh
     }
   }
 }

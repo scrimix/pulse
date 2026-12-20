@@ -46,13 +46,13 @@ describe('Pulse formatter', () => {
   });
 
   test('breaks formulas at operators and keeps a quantifier body together', () => {
-    const source = 'constraint C {\n  formula { forall plan in Plan: plan.pallet.complete => length(plan.pallet.history) == length(plan.expected) and forall c in plan.expected: c.blank == c.part.blank and c.done }\n}\n';
+    const source = 'constraint C {\n  formula { forall plan in Plan: if plan.pallet.complete then length(plan.pallet.history) == length(plan.expected) and forall c in plan.expected: c.blank == c.part.blank and c.done }\n}\n';
     expect(formatPulse(source)).toBe([
       'constraint C {',
       '  formula {',
       '    forall plan in Plan:',
-      '      plan.pallet.complete',
-      '      => length(plan.pallet.history) == length(plan.expected)',
+      '      if plan.pallet.complete then',
+      '        length(plan.pallet.history) == length(plan.expected)',
       '        and forall c in plan.expected: c.blank == c.part.blank and c.done',
       '  }',
       '}',
@@ -60,7 +60,7 @@ describe('Pulse formatter', () => {
     ].join('\n'));
   });
 
-  test('keeps comments, collapses blank runs, and respects a break before =>', () => {
+  test('keeps comments, collapses blank runs, and respects a break before do', () => {
     const source = [
       'device D {',
       '  // first',
@@ -68,8 +68,8 @@ describe('Pulse formatter', () => {
       '',
       '',
       '  when $m.location == entry',
-      '      => $m.done = true;',
-      '  when $m.location == end after 10ms => $m.done = false;',
+      '      do $m.done = true;',
+      '  when $m.location == end after 10ms do $m.done = false;',
       '}',
     ].join('\n');
     expect(formatPulse(source)).toBe([
@@ -78,8 +78,8 @@ describe('Pulse formatter', () => {
       '  speed: Number; // trailing',
       '',
       '  when $m.location == entry',
-      '    => $m.done = true;',
-      '  when $m.location == end after 10ms => $m.done = false;',
+      '    do $m.done = true;',
+      '  when $m.location == end after 10ms do $m.done = false;',
       '}',
       '',
     ].join('\n'));

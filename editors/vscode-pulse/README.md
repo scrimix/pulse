@@ -3,8 +3,8 @@
 Registers `.pulse` files (system, layout and scenario files) as the Pulse language and highlights:
 
 - declarations (`entity`, `node`, `device`, `knowledge`, `module`, `message`, `constraint`, `scenario … extends …`, `action`) with their names
-- stories (`Ann -> PlaceOrder(AnnCart) -> Checkout`), `=>` arrows, `$bindings`, durations (`50ms`, `1.2s`, `4h`)
-- formulas: `forall`, `exists`, `let … in`, `is prefix of`, `first time`, logic, comparisons (`~=`), calls, member access
+- stories (`Ann -> PlaceOrder(AnnCart) -> Checkout`), `$bindings`, durations (`50ms`, `1.2s`, `4h`)
+- formulas: `forall`, `exists`, `let … in`, `for 30d`, logic, comparisons (`~=`), calls, member access
 - PascalCase names (kinds, modules, messages, instances) vs lowercase (fields, nodes, symbols)
 
 The colours are those of the Pulse player, in every theme with "Dark" in its name; other themes use their own. Both come from `src/language/colours.ts`. The grammar only colours a file until the extension has started.

@@ -268,8 +268,7 @@ system Shop {
     kind: obligation;
     formula {
       forall x in Parcel:
-        x.status == OnTheWay
-        => exists p in Payment where p.order == x.order: p.status in [Taken, GivenBack]
+        if x.status == OnTheWay then exists p in Payment where p.order == x.order: p.status in [Taken, GivenBack]
     }
   }
 
@@ -278,7 +277,7 @@ system Shop {
     kind: obligation;
     formula {
       forall o in Order:
-        became(o.status == Accepted) => exists p in Payment where p.order == o: p.status == Held
+        if became(o.status == Accepted) then exists p in Payment where p.order == o: p.status == Held
     }
   }
 
@@ -294,8 +293,7 @@ system Shop {
     formula {
       forall x in Parcel:
         forall s in [Lost, CameBack]:
-          x.status == s and now() >= (first time (x.status == s)).time + 1d
-          => (exists p in Payment where p.order == x.order: p.status == GivenBack)
+          if x.status == s for 1d then (exists p in Payment where p.order == x.order: p.status == GivenBack)
             or (exists r in Return where r.order == x.order: r.status == Refused)
     }
   }

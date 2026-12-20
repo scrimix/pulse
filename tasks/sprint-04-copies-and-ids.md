@@ -2,7 +2,7 @@
 
 **Goal.** The language knows, for every value, whether it is a copy or only which one, who made it and when. Hidden live values are gone, and stale copies, changes by somebody else and reads through an id are found by the compiler or the run, without declarations. The shop is remodelled on it.
 
-**Status.** built 2026-12-18, to be reviewed by the designer; S4.9 to S4.12 are open. All tests pass.
+**Status.** built 2026-12-18, done 2026-12-20. What was decided without the designer is in `docs/design.md` ("Open questions of sprint 4, settled"), for review. All tests pass.
 
 ## What was agreed
 
@@ -42,9 +42,9 @@
 | S4.6 | `reads:` removed; lookups become a request and an answer to the owner. Plain messages first; a short form only if models get noisy | done, plain messages |
 | S4.7 | Stale copies: the static finding and the run finding, in the Problems tab and the text report. The second-look check, `Run.rereads`, `until` and `Run.locks` removed | done |
 | S4.8 | Shop remodelled, one scenario first (`ann-buys`), reviewed by the designer, then the other three. `history.md` says what was wrong and why. **Decision:** what Checkout does with a cart whose prices are old: take them, or ask Catalog and refuse | built, all four scenarios at once; to review. **Decided, for review:** Cara sees her cart again before she orders (the lamp is shown anew), so she pays the new price |
-| S4.9 | Energy, healthcare and furniture under the new rules; each `history.md` notes what changed | partly: converted to the new syntax without changing the design; what the new rules find is pinned in `test/domains.test.ts`, the redesign is open |
-| S4.10 | Player: problem texts for the new errors; data flow and trace show requests to an owner and the copies made | partly: problem texts for "not its own", owner and stale copies; requests to an owner are not shown apart |
-| S4.11 | Help, README, the skill and `AGENTS.md`. Wording agreed with the designer before editing | todo; only made the examples valid (no `reads:`, no field `from`, a scan and a box take the parcel's id) |
-| S4.12 | VS Code extension: highlighting and formatting for what changed, then rebuilt | todo |
+| S4.9 | Energy, healthcare and furniture under the new rules; each `history.md` notes what changed | done: all three redesigned, see each `history.md` |
+| S4.10 | Player: problem texts for the new errors; data flow and trace show requests to an owner and the copies made | done; a request to an owner is not shown apart, since it is a message like any other |
+| S4.11 | Help, README, the skill and `AGENTS.md`. Wording agreed with the designer before editing | done, with a page on knowledge organization |
+| S4.12 | VS Code extension: highlighting and formatting for what changed, then rebuilt | done |
 
 **Order:** S4.1, then S4.2 to S4.5 together with the shop's first scenario (S4.8), since the shop is the case that drives them. Then S4.6, S4.7, the remaining scenarios and models, and the views and texts last.

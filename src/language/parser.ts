@@ -30,9 +30,7 @@ export function parseExpression(source: string, sourceName = '<input>'): Expr {
 /** Units of time, in seconds. A model declares the other units itself. */
 export const timeUnits: Record<string, number> = { ms: 0.001, s: 1, min: 60, h: 3600, d: 86400 };
 /** Words that can follow a number, so they are no units. */
-const notUnits = new Set('and or not in is of where at to over along when on after move wait if then else from every until by outline replica story'.split(' '));
-/** What formulas can call. Any other name in a story is a function of the design, told with its result. */
-const functions = new Set('point now abs floor sum min max distance length distanceToPath pathLength first last became continuous entryOrder actions hops edges nextNode top carried members edge running start'.split(' '));
+const notUnits = new Set('and or not in is of where at to over along when on after for do move wait if then else from every until by outline replica story'.split(' '));
 const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', '~=']);
 
 class Parser {
@@ -459,16 +457,14 @@ class Parser {
     return args;
   }
 
-  /** `when condition [after d] => body` */
+  /** `when condition [after d] do body` */
   private rule(): Rule {
     const start = this.i;
     const at = this.loc();
-    this.noImplies++;
     this.word('when');
     const cond = this.expr();
     const delay = this.optW('after') ? this.expr() : undefined;
-    this.noImplies--;
-    this.punct('=>');
+    this.word('do');
     const body = this.isP('{') ? this.block() : this.step(false);
     this.optP(';');
     return { cond, delay, body, at, src: this.src(start) };
@@ -686,33 +682,22 @@ class Parser {
   // ------------------------------------------------------------ expressions
 
   expr(): Expr {
-    const start = this.i;
-    const left = this.atExpr();
-    if (!this.noImplies && this.optP('=>')) return this.node(start, { k: 'binary', op: '=>', left, right: this.expr() });
-    return left;
+    return this.or();
   }
 
   /** Brackets reset the `in` / `=>` restrictions of the surrounding context. */
   private nested<T>(parse: () => T): T {
-    const saved = [this.noIn, this.noImplies];
+    const saved = this.noIn;
     this.noIn = 0;
-    this.noImplies = 0;
     try {
       return parse();
     } finally {
-      [this.noIn, this.noImplies] = saved;
+      this.noIn = saved;
     }
   }
 
   private node<T extends object>(start: number, value: T): Expr {
     return { ...value, src: this.src(start) } as unknown as Expr;
-  }
-
-  private atExpr(): Expr {
-    const start = this.i;
-    const e = this.or();
-    if (this.optW('at')) return this.node(start, { k: 'at', e, when: this.or() });
-    return e;
   }
 
   private or(): Expr {
@@ -732,11 +717,11 @@ class Parser {
   private not(): Expr {
     const start = this.i;
     if (this.optW('not')) return this.node(start, { k: 'unary', op: 'not', e: this.not() });
-    return this.comparison();
+    const e = this.comparison();
+    return this.optW('for') ? this.node(start, { k: 'for', e, over: this.additive() }) : e;
   }
 
   private noIn = 0;
-  private noImplies = 0;
 
   private comparison(): Expr {
     const start = this.i;
@@ -746,13 +731,7 @@ class Parser {
       this.i++;
       return this.node(start, { k: 'binary', op: token.text as BinaryOp, left, right: this.additive() });
     }
-    if (this.optW('is')) {
-      if (this.optW('prefix')) {
-        this.word('of');
-        return this.node(start, { k: 'prefix', left, right: this.additive() });
-      }
-      return this.node(start, { k: 'is', e: left, type: this.ident() });
-    }
+    if (this.optW('is')) return this.node(start, { k: 'is', e: left, type: this.ident() });
     if (!this.noIn && this.optW('in')) return this.node(start, { k: 'binary', op: 'in', left, right: this.additive() });
     return left;
   }
@@ -874,15 +853,10 @@ class Parser {
         const cond = this.expr();
         this.word('then');
         const then = this.expr();
-        this.word('else');
+        // Without `else` it is a rule: it holds whenever the condition does not.
+        if (!this.optW('else')) return this.node(start, { k: 'binary', op: '=>', left: cond, right: then });
         return this.node(start, { k: 'if', cond, then, else: this.expr() });
       }
-      case 'first':
-        if (this.isW('time', 1)) {
-          this.i += 2;
-          return this.node(start, { k: 'firstTime', e: this.not() });
-        }
-        break;
       case 'count': case 'map': case 'sum':
         if (this.isP('(', 1) && (this.isW('in', 3) || (this.isP(',', 3) && this.isW('in', 5)))) {
           this.i += 2;

@@ -97,6 +97,8 @@ export interface Model {
   /** Where the player draws modules and kinds of people, if the layout has a diagram (percent across, down). */
   places: Map<string, [number, number]>;
   scenario: Scenario;
+  /** `Cart.items`: the fields with copies that a story of any of the system's scenarios changes after the thing is made. */
+  worked: Set<string>;
   findings: Finding[];
 }
 
@@ -125,6 +127,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     nodeGroups: layout.groups ?? [],
     places: new Map(layout.places.map((p) => [p.name, p.at])),
     scenario,
+    worked: new Set(),
     findings: [],
   };
   for (const decl of system.decls) if (decl.d === 'domain') {
@@ -739,11 +742,11 @@ const heardBefore = (before: StoryLine[], message: string, party: string): boole
  * The fields with copies (`Cart.items`) that a story changes after the thing is made: the thing is worked on, and what
  * is in them is used as if it were current. Other changes (an order is told which payment is its own) leave a record a record.
  */
-export function workedOn(model: Model): Map<string, Set<string>> {
+export function workedOn(model: Model, stories = model.scenario.stories, kindOf = (name: string) => instanceKind(model, name)): Map<string, Set<string>> {
   const whole = (type: TypeRef): boolean => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity');
   const found = new Map<string, Set<string>>();
-  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
-    const kind = instanceKind(model, line.change.name);
+  for (const story of stories) for (const line of story.lines) if (line.l === 'change') {
+    const kind = kindOf(line.change.name);
     for (const { name } of kind ? line.change.fields : []) {
       const type = fieldType(model, kind!, name);
       if (type && whole(type)) found.set(`${kind}.${name}`, new Set([...(found.get(`${kind}.${name}`) ?? []), lineOf(story, line.change.loc)]));

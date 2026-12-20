@@ -245,7 +245,7 @@ describe('family doctor: one case, told by two national registers and an employe
   const ben = (patch?: (text: string) => string) => told('healthcare/scenarios/ben-is-ill-for-three-weeks.pulse', 'BenIsIllForThreeWeeks', patch);
 
   /** The family doctor does not heed the warning, and Ben goes to the pharmacy with the prescription. */
-  const warningIgnored = (text: string) => unsent('WithdrawPrescription')(text).replace('TakeThis(Paracetamol)', 'TakeThis(Meloxicam)').replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Meloxicam)');
+  const warningIgnored = (text: string) => unsent('WithdrawPrescription')(text).replace('TakeThis(Paracetamol)', 'TakeThis(Meloxicam)').replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Meloxicam)').replace('prescription: none;', 'prescription: BenMeloxicam;');
 
   test('nothing goes wrong: the employer pays five days, and the fund from the ninth until Ben works again', () => {
     const r = ben();
@@ -260,6 +260,9 @@ describe('family doctor: one case, told by two national registers and an employe
   test('no valid prescription, no sale', () => {
     const r = ben((text) => text.replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Meloxicam)'));
     expect(violated(r)).toContain('SoldOnPrescription/BenBuysParacetamol');
+    // One prescription, two sales.
+    const twice = ben((text) => text.replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Warfarin)').replace('prescription: none;', 'prescription: BenWarfarin;'));
+    expect(violated(twice).sort()).toEqual(['SoldOnPrescription/BenBuysParacetamol', 'SoldOnPrescription/BenBuysWarfarin']);
   });
 
   test('extended only in the doctor\'s own software: the employer finds no sick leave for the third week', () => {
@@ -464,6 +467,13 @@ $&`)
       'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct',
       'Cara -> PlaceOrder(CaraCart, "Cara\'s home") -> Checkout',
     ]);
+  });
+
+  test('whether a cart is worked on does not depend on what else happens in the scenario', () => {
+    // Nobody changes a cart here any more; Ann does in her own scenario.
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => (s.includes('CaraCart') && s.includes('DanCart') ? s.replace(/ *change \w+Cart by [^}]*\}\n/g, '') : s));
+    expect(r.model.scenario.stories.flatMap((x) => x.lines).some((l) => l.l === 'change' && l.change.name.endsWith('Cart'))).toBe(false);
+    expect(r.staleCopies.map((c) => c.who)).toEqual(['Cara']);
   });
 
   test('a shop that takes the order without looking sells at a price that is gone', () => {

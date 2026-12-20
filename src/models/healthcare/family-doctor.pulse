@@ -119,7 +119,12 @@ system FamilyDoctor {
     // Drugs that are dangerous together.
     entity Interaction { drugs: list of id Drug; }
     // What a pharmacy sold, with or without a prescription.
-    entity Purchase { patient: id Patient; drug: id Drug; }
+    entity Purchase {
+      patient: id Patient;
+      drug: id Drug;
+      // The one it was sold on, if the drug needs one.
+      prescription: id Prescription?;
+    }
 
     message Prescribe { patient: id Patient; drug: id Drug; }
     // Shown to the doctor: this drug is dangerous with one the patient was prescribed before.
@@ -261,14 +266,15 @@ system FamilyDoctor {
     }
   }
 
-  // What needs a prescription is sold only with one that is valid.
+  // What needs a prescription is sold on one: the patient's, for that drug, and each only once.
   constraint SoldOnPrescription {
     kind: obligation;
     formula {
       forall a in Purchase:
-        became(a.drug != none) and not a.drug.withoutPrescription
-        => exists p in Prescription where p.patient == a.patient and p.drug == a.drug:
-            p.status == Valid
+        if not a.drug.withoutPrescription then
+          a.prescription.patient == a.patient
+          and a.prescription.drug == a.drug
+          and not exists b in Purchase where b != a: b.prescription == a.prescription
     }
   }
 
@@ -305,10 +311,7 @@ system FamilyDoctor {
     kind: obligation;
     formula {
       forall l in SickLeave:
-        l.status == Closed
-        and l.fundPays > 0
-        and now() >= (first time (l.status == Closed)).time + 30d
-        => exists b in Benefit: b.leave == l
+        if l.status == Closed for 30d and l.fundPays > 0 then exists b in Benefit: b.leave == l
     }
   }
 }

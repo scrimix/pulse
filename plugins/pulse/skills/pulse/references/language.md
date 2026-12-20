@@ -159,7 +159,7 @@ constraint WithinReach {
 }
 constraint AnsweredInTime {
   kind: obligation;
-  formula { forall r in Request: now() >= r.due => r.status == Answered }
+  formula { forall r in Request: if now() >= r.due then r.status == Answered }
 }
 ```
 
@@ -227,7 +227,7 @@ device Conveyor {
   path: Path; speed: Length / s;
   node entry at first(path);                             // the device's own nodes: `belt.entry`
   node end at last(path);
-  when $m.location == entry => {
+  when $m.location == entry do {
     move $m to end along path over pathLength(path) / speed;
     emit Arrived(node: end);
   }
@@ -253,7 +253,7 @@ Whoever moves or changes things in the world is a device, a human operator too. 
 ```pulse
 device Operator {
   action takeAway(from: Location) {
-    forall m in top(from): m.location = none;
+    forall m in Entity where m.location == from: m.location = none;
     emit PartLifted(from: from);
   }
 }
@@ -269,7 +269,7 @@ entity Part located { article: id Article; }             // has a `location`, mo
 entity Stack located carries Part, Shield;               // others can be on it and move with it
 node ShelfSlot;                                          // a kind of place; the instances are in the layout
 node ShieldZone holds many;
-node Source { when $p.location == self => emit PartIn(part: $p); }
+node Source { when $p.location == self do emit PartIn(part: $p); }
 device Arm carries Entity at tool { … }                  // holds what it picked up
 entity StoredPart {
   part: id Part; slot: id ShelfSlot; status: lifecycle;
@@ -289,12 +289,12 @@ layout FurnitureLine {
 }
 ```
 
-Edges are declared, never derived. Use `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)` and `members(node)` in constraints to check moves and geometry. In the diagram, a place can be a module, a kind of person or device, or a single device.
+Edges are declared, never derived. They are for reading and drawing: nothing checks that a move follows them. In the diagram, a place can be a module, a kind of person or device, or a single device.
 
 ## Expressions
 
-Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `x, i in list` in any of these (`i` is the item's place, from 0: `map(s, i in sold: s + called[i])`), `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not`, `if c then e` (a rule: it holds whenever c does not), `in` (a list, or "is inside device"), `is Kind`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `x, i in list` in any of these (`i` is the item's place, from 0: `map(s, i in sold: s + called[i])`), `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
 
-Time literals: `500ms`, `30s`, `15min`, `2h`, `3d`. They are lengths of time; written where a moment is wanted (`at 1d + 4h`, `start: 1d;`), they count from the start of the scenario. In a formula they are never moments. Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
+Time literals: `500ms`, `30s`, `15min`, `2h`, `3d`. They are lengths of time; written where a moment is wanted (`at 1d + 4h`, `start: 1d;`), they count from the start of the scenario. In a formula they are never moments. Time: `now()`; `became(φ)`, true only at the moment φ becomes true (`if became(o.status == Accepted) then o.payment.status == Held`); `φ for 30d`, true when φ has been true without a break for that long (`if l.status == Closed for 30d then exists b in Benefit: b.leave == l`).
 
-Geometry and history: `point(x)`, `distance(a, b)`, `distanceToPath(p, path)`, `pathLength(path)`, `entryOrder(place, Kind)`, `actions(Kind.action)` / `actions(device)`, `running(a)`, `start(a)`, `top(location)`, `carried(device)`, `nextNode(node, device)`, `hops(Kind)`, `edges(Kind)`, `edge(from, to, device)`, `members(node)`.
+Geometry: `point(x)`, `distance(a, b)`, `pathLength(path)`. There are no functions for what a device does: what a rule needs to know is state of the device (`orders = orders + 1;` in its action, and `d.orders <= 1` in the rule). What lies at a place is an ordinary condition: `forall m in Entity where m.location == from: …`.
