@@ -11,7 +11,7 @@ import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { allFiles, furniture, modelFiles, unnoticed, runModel, settled, violated } from './helpers';
+import { allFiles, furniture, modelFiles, unnoticed, runModel, violated } from './helpers';
 
 const models = modelEntries(Object.fromEntries(Object.entries(modelFiles).map(([path, text]) => [path.replace('../src/models/', ''), text])));
 
@@ -167,8 +167,8 @@ describe('views for any model', () => {
 
     test('the knowledge table says how much each module has to know', () => {
       const html = knowledgeTable(runModel('furniture/scenarios/cabinet-is-shipped.pulse'));
-      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 8<br>/g)];
-      expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 5], ['Warehouse', 4], ['Machining', 6], ['Shipping', 3]]);
+      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 9<br>/g)];
+      expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 6], ['Warehouse', 5], ['Machining', 7], ['Shipping', 3]]);
       expect(loads.every((m) => m[2].split('class="on"').length - 1 === Number(m[3]))).toBe(true);
     });
 
@@ -301,9 +301,9 @@ test('the simple examples in the help run as it says, and the README has the sam
     simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scenario} }` } }));
   const [cafe, latte, restaurant, window, locker, parcel] = code;
 
-  expect(settled(play(cafe, latte).model.findings).map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
+  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
   const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replaceAll('OrderPaid', 'MakeDrink').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
-  expect(settled(better.model.findings)).toEqual([]);
+  expect(better.model.findings).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
   expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);
@@ -312,6 +312,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   expect(play(restaurant, window).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Website writes Booking, but FrontDesk already does']);
 
   expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnParcel']);
+  expect(play(locker, parcel).model.findings).toEqual([]);
   // The service never looks into a box: that is the point of the example.
   expect(play(locker, parcel).knowledgeViolations).toEqual([]);
   expect(violated(play(locker, parcel.replace('Ann -> openTooHard() -> Box7', 'Ann -> open() -> Box7\n    Ann -> takeOut() -> Box7\n    Ann -> close() -> Box7')))).toEqual([]);

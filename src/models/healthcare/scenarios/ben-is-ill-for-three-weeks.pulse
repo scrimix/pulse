@@ -1,15 +1,16 @@
 // One case from the first visit to the last payment. Day 1 starts at 0d, day 2 at 1d.
 scenarios for "../family-doctor.pulse" {
-  // Ben's heart beats unevenly. Two things go wrong: a painkiller nobody checks, and days that are paid twice.
+  // Ben's heart beats unevenly. A dangerous painkiller is stopped in time, and he is back at work before his sick leave ends.
   scenario BenIsIllForThreeWeeks {
     run until 60d;
 
     // New on the doctor's list; says things late, or not at all.
     Patient Ben;
-    // Warfarin thins the blood; with ibuprofen it can cause heavy bleeding.
-    Drug Warfarin { withoutPrescription: false; dangerousWith: [Ibuprofen]; }
-    Drug Ibuprofen { withoutPrescription: true; dangerousWith: [Warfarin]; }
-    Drug Paracetamol { withoutPrescription: true; dangerousWith: []; }
+    Drug Warfarin { withoutPrescription: false; }
+    Drug Meloxicam { withoutPrescription: false; }
+    Drug Paracetamol { withoutPrescription: true; }
+    // Warfarin thins the blood; with meloxicam, a painkiller, it can cause heavy bleeding.
+    Interaction HeavyBleeding { drugs: [Warfarin, Meloxicam]; }
 
     Visit InTheQueue { clinic: "a hospital"; specialty: Cardiology; day: 75; patientPays: 20; }
     Visit OutsideTheQueue {
@@ -55,7 +56,7 @@ scenarios for "../family-doctor.pulse" {
         firstDay;
         lastDay;
       }
-      new Benefit BenBenefit by HealthInsuranceFund { leave: BenLeave; }
+      HealthInsuranceFund -> SickLeaveOpened(BenLeave) -> FamilyDoctor
       FamilyDoctor -> StayHome(Ben, 14) -> Ben
 
       wait 1h;
@@ -76,19 +77,24 @@ scenarios for "../family-doctor.pulse" {
     story Day5PaysForSoonerOne at 4d + 18h {
       Ben -> LookForVisit(Cardiology) -> DigitalRegistry
       DigitalRegistry -> OfferVisit(OutsideTheQueue, 10, 120) -> Ben
+      // One referral books one visit.
+      Ben -> CancelVisit(InTheQueue) -> DigitalRegistry
       Ben -> BookVisit(OutsideTheQueue, BenReferral) -> DigitalRegistry
       change OutsideTheQueue by DigitalRegistry from BookVisit { referral; }
-      Ben -> CancelVisit(InTheQueue) -> DigitalRegistry
     }
 
     story Day10Specialist at 9d + 10h {
-      Ben -> ComeToSpecialist(OutsideTheQueue) -> Specialist
+      Ben -> ComeToSpecialist(Ben, OutsideTheQueue) -> Specialist
+      Specialist -> AskForReferral(ComeToSpecialist.patient) -> HealthInformationSystem
+      HealthInformationSystem -> ShowReferral(BenReferral) -> Specialist
       Specialist -> Prescribe(BenReferral.patient, Warfarin) -> PrescriptionCentre
       new Prescription BenWarfarin by PrescriptionCentre from Prescribe { patient; drug; }
       Specialist -> TakeThis(Warfarin) -> Ben
 
       wait 1h;
       Ben -> AskForDrug(Ben, Warfarin) -> Pharmacy
+      Pharmacy -> AskForPrescriptions(AskForDrug.patient) -> PrescriptionCentre
+      PrescriptionCentre -> ShowPrescriptions([BenWarfarin]) -> Pharmacy
       new Purchase BenBuysWarfarin by Pharmacy from AskForDrug { patient; drug; }
       Pharmacy -> SellDrug(BenBuysWarfarin) -> Ben
       Pharmacy -> PrescriptionUsed(BenWarfarin) -> PrescriptionCentre
@@ -114,16 +120,18 @@ scenarios for "../family-doctor.pulse" {
       Ben -> ChangeAbsence(BenAbsence, 21) -> Employer
       change BenAbsence by Employer from ChangeAbsence { lastDay; }
 
-      FamilyDoctor -> Prescribe(Ben, Ibuprofen) -> PrescriptionCentre
-      new Prescription BenIbuprofen by PrescriptionCentre from Prescribe { patient; drug; }
-      PrescriptionCentre -> InteractionWarning(BenIbuprofen, Warfarin) -> FamilyDoctor
-      FamilyDoctor -> WithdrawPrescription(BenIbuprofen) -> PrescriptionCentre
+      FamilyDoctor -> Prescribe(Ben, Meloxicam) -> PrescriptionCentre
+      new Prescription BenMeloxicam by PrescriptionCentre from Prescribe { patient; drug; }
+      PrescriptionCentre -> InteractionWarning(BenMeloxicam, Warfarin) -> FamilyDoctor
+      FamilyDoctor -> WithdrawPrescription(BenMeloxicam) -> PrescriptionCentre
       FamilyDoctor -> TakeThis(Paracetamol) -> Ben
 
       wait 1h;
       Ben -> AskForDrug(Ben, Paracetamol) -> Pharmacy
       new Purchase BenBuysParacetamol by Pharmacy from AskForDrug { patient; drug; }
       Pharmacy -> SellDrug(BenBuysParacetamol) -> Ben
+      wait 1d;
+      HealthInsuranceFund -> SickLeaveExtended(BenLeave) -> Employer
     }
 
     // The answer waits in the system until the family doctor opens it on day 21.
@@ -136,15 +144,7 @@ scenarios for "../family-doctor.pulse" {
       change BenReferral by HealthInformationSystem from AnswerReferral { illness; answer; }
     }
 
-    // Goes wrong: ibuprofen needs no prescription, so nothing compares it with the warfarin.
-    story Day17BackStillHurts at 16d + 18h {
-      Pharmacy -> ShowDrug(Ibuprofen) -> Ben
-      Ben -> AskForDrug(Ben, Ibuprofen) -> Pharmacy
-      new Purchase BenBuysIbuprofen by Pharmacy from AskForDrug { patient; drug; }
-      Pharmacy -> SellDrug(BenBuysIbuprofen) -> Ben
-    }
-
-    // Goes wrong: Ben works again from day 19, and tells only the employer.
+    // Ben works again from day 19; the doctor and the fund do not know.
     story Day18GoesBackToWork at 17d + 16h {
       Ben -> ChangeAbsence(BenAbsence, 18) -> Employer
       change BenAbsence by Employer from ChangeAbsence { lastDay; }
@@ -161,6 +161,8 @@ scenarios for "../family-doctor.pulse" {
 
       wait 1h;
       Ben -> ComeToDoctor(BenLastVisit) -> FamilyDoctor
+      FamilyDoctor -> AskForReferral(Ben) -> HealthInformationSystem
+      HealthInformationSystem -> ShowReferral(BenReferral) -> FamilyDoctor
       FamilyDoctor -> ConfirmDiagnosis(BenHeart) -> Ben
       FamilyDoctor -> RuleOut(BenAsthma, BenReferral.answer) -> Ben
       FamilyDoctor -> CloseSickLeave(BenLeave, 21) -> HealthInsuranceFund
@@ -171,11 +173,15 @@ scenarios for "../family-doctor.pulse" {
       HealthInsuranceFund -> SickLeaveClosed(BenLeave) -> Employer
       wait 2d;
       Employer -> PaySickDays(BenLeave, BenLeave.employerPays) -> Ben
-      Employer -> AddWage(BenLeave, 1800) -> HealthInsuranceFund
-      change BenBenefit by HealthInsuranceFund from AddWage { wage; }
+      // The employer is the only one who knows of day 19, and says so.
+      Employer -> AddEmployerData(BenLeave, 1800, 19) -> HealthInsuranceFund
+      change BenLeave by HealthInsuranceFund from AddEmployerData { wage; workedFrom; }
       wait 3d;
-      HealthInsuranceFund -> PayBenefit(BenBenefit, BenLeave.fundPays) -> Ben
-      change BenBenefit by HealthInsuranceFund from PayBenefit { days; }
+      HealthInsuranceFund -> PayBenefit(BenLeave, BenLeave.fundPays) -> Ben
+      new Benefit BenBenefit by HealthInsuranceFund from PayBenefit {
+        leave;
+        days: PayBenefit.paidDays;
+      }
     }
   }
 }

@@ -46,16 +46,14 @@ describe('a knowledge block says what it knows of others', () => {
   });
 });
 
-/** Not gone over yet with the designer: each is a boundary to draw, or a `knows` to say. */
-test('what the models use without saying so', () => {
+test('the models use nothing without saying so', () => {
   const open = (path: string) => {
     const folder = `../src/models/${path.slice(0, path.lastIndexOf('/') + 1)}`;
     const files = besides(modelFiles, folder);
     return compile({ scenarioFile: path.slice(path.lastIndexOf('/') + 1), files }).findings.filter((f) => f.kind === 'indirect').map((f) => `${f.subject}: ${f.detail.match(/^does not know (.*), but/)![1]}`);
   };
   expect(open('shop/scenarios/last-lamp.pulse')).toEqual([]);
-  expect(open('energy/scenarios/summer-day-goes-wrong.pulse')).toEqual([
-    'Park: Reserves', 'Planning: Park', 'Planning: Reserves', 'BalancePlans: Trading',
-    'Delivering: Park', 'Delivering: BalancePlans', 'Delivering: Reserves', 'Settling: Delivering', 'Settling: Reserves',
-  ]);
+  expect(open('furniture/scenarios/cabinet-is-shipped.pulse')).toEqual([]);
+  expect(open('healthcare/scenarios/ben-is-ill-for-three-weeks.pulse')).toEqual([]);
+  expect(open('energy/scenarios/summer-day-goes-wrong.pulse')).toEqual([]);
 });

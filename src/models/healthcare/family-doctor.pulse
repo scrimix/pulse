@@ -7,18 +7,26 @@ system FamilyDoctor {
 
   // ------------------------------------------------------------------ what there is to know
 
-  // Drugs, and which of them are dangerous together.
+  // What may be sold, and how.
   knowledge Medicines {
     entity Drug {
       // Sold to anybody who asks.
       withoutPrescription: Bool;
-      dangerousWith: list of Drug;
     }
+  }
+
+  knowledge Illnesses {
+    enum Illness { Asthma, AtrialFibrillation }
+  }
+
+  knowledge Specialties {
+    enum Specialty { Cardiology }
   }
 
   // Who the patients are, and what is written down about them.
   knowledge Patients {
-    enum Illness { Asthma, AtrialFibrillation }
+    knows: Illnesses;
+
     entity Patient;
     // Opened when a patient joins the doctor's list.
     entity PatientRecord { patient: id Patient; address: Text; }
@@ -51,6 +59,8 @@ system FamilyDoctor {
 
   // A referral names a specialty, not a specialist: the patient finds one.
   knowledge Referrals {
+    knows: Illnesses, Specialties, id Patient;
+
     entity Referral {
       patient: id Patient;
       specialty: Specialty;
@@ -63,12 +73,16 @@ system FamilyDoctor {
 
     message WriteReferral { patient: id Patient; specialty: Specialty; question: Text; }
     message GiveReferral { referral: id Referral; specialty: Specialty; }
+    // By the patient's id code, whoever wrote it.
+    message AskForReferral { patient: id Patient; }
+    message ShowReferral { referral: Referral; }
     message AnswerReferral { referral: id Referral; illness: Illness; answer: Text; }
   }
 
   // Specialists' free times: in the queue for a small fee, or sooner at the patient's own cost.
   knowledge Visits {
-    enum Specialty { Cardiology }
+    knows: Specialties, id Referral, id Patient;
+
     entity Visit {
       clinic: Text;
       specialty: Specialty;
@@ -86,11 +100,13 @@ system FamilyDoctor {
     message OfferVisit { visit: id Visit; day: Number; patientPays: EUR; }
     message BookVisit { visit: id Visit; referral: id Referral; }
     message CancelVisit { visit: id Visit; }
-    message ComeToSpecialist { visit: id Visit; }
+    message ComeToSpecialist { patient: id Patient; visit: id Visit; }
   }
 
   // Digital prescriptions: written by a doctor, found by any pharmacy.
   knowledge Prescriptions {
+    knows: id Patient, id Drug;
+
     entity Prescription {
       patient: id Patient;
       drug: id Drug;
@@ -100,6 +116,8 @@ system FamilyDoctor {
       Valid -> Bought on PrescriptionUsed;
       Valid -> Withdrawn on WithdrawPrescription;
     }
+    // Drugs that are dangerous together.
+    entity Interaction { drugs: list of id Drug; }
     // What a pharmacy sold, with or without a prescription.
     entity Purchase { patient: id Patient; drug: id Drug; }
 
@@ -108,15 +126,18 @@ system FamilyDoctor {
     message InteractionWarning { prescription: id Prescription; with: id Drug; }
     message WithdrawPrescription { prescription: id Prescription; }
     message TakeThis { drug: id Drug; }
-    // What needs no prescription stands on the shelf.
-    message ShowDrug { drug: id Drug; }
     message AskForDrug { patient: id Patient; drug: id Drug; }
+    // By the patient's id code: what can still be bought.
+    message AskForPrescriptions { patient: id Patient; }
+    message ShowPrescriptions { prescriptions: list of Prescription; }
     message SellDrug { purchase: id Purchase; }
     message PrescriptionUsed { prescription: id Prescription; }
   }
 
   // Who is off work from when until when, but not why, and who pays for which days.
   knowledge SickLeaves {
+    knows: id Patient;
+
     // Days are counted from the start of the story.
     entity SickLeave {
       patient: id Patient;
@@ -124,8 +145,12 @@ system FamilyDoctor {
       // While it is open, the day the doctor expects it to end.
       lastDay: Number;
       status: lifecycle;
+      // What the employer adds when it is closed; without the wage the fund cannot pay.
+      wage: EUR?;
+      // The first day worked again, if that was before the last day.
+      workedFrom: Number?;
       // The first three days nobody pays, the employer pays the next five, the fund the rest.
-      days: Number = lastDay - firstDay + 1;
+      days: Number = (if workedFrom == none then lastDay else workedFrom - 1) - firstDay + 1;
       employerPays: Number = max(0, min(days, 8) - 3);
       fundPays: Number = max(0, days - 8);
     }
@@ -137,59 +162,57 @@ system FamilyDoctor {
       firstDay: Number;
       lastDay: Number;
     }
-    // What the fund owes for one sick leave.
-    entity Benefit {
-      leave: id SickLeave;
-      // What the employer adds; without it the fund cannot pay.
-      wage: EUR?;
-      days: Number?;
-    }
+    // What the fund paid for one sick leave.
+    entity Benefit { leave: id SickLeave; days: Number; }
 
     message OpenSickLeave { patient: id Patient; firstDay: Number; lastDay: Number; }
     message ExtendSickLeave { leave: id SickLeave; lastDay: Number; }
     message CloseSickLeave { leave: id SickLeave; lastDay: Number; }
     message StayHome { patient: id Patient; until: Number; }
-    // Sent the day after; the employer then looks the sick leave up.
-    message SickLeaveOpened { leave: id SickLeave; }
-    message SickLeaveClosed { leave: id SickLeave; }
+    // To the doctor at once, to the employer the day after. The employer sees the days, not the illness.
+    message SickLeaveOpened { leave: SickLeave; }
+    message SickLeaveExtended { leave: SickLeave; }
+    message SickLeaveClosed { leave: SickLeave; }
 
     message RegisterAbsence { patient: id Patient; firstDay: Number; lastDay: Number; }
     message ChangeAbsence { absence: id Absence; lastDay: Number; }
 
     message PaySickDays { leave: id SickLeave; paidDays: Number; }
-    message AddWage { leave: id SickLeave; wage: EUR; }
-    message PayBenefit { benefit: id Benefit; days: Number; }
+    message AddEmployerData { leave: id SickLeave; wage: EUR; workedFrom: Number?; }
+    message PayBenefit { leave: id SickLeave; paidDays: Number; }
   }
 
   // ------------------------------------------------------------------ who knows it, and whose data it is
 
   // Keeps patients' records, prescribes, and decides on sick leave.
   module FamilyDoctor {
-    knows: Medicines, Patients, Referrals, Visits, Prescriptions, SickLeaves;
+    knows: Medicines, Illnesses, Specialties, Patients, Referrals, Prescriptions, SickLeaves;
     writes: PatientRecord, DoctorVisit, Diagnosis;
-    receives: JoinList, AskForVisit, ComeToDoctor, InteractionWarning;
+    receives: JoinList, AskForVisit, ComeToDoctor, SickLeaveOpened, InteractionWarning,
+      ShowReferral;
     sends: Joined, ConfirmVisit, TellSuspicion, WriteReferral, GiveReferral, OpenSickLeave,
       StayHome, ExtendSickLeave, Prescribe, WithdrawPrescription, TakeThis, ConfirmDiagnosis,
-      RuleOut, CloseSickLeave;
+      RuleOut, CloseSickLeave, AskForReferral;
   }
 
   // Whichever specialist the patient booked: opens the referral, prescribes, and answers the referral later.
   module Specialist {
-    knows: Medicines, Patients, Referrals, Visits, Prescriptions;
-    receives: ComeToSpecialist;
-    sends: Prescribe, TakeThis, AnswerReferral;
+    knows: Medicines, Illnesses, Specialties, Referrals, Visits, Prescriptions, id Patient;
+    receives: ComeToSpecialist, ShowReferral;
+    sends: AskForReferral, Prescribe, TakeThis, AnswerReferral;
   }
 
   // Keeps referrals and their answers for the whole country; a doctor has to look there.
   module HealthInformationSystem {
-    knows: Patients, Referrals, Visits;
+    knows: Illnesses, Specialties, Referrals, id Patient;
     writes: Referral;
-    receives: WriteReferral, AnswerReferral;
+    receives: WriteReferral, AskForReferral, AnswerReferral;
+    sends: ShowReferral;
   }
 
   // Shows the free times of clinics, and books them; sees no illness.
   module DigitalRegistry {
-    knows: Visits, id Referral;
+    knows: Specialties, Visits, id Referral, id Patient;
     writes: Visit;
     receives: LookForVisit, BookVisit, CancelVisit;
     sends: OfferVisit;
@@ -198,33 +221,33 @@ system FamilyDoctor {
   // Keeps every digital prescription in the country, and warns about drugs that are dangerous together.
   module PrescriptionCentre {
     knows: Medicines, Prescriptions, id Patient;
-    writes: Drug, Prescription;
-    receives: Prescribe, PrescriptionUsed, WithdrawPrescription;
-    sends: InteractionWarning;
+    writes: Drug, Prescription, Interaction;
+    receives: Prescribe, AskForPrescriptions, PrescriptionUsed, WithdrawPrescription;
+    sends: InteractionWarning, ShowPrescriptions;
   }
 
   // The national health insurer: keeps every sick leave, and pays from the ninth day.
   module HealthInsuranceFund {
     knows: SickLeaves, id Patient;
     writes: SickLeave, Benefit;
-    receives: OpenSickLeave, ExtendSickLeave, CloseSickLeave, AddWage;
-    sends: SickLeaveOpened, SickLeaveClosed, PayBenefit;
+    receives: OpenSickLeave, ExtendSickLeave, CloseSickLeave, AddEmployerData;
+    sends: SickLeaveOpened, SickLeaveExtended, SickLeaveClosed, PayBenefit;
   }
 
   // Finds the prescription by the patient's id card, and sells the drug.
   module Pharmacy {
     knows: Medicines, Prescriptions, id Patient;
     writes: Purchase;
-    receives: AskForDrug;
-    sends: ShowDrug, SellDrug, PrescriptionUsed;
+    receives: AskForDrug, ShowPrescriptions;
+    sends: AskForPrescriptions, SellDrug, PrescriptionUsed;
   }
 
   // Has a list of absences of its own, and sees its employees' sick leaves at the fund, without the illness.
   module Employer {
     knows: SickLeaves, id Patient;
     writes: Absence;
-    receives: RegisterAbsence, SickLeaveOpened, ChangeAbsence, SickLeaveClosed;
-    sends: PaySickDays, AddWage;
+    receives: RegisterAbsence, SickLeaveOpened, SickLeaveExtended, ChangeAbsence, SickLeaveClosed;
+    sends: PaySickDays, AddEmployerData;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first
@@ -234,7 +257,18 @@ system FamilyDoctor {
     kind: quality;
     formula {
       forall a in Purchase:
-        not exists b in Purchase where b.patient == a.patient: a.drug in b.drug.dangerousWith
+        not exists b in Purchase where b.patient == a.patient: b.drug != a.drug and exists i in Interaction: a.drug in i.drugs and b.drug in i.drugs
+    }
+  }
+
+  // What needs a prescription is sold only with one that is valid.
+  constraint SoldOnPrescription {
+    kind: obligation;
+    formula {
+      forall a in Purchase:
+        became(a.drug != none) and not a.drug.withoutPrescription
+        => exists p in Prescription where p.patient == a.patient and p.drug == a.drug:
+            p.status == Valid
     }
   }
 
@@ -251,7 +285,7 @@ system FamilyDoctor {
   constraint NoBenefitForWorkedDays {
     kind: obligation;
     formula {
-      forall b in Benefit where b.days != none:
+      forall b in Benefit:
         forall a in Absence where a.patient == b.leave.patient:
           b.days <= max(0, a.lastDay - a.firstDay + 1 - 8)
     }
@@ -270,11 +304,11 @@ system FamilyDoctor {
   constraint BenefitIsPaid {
     kind: obligation;
     formula {
-      forall b in Benefit:
-        b.leave.status == Closed
-        and b.leave.fundPays > 0
-        and now() >= (first time (b.leave.status == Closed)).time + 30d
-        => b.days != none
+      forall l in SickLeave:
+        l.status == Closed
+        and l.fundPays > 0
+        and now() >= (first time (l.status == Closed)).time + 30d
+        => exists b in Benefit: b.leave == l
     }
   }
 }

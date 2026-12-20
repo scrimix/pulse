@@ -151,7 +151,7 @@ Left out on purpose: an extension is on paper a second certificate that follows 
 
 Sources: [digital referral](https://tervisekassa.ee/en/people/health-care-services/digital-referral), [seeing a specialist (Estonian)](https://www.terviseportaal.ee/arstiabi/eriarstiabi), [visit fees](https://tervisekassa.ee/en/people/service-fees-and-co-payments), [paid times in the registry (Estonian)](https://www.err.ee/1609439759/digiregistratuur-suunab-patsienti-tasulist-arstiaega-valima), [sickness benefit](https://tervisekassa.ee/en/people/benefits-provided-health-insurance-fund/sickness-benefit), [what the employer does](https://tervisekassa.ee/en/employers/benefit-temporary-incapacity-work/transfer-data-certificate-incapacity-work), [digital prescription](https://www.haigekassa.ee/en/people/digital-prescription), [interaction check](https://tervisekassa.ee/en/node/166395/clinical-decision-supports/drug-interaction-decision-support), [questions from family doctors, 2026 (Estonian)](https://tervisekassa.ee/sites/default/files/26.02.2026_perearstide_infotunni_kusimuste_vastused_tvl-ide_kohta.docx).
 
-## Under copies and ids (2026-12-18, not redesigned yet)
+## Under copies and ids (2026-12-18)
 
 Moved to the rules of sprint 4 without changing the design: confirming a visit, extending or closing a sick leave and the other changes are now `change` lines, and `reads:` is gone. Before, the doctor, the specialist and the pharmacy looked things up in the national registers; now nobody tells them, and the run says so (pinned in `test/domains.test.ts`):
 - the family doctor names Ben's sick leave, and reads the specialist's answer in the referral;
@@ -161,3 +161,36 @@ Moved to the rules of sprint 4 without changing the design: confirming a visit, 
 
 In Estonia these are looked up in the health information system and the fund's portal. Whether that is a request and its answer, or a copy that is sent, is for the designer.
 
+## Sketch 6: a register answers when asked (2026-12-20, for review)
+
+**Fix for the list above:** whoever looks something up asks for it by the patient, and gets a copy (`AskForReferral`, `AskForPrescriptions`). The fund tells the doctor which sick leave it has opened, and sends the employer the sick leave itself. The employer counts its days from that.
+
+Reading the sources for this showed more that was wrong:
+
+- **The overpaid days.** The model said that nobody can compare the two lists. But the form in which the employer states the wage also has "no right to benefit: worked during the sick leave, from, until" ([guide for employers, 2025](https://tervisekassa.ee/sites/default/files/TVH/tvl_taiendamise_juhend_tooandjale_02.07.25.pdf), 2 and 2.4). The sketch had listed this as an open question. **Fix:** `AddEmployerData` has `workedFrom`. The employer fills it in, and the fund pays 10 days. Left empty, it pays 13 (in the tests): nobody else knows.
+- **The employer and the extension.** The employer is also told the day after an open sick leave is changed (the same guide, 4). So on day 18 the employer knows both that the sick leave runs to day 21 and that Ben is back. **Fix:** `SickLeaveExtended`.
+- **Two visits with one referral.** Since 2019 one referral books one visit ([ERR](https://www.err.ee/968401/valedate-nappude-aeg-tervishoius-saab-labi)). **Fix:** Ben gives up his place in the queue before he books the paid visit.
+
+Knowledge blocks now say what they know of others:
+- What is dangerous together was a field of `Drug`, known to everybody who knows drugs. Now it is an `Interaction`, and only the Prescription Centre has them.
+- `Illness` and `Specialty` are blocks of their own. Before, the Health Information System knew the family doctor's records because of the first, and the clinics' free times because of the second.
+
+A `Benefit` is made when it is paid. Until then it was an empty record from day 1.
+
+Assumptions not found in the sources, to check:
+- That a specialist finds the referral by the patient's id code. For prescriptions the sources say so.
+- That the family doctor is not told when the answer to an ordinary referral is there. For e-consultations it is sent to the doctor through the Health Information System.
+- That meloxicam needs a prescription in Estonia. It does in Poland and Croatia; no Estonian page was found that says it.
+- That the rule of one visit for one referral still holds, and that it counts for a paid visit.
+
+### Corrected: a painkiller that needs a prescription
+
+Until now Ben bought ibuprofen on day 17 without a prescription, and nothing compared it with the warfarin. That was the main thing that went wrong in the case.
+
+**Designer:** there are drugs that need a prescription, and without a document and a prescription they are not sold; if ibuprofen needs none, why pick it?
+
+**Wrong:** the LLM had picked the one kind of drug that goes around the whole system of prescriptions, to have something fail. It even added a module, `MedicinesAgency`, so that the pharmacy would know of it.
+
+**Fix:** the painkiller is meloxicam, which needs a prescription and is dangerous with warfarin ([product summary, Estonian](https://www.kliinik.ee/static/ravimid/SPC/SPC_1140680.pdf)). The second purchase and the module are gone. `SoldOnPrescription` says that nothing that needs a prescription is sold without a valid one. The system works here: the Prescription Centre warns, and the doctor withdraws the prescription. Nothing goes wrong in the case any more; what can go wrong is in the tests.
+
+What it shows: the warning to the doctor is the only thing between Ben and both drugs. If the doctor does not heed it, the prescription stays valid and the pharmacy sells the drug (in the tests).

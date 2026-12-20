@@ -2,7 +2,7 @@ import { compile } from '../src/core/compile';
 import type { Finding } from '../src/core/model';
 import { simulate, type Run } from '../src/core/runtime';
 import { besides } from '../src/player/models';
-/** What knowledge blocks use without saying that they know it: still to be gone over in the models and examples, and pinned in boundaries.test.ts. */
+/** The old shop in test/models is from before knowledge blocks said what they know of others; that is not what its tests are about. */
 export const settled = (findings: Finding[]) => findings.filter((f) => f.kind !== 'indirect');
 
 /** `Constraint/key` for every violation, in order of appearance. */
@@ -25,7 +25,7 @@ export function runModel(scenarioPath: string, scenario?: string, patch?: (sourc
   const scenarioFile = path.slice(folder.length);
   const files = Object.fromEntries(Object.entries(besides(allFiles, folder)).map(([name, source]) => [name, patch ? patch(source) : source]));
   const model = compile({ scenarioFile, files }, scenario);
-  model.findings = settled(model.findings);
+  if (scenarioPath.startsWith('shop-cases/')) model.findings = settled(model.findings);
   if (patch) model.findings = model.findings.filter((f) => !f.detail.endsWith('which no scenario plays'));
   return simulate(model);
 }

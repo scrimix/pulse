@@ -31,16 +31,22 @@ system FurnitureLine {
 
   // Which articles make a piece of furniture.
   knowledge FurnitureSets {
+    knows: Parts;
+
     entity FurnitureSet { articles: list of id Article; }
 
     message GetSet { set: id FurnitureSet; }
     message SetContents { set: id FurnitureSet; articles: list of Article; }
   }
 
+  // Two sides, each with its own racks, CNC line and zones; the central belts are between them.
+  knowledge Plant {
+    enum PlantSide { upper, lower }
+  }
+
   // What moves things. It knows places, never what it moves.
   knowledge Moving {
-    // Each has its own racks, CNC line and zones; the central belts are between them.
-    enum PlantSide { upper, lower }
+    knows: PlantStop;
 
     // What is put on its entry rides to the end and waits there.
     device Conveyor {
@@ -115,6 +121,8 @@ system FurnitureLine {
 
   // Which part is in which slot, and who asked for it.
   knowledge Storage {
+    knows: Parts, Plant, Moving, id PartRequest;
+
     node ShelfSlot;
 
     // The warehouse's own record of a part: it sees no shelf, only what its robots report.
@@ -142,6 +150,8 @@ system FurnitureLine {
 
   // Machines that mill a layout into a part on its way through.
   knowledge Milling {
+    knows: Parts, Plant, Storage, id Cargo;
+
     device CncLine {
       path: Path;
       speed: cm / s;
@@ -203,7 +213,11 @@ system FurnitureLine {
 
   // What is to be stacked, and how far it is.
   knowledge Packing {
+    knows: Parts, Plant, id FurnitureSet;
+
     node PalletizationZone;
+    // Lies under the parts, so that the stack can be moved.
+    entity Shield located;
     // What really lies in a zone, whatever was planned for it.
     entity Stack located carries Part, Shield;
 
@@ -236,7 +250,8 @@ system FurnitureLine {
 
   // Shields under stacks, and stacks on their way out.
   knowledge Dispatch {
-    entity Shield located;
+    knows: Packing;
+
     // One cargo on its way out: on which stack, and how far it is.
     entity Shipment {
       cargo: id Cargo;
@@ -310,7 +325,7 @@ system FurnitureLine {
 
   // Works out each cargo, its part sequence, side and zone, stacks the parts one by one, and splits a cargo that cannot go on.
   module Palletization {
-    knows: Parts, FurnitureSets, Moving, Packing, PlantStop;
+    knows: Parts, FurnitureSets, Plant, Moving, Packing, PlantStop;
     writes: Cargo;
     receives: SetContents, PartsAreIn, ShieldInPlace, PartMilled, TransferDone, Ready, PartFailed,
       DeviceFailed, PlantRestarted;
@@ -319,7 +334,7 @@ system FurnitureLine {
 
   // Chooses a slot and a robot for each part, reserves parts and brings them out.
   module Warehouse {
-    knows: Parts, Moving, Storage, PlantStop, id PartRequest;
+    knows: Parts, Plant, Moving, Storage, PlantStop, id PartRequest;
     writes: StoredPart;
     receives: RequestPart, PartIn, Arrived, TransferDone, Ready, Deliver, PartLifted, PartPut,
       PartComesBack, DeviceFailed, PlantRestarted;
@@ -328,7 +343,7 @@ system FurnitureLine {
 
   // Gets the parts of a cargo from the warehouse, and keeps the CNC lines fed and loaded.
   module Machining {
-    knows: Parts, Moving, Storage, Milling, Packing, PlantStop, id FurnitureSet;
+    knows: Parts, Plant, Moving, Storage, Milling, Packing, PlantStop, id FurnitureSet;
     writes: PartRequest;
     receives: MillParts, PartReserved, StartMilling, TakenIn, Milled, JobFailed, CargoSplit,
       DeviceFailed, PlantRestarted;

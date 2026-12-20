@@ -140,6 +140,12 @@ What the runs show:
 
 Moved to the rules of sprint 4: a part that is reserved or fails now changes the request and the cargo in a `change` line, things made from a message copy its fields (`{ ...PartIn; slot: R1S1; }`), and `reads:` is gone. The new rules find nothing in it: Palletization is sent the articles whole and passes those copies on to Machining.
 
+Knowledge blocks say what they know of others since 2026-12-20 (for review). Two borders were wrong:
+- `Packing` and `Dispatch` each needed the other: a stack holds a shield, and a shipment follows a cargo. The shield is now part of `Packing`, since parts are stacked on it. `Dispatch` knows `Packing`, and not the other way round.
+- The two sides of the plant were defined in `Moving`, so whoever spoke of a side had to know belts and robots. They are a block of their own, `Plant`.
+
+The rest rests on others by its nature, and says so: milling on articles and on what the warehouse reserves, storage on what the robots report.
+
 ## Questions for the designer
 
 - **Does the shield depend on the cargo**, by size or weight? Shipping is only told which cargo it is. If it does, Palletization has to say what the shield must fit.

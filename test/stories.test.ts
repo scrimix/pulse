@@ -104,9 +104,9 @@ describe('stories', () => {
   test('who knows a part of the domain knows what it speaks of, also when nothing of it is sent', () => {
     const shop = (from: string, to: string) => findings(runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace(from, to)));
     // Payments and the payment provider have nothing to do with orders, and the delivery company neither.
-    expect(shop('entity Payment {', 'entity Payment { order: id Order?;')).toEqual(['must know id Order: CardPayment speaks of it (Payment)', 'must know id Order: CardPayment speaks of it (Payment), writes Payment.order']);
+    expect(shop('entity Payment {', 'entity Payment { order: id Order?;')).toEqual(['must know id Order: CardPayment speaks of it (Payment)', 'must know id Order: CardPayment speaks of it (Payment), writes Payment.order', 'does not know id Order, but uses it: Payment.order']);
     expect(shop('message MoneyHeld { payment: id Payment; }', 'message MoneyHeld { order: id Order; }')).toContainEqual(expect.stringMatching(/^must know id Order: .*CardPayment speaks of it \(MoneyHeld\)/));
-    expect(shop('entity Parcel { address: Text;', 'entity Parcel { order: id Order; address: Text;')).toEqual(['AnnParcel has no order: give it one, or put a ? after its type if it can be missing', 'must know id Order: Delivery speaks of it (Parcel)', 'must know id Order: Delivery speaks of it (Parcel), writes Parcel.order']);
+    expect(shop('entity Parcel { address: Text;', 'entity Parcel { order: id Order; address: Text;')).toEqual(['AnnParcel has no order: give it one, or put a ? after its type if it can be missing', 'must know id Order: Delivery speaks of it (Parcel)', 'must know id Order: Delivery speaks of it (Parcel), writes Parcel.order', 'does not know id Order, but uses it: Parcel.order']);
   });
 
   test('whoever makes a value has to know what it is made of; who is sent it does not', () => {

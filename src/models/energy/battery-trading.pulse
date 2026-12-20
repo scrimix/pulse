@@ -9,8 +9,17 @@ system BatteryTrading {
 
   // ------------------------------------------------------------------ what there is to know
 
+  // All that is seen of the park from outside.
+  knowledge Metering {
+    knows: id Meter;
+
+    message MeterReading { meter: id Meter; energy: MWh; }
+  }
+
   // What stands in the park, what it can do, and the one cable it shares.
   knowledge Park {
+    knows: Metering;
+
     device Battery {
       capacity: MWh;
       // What is left in it.
@@ -60,72 +69,31 @@ system BatteryTrading {
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, schedule.output) - sun;
     }
-    // The dispatcher's own plan of the evening. A list has one number for each delivery period.
-    entity ParkPlan {
-      // When the first delivery period starts.
-      start: Time;
-      // What the contract allows through the cable.
-      limit: MW;
-      // As last forecast.
-      sun: list of MW;
-      sold: list of MW;
-      orders: list of ReserveOrder;
-      calls: list of Activation;
-      // Reserve that was ordered and not taken back.
-      reserved: list of MW = map(
-        s,
-        i in sold:
-          sum(
-            o in orders where o.offer.start <= start + i * 15min and start + i * 15min < o.offer.end:
-              o.offer.power
-          )
-          - sum(x in Outage where x.start <= start + i * 15min: x.power)
-      );
-      // What is sold, and what is called.
-      output: list of MW =
-        map(s, i in sold: s + sum(a in calls where a.start == start + i * 15min: a.power));
+    // Counts what goes out through the connection.
+    device Meter {
+      connection: Connection;
+      sent: MWh = connection.solar.produced - connection.battery.charge;
+      state atStart: MWh = 0;
+      energy: MWh = sent - atStart;
+      action start() { atStart = sent; }
+      action read() {
+        emit MeterReading(meter: self, energy: energy);
+        atStart = sent;
+      }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.
     entity Schedule {
-      state start: Time = last(map(p in ParkPlan: p.start));
-      state power: list of MW = last(map(p in ParkPlan: p.output));
+      start: Time;
+      power: list of MW;
       output: MW = power[floor((now() - start) / 15min)];
     }
 
-    // What the dispatcher knows of the battery, from the last reading.
-    entity KnownBattery {
-      battery: id Battery;
-      charge: MWh?;
-      readAt: Time?;
-      canGive: MW replica of battery.canGive;
-      // At the end of each delivery period, if the sun is as forecast and all reserve is called.
-      chargeLeft: list of MWh = last(
-        map(
-          p in ParkPlan:
-            map(
-              s,
-              i in p.sold:
-                charge
-                + sum(c in Charging: c.stillToCome)
-                - sum(
-                    t,
-                    j in p.sold where j <= i and p.start + j * 15min + 15min > readAt:
-                      t + p.reserved[j] - p.sun[j]
-                  )
-                  * 15min
-            )
-        )
-      );
-    }
     // Sun to be stored before the evening; what is sold the day before counts on it.
     entity Charging {
       battery: id Battery;
       start: Time;
       end: Time;
       power: MW;
-      stillToCome: MWh = sum(
-        b in KnownBattery where b.battery == battery: power * max(0, end - max(b.readAt, start))
-      );
     }
 
     message SunReading { connection: id Connection; sun: MW; }
@@ -142,23 +110,70 @@ system BatteryTrading {
     message SolarForecast { forecast: Forecast; }
   }
 
-  // What the park can still give: between the one who sells and the one who runs the park.
+  // How the dispatcher works out what the park can give, and what it should send out.
   knowledge Planning {
+    knows: Park, Reserves;
+
+    // One evening: what the dispatcher was told, and what follows from it. A list has one number for each delivery period.
+    entity ParkPlan {
+      battery: id Battery;
+      // From the last reading.
+      charge: MWh?;
+      readAt: Time?;
+      canGive: MW replica of battery.canGive;
+      // When the first delivery period starts.
+      start: Time;
+      // What the contract allows through the cable.
+      limit: MW;
+      // As last forecast.
+      sun: list of MW;
+      sold: list of MW;
+      orders: list of ReserveOrder;
+      calls: list of Activation;
+      // Sun the battery is still to store before the evening.
+      charging: list of Charging;
+      // Reserve that was ordered and not taken back.
+      reserved: list of MW = map(
+        s,
+        i in sold:
+          sum(
+            o in orders where o.offer.start <= start + i * 15min and start + i * 15min < o.offer.end:
+              o.offer.power
+          )
+          - sum(x in Outage where x.start <= start + i * 15min: x.power)
+      );
+      // What is sold, and what is called.
+      output: list of MW =
+        map(s, i in sold: s + sum(a in calls where a.start == start + i * 15min: a.power));
+      // What sun and battery can give, at most what the cable carries, less what is sold and reserved.
+      available: list of MW =
+        map(s, i in sold: min(limit, sun[i] + canGive) - s - reserved[i]);
+      // In the battery at the end of each period, if the sun is as forecast and all reserve is called.
+      chargeLeft: list of MWh = map(
+        s,
+        i in sold:
+          charge
+          + sum(c in charging: c.power * max(0, c.end - max(readAt, c.start)))
+          - sum(
+              t,
+              j in sold where j <= i and start + j * 15min + 15min > readAt:
+                t + reserved[j] - sun[j]
+            )
+            * 15min
+      );
+    }
+  }
+
+  // What can still be sold: all that the one who sells hears of the park.
+  knowledge Capacity {
+    knows: Reserves;
+
     // As it was when it was worked out; the last one counts.
     entity Availability {
-      // What sun and battery can give in each delivery period, at most what the cable carries, less what is sold and reserved.
-      state power: list of MW = last(
-        map(
-          p in ParkPlan:
-            map(
-              s,
-              i in p.sold:
-                min(p.limit, p.sun[i] + last(map(b in KnownBattery: b.canGive))) - s - p.reserved[i]
-            )
-        )
-      );
-      // What is left for the whole evening.
-      state energy: MWh = last(last(map(b in KnownBattery: b.chargeLeft)));
+      // In each delivery period.
+      power: list of MW;
+      // For the whole evening.
+      energy: MWh;
     }
 
     message ParkIsAvailable { availability: Availability; }
@@ -168,7 +183,7 @@ system BatteryTrading {
   // What a company tells the grid balancer that it has sold.
   knowledge BalancePlans {
     // Everything sold by then, for each delivery period. The last one counts.
-    entity BalancePlan { state power: list of MW = map(p in Position: p.sold); }
+    entity BalancePlan { power: list of MW; }
 
     message SubmitPlan { plan: BalancePlan; }
   }
@@ -229,18 +244,8 @@ system BatteryTrading {
 
   // What is promised to the grid for each delivery period, and what came.
   knowledge Delivering {
-    // Counts what goes out through the connection.
-    device Meter {
-      connection: Connection;
-      sent: MWh = connection.solar.produced - connection.battery.charge;
-      state atStart: MWh = 0;
-      energy: MWh = sent - atStart;
-      action start() { atStart = sent; }
-      action read() {
-        emit MeterReading(meter: self, energy: energy);
-        atStart = sent;
-      }
-    }
+    knows: BalancePlans, Reserves, id Meter;
+
     // What the balancer has been told of one park, and the readings of its meter.
     entity DeliveryLog {
       meter: id Meter;
@@ -267,19 +272,26 @@ system BatteryTrading {
       // Reserve that was taken back, and what was called and did not come.
       reserveMissing: MW * h = outage * 15min + min(missing, called * 15min);
     }
-    // What was missing in each delivery period, for the bill.
+  }
+
+  // What was missing, for the bill.
+  knowledge DeliveryReports {
+    knows: Reserves;
+
+    // For each delivery period.
     entity DeliveryReport {
       order: ReserveOrder;
-      state missing: list of MWh = map(d in Delivery: d.missing);
-      state reserveMissing: list of MW * h = map(d in Delivery: d.reserveMissing);
+      missing: list of MWh;
+      reserveMissing: list of MW * h;
     }
 
-    message MeterReading { meter: id Meter; energy: MWh; }
     message EveningIsChecked { report: DeliveryReport; }
   }
 
   // What the evening costs when something is missing.
   knowledge Settling {
+    knows: DeliveryReports, Reserves;
+
     // Sold energy that is missing costs the imbalance price. Reserve that was not there is not paid, and costs a penalty, called or not.
     entity Settlement {
       report: DeliveryReport;
@@ -322,7 +334,7 @@ system BatteryTrading {
 
   // Decides what to sell, where, and how much to offer as reserve; sees the park only as what is available.
   module Trader {
-    knows: Planning, BalancePlans, Trading, Reserves, Delivering, Settling;
+    knows: Capacity, BalancePlans, Trading, Reserves, DeliveryReports, Settling;
     writes: Position, Sale, ReserveOffer, BalancePlan;
     receives: ParkIsAvailable, ReserveOrdered, SaleMade, SettleEvening;
     sends: OfferReserve, KeepReserve, OfferSale, SubmitPlan;
@@ -330,8 +342,8 @@ system BatteryTrading {
 
   // Decides what the park sends out and when the battery charges, and says what can still be sold.
   module Dispatcher {
-    knows: Park, Sun, Planning, BalancePlans, Reserves;
-    writes: ParkPlan, Availability, Schedule, Charging, KnownBattery, Outage;
+    knows: Park, Sun, Planning, Capacity, BalancePlans, Reserves;
+    writes: ParkPlan, Availability, Schedule, Charging, Outage;
     receives: ChargeReading, SolarForecast, KeepReserve, SubmitPlan, CallReserve, PowerIsLimited;
     sends: ParkIsAvailable, FollowSchedule, StoreSun, ReserveUnavailable;
   }
@@ -346,7 +358,7 @@ system BatteryTrading {
 
   // Keeps production and use in the whole country equal: orders reserve, calls it, and checks what arrives.
   module GridBalancer {
-    knows: BalancePlans, Reserves, Delivering;
+    knows: BalancePlans, Reserves, Metering, Delivering, DeliveryReports, id Meter;
     writes: ReserveOrder, Activation, DeliveryLog, Delivery, DeliveryReport;
     receives: OfferReserve, SubmitPlan, MeterReading, ReserveUnavailable;
     sends: ReserveOrdered, CallReserve, EveningIsChecked;
@@ -354,7 +366,7 @@ system BatteryTrading {
 
   // Puts a price on what was missing; the same company as the balancer, but another job.
   module BillingOffice {
-    knows: Trading, Reserves, Delivering, Settling;
+    knows: Trading, Reserves, DeliveryReports, Settling;
     writes: Settlement;
     receives: PricesPublished, EveningIsChecked;
     sends: SettleEvening;
@@ -421,14 +433,22 @@ system BatteryTrading {
     }
   }
 
-  // The expected sun and the battery can give everything promised from now on.
+  // The expected sun and the battery can give everything promised from now on; a minute is enough to say that a part broke.
   constraint PowerIsPromisedOnce {
     kind: resource;
     formula {
       forall d in Delivery:
         let sun = last(map(f in Forecast: f.power))[d.number] in
         now() <= d.start and sun != none
-        => forall b in Battery: d.sold + d.reserved <= sun + b.canGive
+        => forall b in Battery:
+            d.sold + d.reserved <= sun + b.canGive
+            or now()
+              <= (
+                  first time (
+                    d.sold + d.reserved > last(map(f in Forecast: f.power))[d.number] + b.canGive
+                  )
+                ).time
+                + 1min
     }
   }
 
@@ -437,8 +457,8 @@ system BatteryTrading {
     kind: resource;
     formula {
       forall d in Delivery:
-        forall b in KnownBattery:
-          let left = b.chargeLeft[d.number] in
+        forall p in ParkPlan:
+          let left = p.chargeLeft[d.number] in
           now() <= d.start and left != none => left >= -0.01 MWh
     }
   }

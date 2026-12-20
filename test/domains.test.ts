@@ -47,14 +47,14 @@ describe('battery trading: sun and battery behind one cable', () => {
       new Activation ThirdCall by GridBalancer { start: 1d + 18h + 30min; power: 1; }
       GridBalancer -> CallReserve(ThirdCall) -> Dispatcher
       change EveningPlan by Dispatcher { calls: calls + [ThirdCall]; }
-      new Schedule WithThirdCall by Dispatcher;
+      new Schedule WithThirdCall by Dispatcher { start: EveningPlan.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithThirdCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }
       wait 15min;
       new Activation FourthCall by GridBalancer { start: 1d + 18h + 45min; power: 1; }
       GridBalancer -> CallReserve(FourthCall) -> Dispatcher
       change EveningPlan by Dispatcher { calls: calls + [FourthCall]; }
-      new Schedule WithFourthCall by Dispatcher;
+      new Schedule WithFourthCall by Dispatcher { start: EveningPlan.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithFourthCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }
     }
@@ -63,11 +63,11 @@ $&`);
 
   test('every delivery period is metered; sold past the cable, both called ones fall short', () => {
     expect(each(evening(), 'metered')).toEqual([1, 1, 1.25, 1.25, 1, 1, 1, 1]);
-    expect(broken(evening())).toEqual(['PowerIsPromisedOnce']);
+    expect(broken(evening())).toEqual([]);
     const r = evening(sellsTooMuch);
     expect(each(r, 'promised')).toEqual([1.25, 1.25, 1.5, 1.5, 1, 1, 1, 1]);
     expect(each(r, 'metered')).toEqual([1.25, 1.25, 1.25, 1.25, 1, 1, 1, 1]);
-    expect(broken(r)).toEqual(['OfferedSaleIsAvailable', 'PowerIsPromisedOnce', 'PromisedIsDelivered', 'RoomIsPromisedOnce']);
+    expect(broken(r)).toEqual(['OfferedSaleIsAvailable', 'PromisedIsDelivered', 'RoomIsPromisedOnce']);
   });
 
   test('the room is sold twice at 15:00, hours before a call finds out', () => {
@@ -100,7 +100,7 @@ $&`);
 
   test('the dispatcher works out the charge it expects, and corrects it with every reading', () => {
     const r = evening(goesRight);
-    const left = (time: number) => Math.round((r.views.filter((v) => v.time <= time).at(-1)!.state.get('KnownBigBattery')!.fields.chargeLeft as number[]).at(-1)! / MWh * 10) / 10;
+    const left = (time: number) => Math.round((r.views.filter((v) => v.time <= time).at(-1)!.state.get('EveningPlan')!.fields.chargeLeft as number[]).at(-1)! / MWh * 10) / 10;
     expect(left(h(-9))).toBe(0); // 15:00 the day before: 1 in the battery, 5 to come, 6 promised
     expect(left(h(15.5))).toBe(2); // a better forecast: the sun gives 2 MWh more
     expect(left(h(19))).toBe(2.9); // the extra sun, four periods nobody called, less a little for the cloud
@@ -168,8 +168,8 @@ $&`);
     story APartBreaksEarly at 1d + 15h + 1s {
       BigBattery -> breakPart(2)
       BigBattery -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
-      change KnownBigBattery by Dispatcher from PowerIsLimited { canGive; }
-      new Availability TooLate by Dispatcher;
+      change EveningPlan by Dispatcher from PowerIsLimited { canGive; }
+      new Availability TooLate by Dispatcher { power: EveningPlan.available; energy: last(EveningPlan.chargeLeft); }
       Dispatcher -> ParkIsAvailable(TooLate) -> Trader
     }
 $&`));
@@ -186,12 +186,14 @@ $&`));
 
   test('a part breaks: the balancer is warned at once and calls nobody here, so nothing is missing', () => {
     const r = evening();
-    expect(broken(r)).toEqual(['PowerIsPromisedOnce']);
-    expect(r.drifts.filter((d) => d.entity === 'KnownBigBattery')).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 602 } }]);
+    expect(broken(r)).toEqual([]);
+    expect(r.drifts.filter((d) => d.entity === 'EveningPlan')).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 602 } }]);
   });
 
   test('a part breaks and nobody says so: the balancer calls, and the last two periods fall short', () => {
     const r = evening((text) => calledToTheEnd(nobodySaysSo(text)));
+    // Said within a minute it is no problem; here it is one a minute after the break, before anything is missing.
+    expect(r.violations.find((v) => v.constraint === 'PowerIsPromisedOnce')!.start.time).toBeGreaterThan(h(18) + 660);
     expect(violated(r).filter((v) => v.startsWith('PromisedIsDelivered'))).toEqual(['PromisedIsDelivered/D1830', 'PromisedIsDelivered/D1845']);
   });
 
@@ -241,30 +243,35 @@ $&`));
 
 describe('family doctor: one case, told by two national registers and an employer', () => {
   const ben = (patch?: (text: string) => string) => told('healthcare/scenarios/ben-is-ill-for-three-weeks.pulse', 'BenIsIllForThreeWeeks', patch);
-  const noIbuprofen = without(/BenBuysIbuprofen|AskForDrug\(Ben, Ibuprofen\)/);
-  const endsOnDay18 = (text: string) => text.replace('CloseSickLeave(BenLeave, 21)', 'CloseSickLeave(BenLeave, 18)');
 
-  test('two things go wrong, and nothing else', () => {
-    expect(violated(ben()).sort()).toEqual(['NoBenefitForWorkedDays/BenBenefit', 'NoDangerousMix/BenBuysIbuprofen', 'NoDangerousMix/BenBuysWarfarin']);
+  /** The family doctor does not heed the warning, and Ben goes to the pharmacy with the prescription. */
+  const warningIgnored = (text: string) => unsent('WithdrawPrescription')(text).replace('TakeThis(Paracetamol)', 'TakeThis(Meloxicam)').replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Meloxicam)');
+
+  test('nothing goes wrong: the employer pays five days, and the fund from the ninth until Ben works again', () => {
+    const r = ben();
+    expect(violated(r)).toEqual([]);
+    expect(r.messages.filter((m) => ['PaySickDays', 'PayBenefit'].includes(m.type)).map((m) => m.payload.paidDays)).toEqual([5, 10]);
   });
 
-  test('it can go right: no ibuprofen, and the doctor hears of the last day', () => {
-    const r = ben((text) => endsOnDay18(noIbuprofen(text)));
-    expect(violated(r)).toEqual([]);
-    const days = r.messages.filter((m) => ['PaySickDays', 'PayBenefit'].includes(m.type)).map((m) => m.payload.paidDays ?? m.payload.days);
-    expect(days).toEqual([5, 10]);
+  test('the dangerous painkiller is stopped by the warning alone: not heeded, the pharmacy sells it', () => {
+    expect(violated(ben(warningIgnored)).sort()).toEqual(['NoDangerousMix/BenBuysParacetamol', 'NoDangerousMix/BenBuysWarfarin']);
+  });
+
+  test('no valid prescription, no sale', () => {
+    const r = ben((text) => text.replace('AskForDrug(Ben, Paracetamol)', 'AskForDrug(Ben, Meloxicam)'));
+    expect(violated(r)).toContain('SoldOnPrescription/BenBuysParacetamol');
   });
 
   test('extended only in the doctor\'s own software: the employer finds no sick leave for the third week', () => {
-    expect(violated(ben((text) => endsOnDay18(unsent('ExtendSickLeave')(noIbuprofen(text)))))).toEqual(['AbsenceIsCovered/BenAbsence']);
+    expect(violated(ben(unsent('ExtendSickLeave')))).toEqual(['AbsenceIsCovered/BenAbsence']);
   });
 
   test('the employer forgets the wage: the fund cannot pay', () => {
-    expect(violated(ben((text) => endsOnDay18(unsent('AddWage', 'PayBenefit')(noIbuprofen(text)))))).toEqual(['BenefitIsPaid/BenBenefit']);
+    expect(violated(ben(unsent('AddEmployerData', 'PayBenefit')))).toEqual(['BenefitIsPaid/BenLeave']);
   });
 
   test('Ben keeps the place in the queue after the paid visit: nobody else can have it', () => {
-    expect(violated(ben((text) => endsOnDay18(unsent('CancelVisit')(noIbuprofen(text)))))).toEqual(['NoPlaceIsWasted/InTheQueue']);
+    expect(violated(ben(unsent('CancelVisit')))).toEqual(['NoPlaceIsWasted/InTheQueue']);
   });
 
   test('the referral goes to no specialist, and its answer waits until the doctor looks', () => {
@@ -287,16 +294,17 @@ describe('family doctor: one case, told by two national registers and an employe
     expect(r.messages.filter((m) => m.from === 'Ben' && 'illness' in m.payload)).toEqual([]);
   });
 
-  test('made before the rules of copies and ids: what it reads live, and names unasked, that is not its own', () => {
-    // Before, the doctor, the specialist and the pharmacy looked these up (`reads:`); a register answers when asked.
-    expect(notOwn(ben()).sort()).toEqual([
-      'Specialist: reads BenReferral.patient = Ben, which is HealthInformationSystem\'s: it is sent a copy, or asks',
-      'FamilyDoctor: names BenLeave, which nobody told FamilyDoctor about',
-      'Specialist: names BenReferral, which nobody told Specialist about',
-      'Pharmacy: names Ibuprofen, which nobody told Pharmacy about',
-      'FamilyDoctor: reads BenReferral.answer = no asthma; takes warfarin, which is HealthInformationSystem\'s: it is sent a copy, or asks',
-      'Employer: reads BenLeave.employerPays = 5, which is HealthInsuranceFund\'s: it is sent a copy, or asks',
-    ].sort());
+  test('the employer does not say in the form that Ben worked from day 19: the fund pays three days too many', () => {
+    const r = ben((text) => text.replace('AddEmployerData(BenLeave, 1800, 19)', 'AddEmployerData(BenLeave, 1800, none)'));
+    expect(violated(r)).toEqual(['NoBenefitForWorkedDays/BenBenefit']);
+    expect(r.messages.find((m) => m.type === 'PayBenefit')!.payload.paidDays).toBe(13);
+  });
+
+  test('nobody reads, changes or names what it was not told about: a register answers when asked', () => {
+    expect(notOwn(ben())).toEqual([]);
+    expect(ben().staleCopies).toEqual([]);
+    // Not asked, the family doctor has no answer to read.
+    expect(notOwn(ben(without(/ShowReferral\(BenReferral\) -> FamilyDoctor/)))).toContainEqual(expect.stringMatching(/^FamilyDoctor: reads BenReferral.answer = .*HealthInformationSystem's/));
   });
 
   test('something created on the last line of a story still comes into being', () => {

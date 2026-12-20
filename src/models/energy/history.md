@@ -187,3 +187,30 @@ Decided by Claude, for review:
 - The site controller keeps the last schedule it was sent, so without a new one it goes on with the old.
 - Left out: the exchange reports the trades to the balancer too, and where they differ from the balance plan, the exchange's count (7.2 and 7.3). So a forgotten plan would be noticed in reality, and not in this model.
 - The trader hears of the outage only through what is still available, not as an outage.
+
+## Sketch 6: knowledge apart (2026-12-20, for review)
+
+**Wrong:** knowledge blocks now say which others they know, and this model used nine without saying so. Calculated fields had reached for whatever they needed, wherever it was:
+
+```
+entity Schedule { state power: list of MW = last(map(p in ParkPlan: p.output)); }    // the site's schedule, out of the dispatcher's plan
+entity BalancePlan { state power: list of MW = map(p in Position: p.sold); }         // what the balancer is told, out of the trader's book
+```
+
+The dispatcher's plan, with its reserve orders, stood in `Park`, so the computer on site knew about reserve. The trader, who should see the park only as what is available, knew a block that was worked out from the battery. Every run was clean.
+
+**Fix:** not a `knows` for each of the nine, but other borders.
+- `Park` is what stands there and what it is told. It knows nothing of selling, reserve or plans.
+- `Planning` is the dispatcher's own: `ParkPlan` holds what it was told, and works out what is available, what goes out and what is left in the battery. `KnownBattery` is gone; it was a part of that.
+- `Capacity` is what the trader hears of the park: `Availability`, as plain numbers.
+- `Schedule`, `Availability`, `BalancePlan` and `DeliveryReport` no longer fill themselves in. The story says what whoever makes them puts in.
+- The meter stands in the park, and the balancer knows only its readings (`Metering`).
+- `DeliveryReports` is apart from the balancer's own log, so the billing office and the trader no longer know that log.
+
+What is left rests on the others by its nature, and says so: the check of a delivery on balance plans and reserve, the bill on the report and the reserve.
+
+No number of the evening changed.
+
+`KeepReserve` gives the dispatcher the whole order, with the price. The designer: the price is part of the order and the trade.
+
+**Corrected: a false alarm.** `PowerIsPromisedOnce` was broken for the three seconds between the part breaking and the dispatcher saying so. Nobody can be faster than the world, so a minute is allowed now, and the evening runs clean. If nobody says that the part broke, the constraint still finds it (in the tests).

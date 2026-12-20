@@ -6,7 +6,7 @@ import { parseExpression, parseScenarios, parseSystem, PulseSyntaxError } from '
 import reference from '../plugins/pulse/skills/pulse/references/language.md?raw';
 import extension from '../editors/vscode-pulse/package.json';
 import { COLOURS } from '../src/language/colours';
-import { furniture, settled } from './helpers';
+import { furniture } from './helpers';
 
 const model = furniture('cabinet-is-shipped').model;
 /** What the static checks say after changing the furniture line. */
@@ -15,8 +15,8 @@ const findings = (from: string | RegExp, to: string) => furniture('cabinet-is-sh
 describe('Pulse language', () => {
   test('parses the furniture line: system, layout and scenarios', () => {
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
-    expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
-    expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
+    expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Plant', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
+    expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Plant', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
     expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'Arrived', 'TransferDone', 'Ready', 'Deliver']);
     expect(model.findings).toEqual([]);
   });
@@ -128,7 +128,7 @@ describe('the skill\'s language reference', () => {
 
   test('its complete model runs without a finding', () => {
     const model = compile({ scenarioFile: 'ann-buys.pulse', files: { '../shop.pulse': blocks[0], 'ann-buys.pulse': blocks[1] } });
-    expect(settled(model.findings)).toEqual([]);
+    expect(model.findings).toEqual([]);
     const run = simulate(model);
     expect([run.violations, run.knowledgeViolations, run.staleCopies]).toEqual([[], [], []]);
     expect(run.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Accepted');
