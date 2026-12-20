@@ -69,12 +69,13 @@ A module is worth having when it takes care of something, so that the others do 
 
 ## 4. Knowledge and data
 
-`knows` is understanding: which concepts, states and rules are built into a module. `writes` and `reads` are access to data. They cost differently: shared understanding means modules change together, shared data means they can disagree at run time.
+`knows` is understanding: which concepts, states and rules are built into a module. `writes` is the data a module is responsible for. What it has of others' data are copies it was sent. They cost differently: shared understanding means modules change together, copies mean they can disagree at run time.
 
 - Every fact has one writer. If two modules want to write it, either it is two facts, or one should tell the other.
 - An id is often enough. Whoever only passes a thing on, or acts on one number of it, need not understand it. But an id is knowledge too (`knows: id Order`): another company that takes a payment has no business with orders, so send it the payment's id.
 - Every copy needs an answer to: who updates it, how late, and what happens when it is wrong? No copy is needed where the owner can be asked at the moment of deciding.
-- The same thing, or a copy: pointing to a thing (`Product`) shows it as it is now, saying a value keeps what was said. Decide which one every agreement rests on. Somebody agrees to a value, and it is looked up again afterwards: a **second look**, and it may have changed. The run warns of it ("Possible") without the change being played. Ways out: the answer carries the value, an outdated one is refused, or the value is held for a while.
+- A copy that records what was agreed (the products in an order) is right to stay as it was. A copy somebody goes on working with (the products in a cart) has to be checked before something is built on it. Decide which of the two each one is, and who checks. Somebody agreed to a value and it has changed since: refuse it and say why, keep to what was agreed, or hold the value for a while.
+- A refusal says its reason, and the one who is refused needs a way to go on.
 - A record of the physical world is always a copy. Nobody sees the floor; they know what sensors, machines and people told them.
 - A place filled again says that something is there, not which thing. Know where identity really comes from.
 - What is true, what somebody said, and what somebody concluded are three facts with three sources. An uncertain conclusion has a status: suspected, confirmed, ruled out.

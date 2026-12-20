@@ -1,24 +1,18 @@
-// Pulse code in the help, in the colours VS Code gives it (editors/vscode-pulse, with its default dark theme).
+// Pulse code as HTML, in the same colours as in VS Code (editors/vscode-pulse).
 
-import { thingsIn } from '../language/things.ts';
+import { COLOURS, coloured } from '../language/colours.ts';
 
-const DECLARE = new Set('system layout module device node entity type enum unit message knowledge constraint lifecycle scenarios scenario action state list none true false formula kind knows writes reads receives sends forall exists let in where is and or not first if then else'.split(' '));
-const CONTROL = new Set('for of story new change when on at after run until from every emit move to along over wait abort extends id replica holds many by located carries map diagram'.split(' '));
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** HTML for a piece of Pulse, with a class per kind of word. `things`: the names of things in the world, as far as they are known. */
-export function highlight(code: string, things = thingsIn(code)): string {
-  return code.replace(/(\/\/.*)|("[^"\n]*")|(\d+(?:\.\d+)?(?:ms|s|min|h|d)?\b)|([A-Za-z_]\w*)|[^]/g, (text, comment, string, number, word, at: number) => {
-    const before = code.slice(0, at), after = code.slice(at + text.length);
-    const kind = comment ? 'comment' : string ? 'string' : number ? 'number' : !word ? ''
-      : /\b(scenario|extends|story|action)\s+$/.test(before) ? 'name'
-      : /\.$/.test(before) ? 'field'
-      // A field can have the name of a keyword.
-      : /^[a-z]/.test(word) && /^\??:/.test(after) && !/^(knows|writes|reads|receives|sends|kind)$/.test(word) ? 'field'
-      : DECLARE.has(word) ? 'declare'
-      : CONTROL.has(word) ? 'control'
-      : /^[A-Z]/.test(word) ? (things.has(word) ? 'thing' : 'type')
-      : /^\(/.test(after) ? 'name' : 'field';
-    return kind ? `<span class="pulse-${kind}">${escape(text)}</span>` : escape(text);
-  });
+/** `things`: the names of things in the world, as far as they are known. */
+export function highlight(code: string, things?: Set<string>): string {
+  let html = '', end = 0;
+  for (const { at, text, colour } of coloured(code, things)) {
+    html += `${escape(code.slice(end, at))}<span class="pulse-${colour}">${escape(text)}</span>`;
+    end = at + text.length;
+  }
+  return html + escape(code.slice(end));
 }
+
+/** The style sheet for it. */
+export const highlightStyle = Object.entries(COLOURS).map(([name, colour]) => `.pulse-${name} { color: ${colour}; }`).join('\n');

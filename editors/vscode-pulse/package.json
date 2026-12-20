@@ -2,7 +2,7 @@
   "name": "pulse-language",
   "displayName": "Pulse Language",
   "description": "Syntax highlighting and formatting for Pulse system and scenario files",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "pulse-local",
   "engines": {
     "vscode": "^1.85.0"
@@ -36,7 +36,31 @@
       {
         "language": "pulse",
         "scopes": {
-          "variable.readonly": [
+          "pulseComment": [
+            "comment.line.pulse"
+          ],
+          "pulseString": [
+            "string.quoted.pulse"
+          ],
+          "pulseNumber": [
+            "constant.numeric.pulse"
+          ],
+          "pulseDeclare": [
+            "storage.type.pulse"
+          ],
+          "pulseControl": [
+            "keyword.control.pulse"
+          ],
+          "pulseType": [
+            "entity.name.type.pulse"
+          ],
+          "pulseName": [
+            "entity.name.function.pulse"
+          ],
+          "pulseField": [
+            "variable.other.property.pulse"
+          ],
+          "pulseThing": [
             "variable.other.constant.pulse"
           ]
         }
@@ -45,9 +69,63 @@
     "configurationDefaults": {
       "[pulse]": {
         "editor.defaultFormatter": "pulse-local.pulse-language",
-        "editor.semanticHighlighting.enabled": true
+        "editor.semanticHighlighting.enabled": true,
+        "editor.bracketPairColorization.enabled": false
+      },
+      "editor.semanticTokenColorCustomizations": {
+        "[*Dark*]": {
+          "rules": {
+            "pulseComment:pulse": "#6a9955",
+            "pulseString:pulse": "#ce9178",
+            "pulseNumber:pulse": "#b5cea8",
+            "pulseDeclare:pulse": "#569cd6",
+            "pulseControl:pulse": "#c586c0",
+            "pulseType:pulse": "#4ec9b0",
+            "pulseName:pulse": "#dcdcaa",
+            "pulseField:pulse": "#9cdcfe",
+            "pulseThing:pulse": "#4fc1ff"
+          }
+        }
       }
-    }
+    },
+    "semanticTokenTypes": [
+      {
+        "id": "pulseComment",
+        "description": "Pulse: comment"
+      },
+      {
+        "id": "pulseString",
+        "description": "Pulse: string"
+      },
+      {
+        "id": "pulseNumber",
+        "description": "Pulse: number"
+      },
+      {
+        "id": "pulseDeclare",
+        "description": "Pulse: declare"
+      },
+      {
+        "id": "pulseControl",
+        "description": "Pulse: control"
+      },
+      {
+        "id": "pulseType",
+        "description": "Pulse: type"
+      },
+      {
+        "id": "pulseName",
+        "description": "Pulse: name"
+      },
+      {
+        "id": "pulseField",
+        "description": "Pulse: field"
+      },
+      {
+        "id": "pulseThing",
+        "description": "Pulse: thing"
+      }
+    ]
   },
   "main": "./extension.js",
   "activationEvents": [

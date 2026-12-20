@@ -6,7 +6,7 @@ import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
 import { HELP } from './help.ts';
-import { highlight } from './highlight.ts';
+import { highlight, highlightStyle } from './highlight.ts';
 import { knowledgeTable } from './knowledge.ts';
 import { isTold, simulate, type Run } from '../core/runtime.ts';
 import { show } from '../core/values.ts';
@@ -14,6 +14,8 @@ import { modelEntries } from './models.ts';
 import { renderState } from './state.ts';
 import { messageText, renderStories } from './stories.ts';
 import { hasFloor, renderLive, renderStatic } from './world.ts';
+
+document.head.append(Object.assign(document.createElement('style'), { textContent: highlightStyle }));
 
 /** The folder the player was opened on, as it is now. */
 const served: { folder: string; files: Record<string, string> } = await (await fetch('/models.json')).json();

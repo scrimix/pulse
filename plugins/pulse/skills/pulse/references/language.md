@@ -10,63 +10,142 @@ A model is a folder:
 
 `//` comments. A comment right above a declaration is its doc: one short sentence. Above a module, it says what the module takes care of. Format with the formatter, not by hand.
 
-## System file
+## A complete small model
 
 ```pulse
 system Shop {
   unit EUR;
+
+  // What is sold, and for how much.
+  knowledge Products {
+    entity Product { description: Text; price: EUR; }
+    message ShowProducts { products: list of Product; }
+  }
   // Orders, and how far they are.
-  knowledge Orders {                                   // types, states, messages, rules of one part of the domain
-    enum Reason { tooLate, broken }
-    entity Order { cart: Cart; total: EUR; status: lifecycle; }
-    lifecycle Order { Placed -> Accepted on OrderConfirmed; }   // the message moves it
+  knowledge Orders {
+    entity Customer;
+    entity Cart { items: list of Product; total: EUR = sum(x in items: x.price); }
+    entity Order { cart: Cart; note: Text?; total: EUR = cart.total; status: lifecycle; }
+    lifecycle Order { Placed -> Accepted on OrderConfirmed; }
+    message PlaceOrder { cart: Cart; }
     message OrderConfirmed { order: id Order; }
   }
+  // A payment by card. It says nothing about orders.
   knowledge CardPayment {
-    entity Payment { order: id Order; total: EUR; status: lifecycle; }   // which order, not what is in it
-    lifecycle Payment { Asked -> Held on MoneyHeld; }
+    entity Payment { total: EUR; status: lifecycle; }
+    lifecycle Payment { NotAsked -> Asked on HoldMoney; Asked -> Held on MoneyHeld; }
     message HoldMoney { payment: id Payment; total: EUR; }
     message MoneyHeld { payment: id Payment; }
   }
 
+  // Decides what is sold, and shows it.
+  module Catalog {
+    knows: Products;
+    writes: Product;
+    sends: ShowProducts;
+  }
   // Takes orders and decides when they are final.
   module Checkout {
-    knows: Orders, CardPayment;
-    writes: Order, Payment.order, Payment.total;
-    reads: Product.price;
-    receives: PlaceOrder;                                       // optional: all it can be told, and can tell
-    sends: HoldMoney, OrderConfirmed;                           // to whom, and when, is in the stories
+    knows: Products, Orders, CardPayment;
+    writes: Order, Payment.total;
+    receives: PlaceOrder, MoneyHeld;
+    sends: HoldMoney, OrderConfirmed;
   }
-  module PaymentProvider { knows: CardPayment; writes: Payment.status; }   // is never told about orders
+  // Another company: it is never told about orders.
+  module PaymentProvider {
+    knows: CardPayment;
+    writes: Payment.status;
+    receives: HoldMoney;
+    sends: MoneyHeld;
+  }
 
-  constraint ShippedIsPaid { kind: obligation; formula { … } }
+  // Nobody orders for nothing.
+  constraint OrderHasItems {
+    kind: obligation;
+    formula { forall o in Order: count(x in o.cart.items) > 0 }
+  }
 }
 ```
 
-- **Types**: `Number`, `Length`, `Time` (a moment), `Duration`, the model's units, `Bool`, `Point`, `Path`, `Text` (in quotes), `Node`, `Location`, `Entity`, `Device`, `T?` (optional, `none`), `list of T`, tuples `(Length, Length)`. `type Name = Text;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
+```pulse
+// Everything goes right.
+scenarios for "../shop.pulse" {
+  // Ann buys a lamp.
+  scenario AnnBuysALamp {
+    run until 1h;
+    Customer Ann;
+    Product Lamp { description: "a desk lamp"; price: 80; }
+
+    story Order at 10min {
+      Catalog -> ShowProducts([Lamp]) -> Ann
+      new Cart AnnCart by Ann { items: [Lamp]; }
+      Ann -> PlaceOrder(AnnCart) -> Checkout
+      new Order AnnOrder by Checkout from PlaceOrder { cart; }
+      new Payment AnnPayment by Checkout { total: AnnOrder.total; }
+      Checkout -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(AnnPayment) -> Checkout
+      Checkout -> OrderConfirmed(AnnOrder) -> Ann
+    }
+  }
+}
+```
+
+## Copies and ids
+
+The rules that the rest follows from:
+
+- **Everything is a copy or an id.** A field of a whole thing (`cart: Cart`, `items: list of Product`) holds a copy, made when the field is set. It belongs to its holder, can be read at any time, and is old once the original changes. `order: id Order` says only which one. To know what is in it, ask the owner in a message. Things of the world (devices, nodes, whatever is `located`) are not copied: a field that names one points at it.
+- **Whoever makes a thing owns it, and only the owner changes it.** A module lists what it makes or changes under `writes`; a person or a device declares nothing. A status can have a writer of its own (`writes: Payment.status;`): it is moved by messages.
+- **There is no looking into another module's data.** It asks the owner in a message and gets an answer, or is sent a copy. The same goes for people: copying a thing one was never sent is an error.
+- **A formula uses only what its thing holds**: its own fields, the copies in it, and the things its owner made. It never follows an id. Constraints may look through everything.
+- **The owner sees its thing as it is now; everybody else uses the last copy they were sent**, also in a later story.
+- **A copy kept as a record is fine when old.** An order says what was agreed, and is not changed afterwards. A thing that is changed, such as a cart, is used as if everything in it were current. When it is used while a copy in it is old, the run reports **use after change**: what was copied and when, who changed it, and who used it. Ways out: ask the owner again before relying on it, refuse what is out of date and say why, or hold the value for a while.
+
+Before adding `id Order` to a message, ask whether that module should hear of orders at all. If not, let a thing of its own link the two (`OrderPayment { order: id Order; payment: id Payment; }`), in a knowledge block that only the module in between knows.
+
+## System file
+
+- **Types**: `Number`, `Length`, `Time` (a moment), `Duration`, the model's units, `Bool`, `Point`, `Path`, `Text` (in quotes), `Node`, `Location`, `Entity`, `Device`, `T?` (can be missing: `none`), `list of T`, tuples `(Length, Length)`. `type Name = Text;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
 - **Units**: `unit MW;` is a new one, `unit MWh = MW * h;` is made of others, `unit MW = 1000 kW;` is a number of another (make the larger of the smaller). `EUR / MWh` (for energy) and `EUR / MW / h` (for power kept ready) are different: comparing them, or multiplying one by what belongs to the other, is a finding. Compare what each costs for a time: `price * 1h`. Count power kept ready over time as `MW * h`. Types can combine them: `price: list of EUR / MWh;`, `speed: cm / s;`. They convert by themselves: `power * 15min` is an energy, `charge / power` a `Duration`, so no `* 3600` or `/ 4`. A number written into a field, a message or a list is in the unit of that place (`capacity: 6;`) or has its own (`6 MWh`); in a formula it needs one (`missing <= 0.01 MWh`), except 0. Findings: adding, comparing or sending what does not fit, two moments added, `floor` of something with a unit. `Number` is for counts and what is not decided yet: give a quantity its unit as soon as you know what it measures. `unit cm = Length;` names the unit of the floor plan.
-- **`knows`** is understanding built into a module. **`writes`** and **`reads`** are access to data, by thing (`Order`) or field (`Order.status`). One writer per thing; a field named on its own can have another writer. What a story gives a new thing (`Sale ExtraSun { power: Available.power; }`) is read by the module that works it out, so it has to declare that or have been told in a message.
-- **Who makes a new thing** is said in the story: `new Payment AnnPayment by Payments { total: AnnOrder.total; }`, a module, a person or a device. Write the line where it happens: after the message that makes them do it, before the one that names the new thing. A module that gives a value to a field it does not write is a finding.
-- **Made from a message**: `new Product Lamp by Catalog from AddProduct;` after `Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog`. Fields defined `from AddProduct` get its values. Write the rest on the line, also with what the message said: `{ price: AddProduct.price * 1.2; }`. Where the names differ, say which is which: `{ price: AddProduct.cost; }`. The message does not name the new thing: there is none yet. A maker that has not heard the message is a finding. Optional values at the end of a message can be left out (`cart: id Cart?`).
-- **Something changes**: `change Lamp by Catalog from ChangeProduct;` after the message that asks for it, with `{ price: …; }` for what is calculated or named differently. A list that is kept `from` the message gets one more entry. A field can only be changed by a message it is declared `from`, so write every message that can change it there. It stays the same thing. Statuses need no line: the lifecycle moves them, and the trace shows that as a change too.
-- **Where a value comes from** is seen from the story; there is nothing to declare. Whoever makes a value (writes the field, or sends it) has to know its sources; whoever is sent it does not. `total: AnnOrder.total` is taken as it is, `total: AnnOrder.total * 1.2` is calculated. A decision says what it was made out of, and its outcome: `new Sale AuctionSale by Trader from AfterReserve, Evening { power: [4, 4, 3]; }`. `from` lists messages and things, and says what it is made out of, not why; leave it out when the values show it. Made out of a thing, the module looks at everything in it. Findings: a source the module does not know, may not read or has not heard. A bare result (`total: 120 EUR`) says nothing about where it is from; fine where that does not matter.
+- **`knows`** is understanding built into a module: knowledge blocks, or `id Order` for only which order. Sending or hearing a message requires the knowledge it is defined in, and a whole thing also requires knowing what it is. An id requires knowing that there are such things, also an id inside a thing that is sent whole. What is missing is a `must-know` finding: send less, or accept that the module knows it.
+- **`writes`** is the data a module is responsible for, by thing (`Order`) or field (`Payment.total`). One writer each.
 - **`receives`** and **`sends`** (optional) list every message the module can be told or can tell, in any scenario, without who is at the other end. Actions of devices count as messages to them. Findings: a message a story plays that the module does not list, and a listed one that no scenario of the system plays (add the scenario, or drop the message). Listed messages count for `must-know`, so it can be checked before anything is played.
-- **`order: Order` or `order: id Order`**: the thing, or only which one. Nothing can be worked out from what is behind an id: `sum(x in items: x.price)` needs `items: list of Product`. Constraints may look through it. Sending or hearing a message requires the knowledge it is defined in; a whole thing also requires knowing what it is. An id requires only `knows: id Order`: that there are orders and which one is meant. That includes an id inside a thing that is sent whole, and whatever is named in a knowledge block that the module knows: if `Payment` in `CardPayment` has `order: id Order`, whoever knows `CardPayment` knows of orders. To keep them apart, let a thing of its own link the two (`OrderPayment { order: id Order; payment: id Payment; }`), in a block that only the module in between knows. Missing knowledge is a `must-know` finding: send less, or accept that the module knows it. Before adding `id Order`, ask whether this module should hear of orders at all.
 - **Statuses**: `status: lifecycle;`, at most one per entity, with the moves in `lifecycle Kind { A -> B on Message; }`. It starts in the first state. A message in the wrong state still moves it, and is reported.
-- **`from Message`** keeps the value of the same name that a message carries. Where the names differ, write which one: `supplied: list of Number from SupplyDelivered.quantity;`. Nothing is matched by type; `list` collects one per message, or keeps a list the message carries whole (a price for each quarter of an hour). Without `id` it is the thing itself (`items: list of Product from AddToCart.product;`), so later changes show; nothing is copied. Several modules can keep a copy of what one message says; each keeps it only if it sent or heard it.
-- **Calculated fields**: without `state`, `name: T = e` is always `e`, also inside a story line or an action, written by nobody. Use them for numbers people talk about. With `until Message` (`total: EUR = sum(x in items: x.price) until AskForPayment;`) it stays as it is from that message on; a scenario that starts later gives the fixed value itself. Ask of every such number when it stops following its sources.
+- **Calculated fields**: `name: T = e` without `state` is always `e`, and nobody writes it. Use them for numbers people talk about. In a copy they are worked out from the copy, so an order's total stays what it was when a price changes later.
+- **Starting values**: `state reservedUntil: Time = now() + 30min;` is worked out once, when the thing is made.
+- **What can be missing is said in the entity** (`note: Text?`). Every other field needs a value when the thing is made. A list starts as `[]`.
 
 ```pulse
 entity Stock {
   product: id Product;
-  supplied: list of Number from SupplyDelivered.quantity;
+  supplied: list of Number;
   reserved: Number = sum(s in StockShare where s.status == Reserved: count(x in s.order.cart.items where x == product));
-  left: Number = sum(supplied) - reserved - sold;
+  left: Number = sum(supplied) - reserved;
 }
 constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }
 ```
 
-- **`replica of`**: a module's own record of somebody else's fact. The run measures its drift: `charge: MWh from Reading replica of battery.charge;`.
+- **`replica of`**: a module's own record of a fact about the world. The run measures its drift: `canGive: MW replica of battery.canGive;`. The module changes it when a device tells it something.
+
+## Making and changing things
+
+A `new` or `change` line says everything it sets: nothing is filled in without the line saying so.
+
+```pulse
+Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
+new Product Lamp by Catalog from AddProduct { price; description; }       // taken from the message
+Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
+new Stock LampStock by Warehouse from SupplyDelivered { product; supplied: [SupplyDelivered.quantity]; }
+Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
+change Lamp by Catalog from ChangeProduct { price; }                      // the same lamp
+change AnnCart by Ann { items: items + [Chair]; }                         // `items: [Chair]` would throw the rest away
+```
+
+- `price;` takes the field of that name from what the line is made `from`. `price: AddProduct.cost * 1.2;` says which value, or works one out. With several sources, or none, every field is written out with its value.
+- **`by`**: who does it: a module, a person or a device. **`from`**: the message that caused it, which the maker must have heard, or the thing it is made out of. Without `from` it is the maker's own decision.
+- A decision says what it was made out of, and its outcome: `new Sale AuctionSale by Trader from AfterReserve, Evening { power: [4, 4, 3]; }`. A bare result (`total: 120 EUR`) says nothing about where it is from; fine where that does not matter.
+- Write the line where it happens: after the message that makes them do it, before the one that names the new thing. Statuses need no line.
+- Read every `change` of a list twice: no check notices that something was lost from it.
 
 ### Constraints
 
@@ -95,10 +174,10 @@ scenarios for "../shop.pulse" {
 
     story Order at 10min {
       Ann -> PlaceOrder(AnnCart) -> Checkout
-      new Order AnnOrder by Checkout { cart: AnnCart; total: 80; }   // a step of its own, just before the next message
+      new Order AnnOrder by Checkout from PlaceOrder { cart; }   // a step of its own, just before the next message
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       wait 4h;
-      Warehouse -> ShowStock(Lamp, LampStock.left) -> Ann   // whatever the record says then
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann   // whatever the record says then
     }
     story Pack after Order { … }                         // starts once Order is over; `after A, B` waits for both
     story Readings at 0s every 30min until 2d { … }      // repeats; without `until`, to the end of the run
@@ -134,7 +213,7 @@ knowledge Batteries {
 }
 ```
 
-In a story, `Aggregator -> supplyGrid(4, 20h) -> AnnBattery` tells a device what to do; whoever says it must know `Batteries`. `reads: Battery` sees it live. Actions have no guards: a device does what it is told, and constraints report what was impossible.
+In a story, `Aggregator -> supplyGrid(4, 20h) -> AnnBattery` tells a device what to do; whoever says it must know `Batteries`. What the battery does or has left, a module learns only when a device says it. Actions have no guards: a device does what it is told, and constraints report what was impossible.
 
 Action steps: `field = v`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `abort` (ends whatever else the device is doing, where it is), `forall x in S [where c]: step`, `emit Message(field: v)`. A device or node can also react by itself: `when condition => step`.
 

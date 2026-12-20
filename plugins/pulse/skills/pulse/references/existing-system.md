@@ -22,8 +22,8 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Things and their states | tables, types, status enums, the code that changes a status | `entity`, `lifecycle` |
 | Who writes a fact | every place that saves it, jobs, scripts and admin screens too | `writes`; several writers are a finding |
 | Who removes it | delete handlers, cascading deletes in the database, clean-up jobs | `writes` in another's data, easy to miss because no code calls it |
-| Who looks at it | queries, calls to other parts, joins into others' tables | `reads` |
-| Copies | caches, duplicated columns, synced tables, search indexes | a field `from` a message, or `replica of` |
+| Who looks at it | queries, calls to other parts, joins into others' tables | a question to the owner and its answer; a join into another's table is a finding |
+| Copies | caches, duplicated columns, synced tables, search indexes | a thing held whole (`cart: Cart`), or `replica of` for facts about the world |
 | The data flow | calls, events, queues, webhooks, emails | story lines |
 | Decisions | conditions on business values, not on technical ones | the module's comment |
 | Rules | validations, database constraints, tests, error messages | constraints |

@@ -196,16 +196,6 @@ figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 #help details pre { background: #17140d; }
 #help details i { background: #3a311d; }
 #help samp { color: var(--amber); font: 12.5px ui-monospace, monospace; }
-/* VS Code's default dark colours. */
-.pulse-comment { color: #6a9955; }
-.pulse-string { color: #ce9178; }
-.pulse-number { color: #b5cea8; }
-.pulse-declare { color: #569cd6; }
-.pulse-control { color: #c586c0; }
-.pulse-type { color: #4ec9b0; }
-.pulse-name { color: #dcdcaa; }
-.pulse-field { color: #9cdcfe; }
-.pulse-thing { color: #4fc1ff; }
 /* Each example is a chapter of its own. */
 #help details + h3 { margin-top: 64px; padding-top: 28px; border-top: 1px solid var(--line); font-size: 16px; }
 #help em { color: var(--amber); font-style: normal; }

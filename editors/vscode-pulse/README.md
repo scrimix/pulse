@@ -7,6 +7,8 @@ Registers `.pulse` files (system, layout and scenario files) as the Pulse langua
 - formulas: `forall`, `exists`, `let … in`, `is prefix of`, `first time`, logic, comparisons (`~=`), calls, member access
 - PascalCase names (kinds, modules, messages, instances) vs lowercase (fields, nodes, symbols)
 
+The colours are those of the Pulse player, in every theme with "Dark" in its name; other themes use their own. Both come from `src/language/colours.ts`. The grammar only colours a file until the extension has started.
+
 ## Install
 
 The dev container installs it on every attach (`postAttachCommand`). After changing the grammar or the formatter, from the repository root:

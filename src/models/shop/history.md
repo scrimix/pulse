@@ -211,7 +211,7 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 
 **Fix:** Warehouse opens the parcel and says what it found (`ReturnChecked`), and ReturnsDesk decides about the money. `RefundedIsChecked` checks that no return is paid back unseen. Dan's parcel comes back without the lamp, and the return is refused.
 
-All five scenarios are gone over with the designer. Not every edge case needs a model, but the ones that are here should be correct.
+All five scenarios are gone over with the designer.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 

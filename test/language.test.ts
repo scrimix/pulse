@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import { compile } from '../src/core/compile';
 import { isSubtype } from '../src/core/model';
+import { simulate } from '../src/core/runtime';
 import { parseExpression, parseScenarios, parseSystem, PulseSyntaxError } from '../src/language/parser';
+import reference from '../plugins/pulse/skills/pulse/references/language.md?raw';
+import extension from '../editors/vscode-pulse/package.json';
+import { COLOURS } from '../src/language/colours';
 import { furniture } from './helpers';
 
 const model = furniture('cabinet-is-shipped').model;
@@ -116,4 +121,29 @@ describe('Pulse language', () => {
   test('what a device says is a message like any other', () => {
     expect(findings('emit StoppedAt(stop: to);', 'emit Stopped(stop: to);')).toContain('emits Stopped, which is not defined');
   });
+});
+
+describe('the skill\'s language reference', () => {
+  const blocks = [...reference.matchAll(/```pulse\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+  test('its complete model runs without a finding', () => {
+    const model = compile({ scenarioFile: 'ann-buys.pulse', files: { '../shop.pulse': blocks[0], 'ann-buys.pulse': blocks[1] } });
+    expect(model.findings).toEqual([]);
+    const run = simulate(model);
+    expect([run.violations, run.knowledgeViolations, run.staleCopies]).toEqual([[], [], []]);
+    expect(run.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Accepted');
+  });
+
+  test('its lines that make and change things are valid', () => {
+    const lines = blocks.find((b) => b.startsWith('Mia -> AddProduct'))!;
+    expect(() => parseScenarios(`scenarios for "x.pulse" { scenario S { run until 1h; story A at 0s { ${lines} } } }`)).not.toThrow();
+  });
+});
+
+test('VS Code shows the colours of the player', () => {
+  const { contributes } = extension;
+  const rules = contributes.configurationDefaults['editor.semanticTokenColorCustomizations']['[*Dark*]'].rules;
+  const named = Object.fromEntries(Object.entries(COLOURS).map(([kind, colour]) => [`pulse${kind[0].toUpperCase()}${kind.slice(1)}`, colour]));
+  expect(rules).toEqual(Object.fromEntries(Object.entries(named).map(([type, colour]) => [`${type}:pulse`, colour])));
+  expect(contributes.semanticTokenTypes.map((t) => t.id)).toEqual(Object.keys(named));
 });

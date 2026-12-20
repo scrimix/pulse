@@ -154,7 +154,7 @@
       ]
     },
     "members": {
-      "comment": "Named members: `field size: Dimensions;`, `station rack1: ShelfRack;`.",
+      "comment": "Named members: `state charge: MWh;`.",
       "patterns": [
         {
           "match": "\\b(state)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -164,17 +164,6 @@
             },
             "2": {
               "name": "variable.other.property.pulse"
-            }
-          }
-        },
-        {
-          "match": "\\b(place)\\s+([a-z][A-Za-z0-9_]*)\\b(?!\\s*:)",
-          "captures": {
-            "1": {
-              "name": "storage.modifier.pulse"
-            },
-            "2": {
-              "name": "variable.other.constant.pulse"
             }
           }
         }
@@ -195,7 +184,7 @@
           }
         },
         {
-          "match": "^\\s*(formula|implementation)\\s*(?=\\{)",
+          "match": "^\\s*(formula)\\s*(?=\\{)",
           "captures": {
             "1": {
               "name": "keyword.other.section.pulse"
@@ -246,10 +235,6 @@
         {
           "name": "constant.language.kind.pulse",
           "match": "\\b(physical|resource|obligation|quality)\\b"
-        },
-        {
-          "name": "variable.language.pulse",
-          "match": "\\b(event|time)\\b"
         }
       ]
     },
@@ -395,7 +380,7 @@
               }
             },
             {
-              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"
@@ -409,6 +394,15 @@
               "begin": "\\{",
               "end": "\\}",
               "patterns": [
+                {
+                  "comment": "`{ price; description; }`: taken from the message or thing the line is made from.",
+                  "match": "(?:^|(?<=[{;]))\\s*([a-z][A-Za-z0-9_]*)\\s*(?=;)",
+                  "captures": {
+                    "1": {
+                      "name": "variable.parameter.pulse"
+                    }
+                  }
+                },
                 {
                   "include": "#arguments"
                 },
@@ -452,7 +446,7 @@
               }
             },
             {
-              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"
@@ -466,6 +460,15 @@
               "begin": "\\{",
               "end": "\\}",
               "patterns": [
+                {
+                  "comment": "`{ price; description; }`: taken from the message or thing the line is made from.",
+                  "match": "(?:^|(?<=[{;]))\\s*([a-z][A-Za-z0-9_]*)\\s*(?=;)",
+                  "captures": {
+                    "1": {
+                      "name": "variable.parameter.pulse"
+                    }
+                  }
+                },
                 {
                   "include": "#arguments"
                 },
@@ -509,7 +512,7 @@
               }
             },
             {
-              "match": "\\b(from|until)\\s+([A-Z][A-Za-z0-9_]*)",
+              "match": "\\b(from)\\s+([A-Z][A-Za-z0-9_]*)",
               "captures": {
                 "1": {
                   "name": "keyword.control.pulse"
@@ -523,6 +526,15 @@
               "begin": "\\{",
               "end": "\\}",
               "patterns": [
+                {
+                  "comment": "`{ price; description; }`: taken from the message or thing the line is made from.",
+                  "match": "(?:^|(?<=[{;]))\\s*([a-z][A-Za-z0-9_]*)\\s*(?=;)",
+                  "captures": {
+                    "1": {
+                      "name": "variable.parameter.pulse"
+                    }
+                  }
+                },
                 {
                   "include": "#arguments"
                 },

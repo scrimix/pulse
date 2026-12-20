@@ -515,7 +515,7 @@ Checkout -> ReserveItems(AnnOrder) -> Warehouse
 Warehouse -> ItemsReserved(AnnOrder) -> Checkout
 ```
 
-Data also flows when a module looks something up in another's records (`reads`). The diagram, and what each module has to know, follow from these flows.
+A module can't look into another's data: it asks, or is sent a copy. So the diagram, and what each module has to know, follow from the messages.
 
 **A `story` is one continuous piece of behaviour**, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:
 
@@ -542,14 +542,25 @@ story CheckStock at 8h every 1h {
 The data flow says who tells whom. The **data formation** says how things come to be and how they change: who does it, out of what, and because of which message. In a story that is `new` and `change`:
 
 ```pulse
-Ann -> AddToCart(Lamp) -> Checkout
-new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
+Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
+new Product Lamp by Catalog from AddProduct { price; description; }
+
+Catalog -> ShowProducts([Lamp]) -> Ann
+new Cart AnnCart by Ann { items: [Lamp]; }
 
 Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
-change Lamp by Catalog from ChangeProduct;
+change Lamp by Catalog from ChangeProduct { price; }
 ```
 
-The definition of a thing says the same in general: `price: EUR from AddProduct, ChangeProduct;` lists every message that can set the price, and `total: EUR = sum(x in items: x.price);` says what the total is worked out from.
+The line says everything it sets: `{ price; }` takes the price from the message. Some values are worked out instead: `total: EUR = sum(x in items: x.price);` is always the sum of what is in the cart.
+
+### Copies and ids
+
+**Everything is a copy or an id.** When Catalog shows Ann a lamp, she gets a copy: the lamp as it was at that moment. An id says only which lamp, and whoever needs to know more asks Catalog.
+
+**Whoever makes a thing owns it**, and only the owner changes it. Others aren't told of a change by themselves, so their copies get old.
+
+**An old copy is sometimes right.** An order keeps the price Ann agreed to. A cart is different: if the price went up while it was open, the shop has to notice. Pulse reports this as *use after change*: what was copied, who changed it, and who used it.
 
 This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.
 
@@ -559,21 +570,21 @@ These are questions of **ontology**: what exists, and what makes it that thing a
 
 - **Who makes it?** The supplier says that there is a new lamp, but the catalog makes the product.
 - **Is it still the same one?** When the price goes up, it's the same lamp, changed. It isn't a second lamp.
-- **The thing, or only which one?** A cart that adds up prices needs the products themselves (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
-- **Does it exist by itself?** A cart's total is worked out from its items. The total a customer agreed to is a fact of its own.
+- **The thing, or only which one?** A cart that adds up prices needs a copy of the products (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
+- **Does it exist by itself?** A cart's total is worked out from its items. It can't be set, only the items can.
 
 ### When is it true?
 
 These are questions of **consistency over time**. A value is true at a moment, and things move on.
 
-A shop shows Cara a cart of 80 euros. While Cara thinks about it, a price goes up, and the cart now costs 95. Then Cara orders. If the order works out its total from the products again, Cara agreed to 80 and pays 95. If the order keeps the 80, the shop has to decide whether it still sells at that price.
+A shop shows Cara a cart of 80 euros. While Cara thinks about it, the price goes up to 95. Then Cara orders. The order holds a copy of the cart, so it says 80, and the shop has to decide whether it sells at that price. In our shop it doesn't: Checkout asks Catalog how the products are now, and refuses the order with the reason.
 
-- **Second look**: somebody agreed to a value, and it is looked up again after it could have changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.
-- **Drift**: a module keeps its own copy, and the original moves on without it.
+- **Use after change**: somebody uses a copy after the original has changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.
+- **Drift**: a module keeps a record of the world, such as what is on a shelf, and the world moves on without it.
 
 ### What Pulse can tell you
 
-Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a change the definition doesn't allow, and a value worked out through an `id`. It also warns of a second look although nothing goes wrong in the scenario, much like the borrow checker of the Rust language does for code.
+Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a thing changed by somebody who doesn't own it, a copy of something nobody sent, and a value worked out through an `id`. Use after change is reported much like the Rust language's compiler does for code: where it was copied, where it changed, and where it was used.
 
 None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?
 
@@ -588,8 +599,8 @@ Each element makes you answer a question about the real system. An answer you do
 | `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
-| `id` | Only which thing it is. Without it, the thing itself, as it is now. | Does this module need what is in it, or only which one it is? | `order: id Order` |
-| `new`, `change` | Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. | Who does this really, and what told them to? | `change Lamp by Catalog from ChangeProduct;` |
+| `id` | Only which thing it is. Without it, a copy of the thing, as it was when it was sent. | Does this module need what is in it, or only which one it is? | `order: id Order` |
+| `new`, `change` | Something comes into being, or becomes different: who does it, because of which message, and which values it sets. | Who does this really, and what told them to? | `change Lamp by Catalog from ChangeProduct { price; }` |
 | `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
@@ -598,7 +609,7 @@ Each element makes you answer a question about the real system. An answer you do
 
 Numbers with units convert by themselves: `power * 15min` is an energy, and `charge / power` a length of time. Pulse reports where they don't fit, such as `MW` added to `MWh`, or sent where `MWh` is expected. `Time` is a moment and `Duration` a length of time. A number written into a field is in the unit of the field (`capacity: 6;`); in a formula it needs its own (`missing <= 0.01 MWh`). `Number` is for counts, and for what you haven't decided yet. Units can be multiples (`unit MW = 1000 kW;`). A price per MWh and one per MW and hour are kept apart: the first is for energy, the second for power kept ready.
 
-A module is described from the outside: `knows` lists the knowledge it works with, `writes` the data it is responsible for, and `reads` the data of others that it looks up. `receives` and `sends` list the messages it can be told and can tell. Both are optional. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
+A module is described from the outside: `knows` lists the knowledge it works with, and `writes` the data it is responsible for. `receives` and `sends` (optional) list the messages it can be told and can tell. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 
 **Is the model true?**
 
@@ -621,10 +632,10 @@ The runtime plays a scenario on its own clock, event by event. Nothing is random
 **What it checks on the way**
 
 - Does every constraint still hold?
-- Was the sender told what it says, or can it look it up?
+- Was the sender told what it says, or is it its own?
 - Was the thing in a state in which this message makes sense?
 - Is any story waiting for something that never comes?
-- Could a value have changed between somebody agreeing to it and its use?
+- Has the original changed since somebody got the copy they use?
 
 **What it does not do.** It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.
 

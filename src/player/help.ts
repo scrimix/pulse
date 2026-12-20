@@ -327,7 +327,7 @@ Door7 -&gt; DoorClosed(Door7) -&gt; LockerService     // never comes: Carl left 
 <pre>Ann -&gt; PlaceOrder(AnnCart) -&gt; Checkout
 Checkout -&gt; ReserveItems(AnnOrder) -&gt; Warehouse
 Warehouse -&gt; ItemsReserved(AnnOrder) -&gt; Checkout</pre>
-<p>Data also flows when a module looks something up in another's records (<i>reads</i>). The diagram, and what each module has to know, follow from these flows.</p>
+<p>A module can't look into another's data: it asks, or is sent a copy. So the diagram, and what each module has to know, follow from the messages.</p>
 <p><b>A <i>story</i> is one continuous piece of behaviour</b>, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:</p>
 <pre>story Store at 5s {
   Warehouse -&gt; transfer(gate, belt.entry) -&gt; Robot
@@ -345,22 +345,29 @@ story CheckStock at 8h every 1h {
   {
     title: 'Data formation',
     page: `<p>The data flow says who tells whom. The <b>data formation</b> says how things come to be and how they change: who does it, out of what, and because of which message. In a story that is <i>new</i> and <i>change</i>:</p>
-<pre>Ann -&gt; AddToCart(Lamp) -&gt; Checkout
-new Cart AnnCart by Checkout from AddToCart { customer: Ann; }
+<pre>Mia -&gt; AddProduct(80 EUR, "a desk lamp") -&gt; Catalog
+new Product Lamp by Catalog from AddProduct { price; description; }
+
+Catalog -&gt; ShowProducts([Lamp]) -&gt; Ann
+new Cart AnnCart by Ann { items: [Lamp]; }
 
 Mia -&gt; ChangeProduct(Lamp, 95 EUR, "a desk lamp") -&gt; Catalog
-change Lamp by Catalog from ChangeProduct;</pre>
-<p>The definition of a thing says the same in general: <i>price: EUR from AddProduct, ChangeProduct;</i> lists every message that can set the price, and <i>total: EUR = sum(x in items: x.price);</i> says what the total is worked out from.</p>
+change Lamp by Catalog from ChangeProduct { price; }</pre>
+<p>The line says everything it sets: <i>{ price; }</i> takes the price from the message. Some values are worked out instead: <i>total: EUR = sum(x in items: x.price);</i> is always the sum of what is in the cart.</p>
+<h3>Copies and ids</h3>
+<p><b>Everything is a copy or an id.</b> When Catalog shows Ann a lamp, she gets a copy: the lamp as it was at that moment. An id says only which lamp, and whoever needs to know more asks Catalog.</p>
+<p><b>Whoever makes a thing owns it</b>, and only the owner changes it. Others aren't told of a change by themselves, so their copies get old.</p>
+<p><b>An old copy is sometimes right.</b> An order keeps the price Ann agreed to. A cart is different: if the price went up while it was open, the shop has to notice. Pulse reports this as <em>use after change</em>: what was copied, who changed it, and who used it.</p>
 <p>This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.</p>
 <h3>What is it?</h3>
 <p>These are questions of <b>ontology</b>: what exists, and what makes it that thing and not another.</p>
-<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs the products themselves (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. The total a customer agreed to is a fact of its own.</li></ul>
+<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs a copy of the products (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. It can't be set, only the items can.</li></ul>
 <h3>When is it true?</h3>
 <p>These are questions of <b>consistency over time</b>. A value is true at a moment, and things move on.</p>
-<p>A shop shows Cara a cart of 80 euros. While Cara thinks about it, a price goes up, and the cart now costs 95. Then Cara orders. If the order works out its total from the products again, Cara agreed to 80 and pays 95. If the order keeps the 80, the shop has to decide whether it still sells at that price.</p>
-<ul><li><b>Second look</b>: somebody agreed to a value, and it is looked up again after it could have changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.</li><li><b>Drift</b>: a module keeps its own copy, and the original moves on without it.</li></ul>
+<p>A shop shows Cara a cart of 80 euros. While Cara thinks about it, the price goes up to 95. Then Cara orders. The order holds a copy of the cart, so it says 80, and the shop has to decide whether it sells at that price. In our shop it doesn't: Checkout asks Catalog how the products are now, and refuses the order with the reason.</p>
+<ul><li><b>Use after change</b>: somebody uses a copy after the original has changed. The design has to choose: keep to what was agreed, refuse it when it is out of date, or hold it for a while.</li><li><b>Drift</b>: a module keeps a record of the world, such as what is on a shelf, and the world moves on without it.</li></ul>
 <h3>What Pulse can tell you</h3>
-<p>Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a change the definition doesn't allow, and a value worked out through an <i>id</i>. It also warns of a second look although nothing goes wrong in the scenario, much like the borrow checker of the Rust language does for code.</p>
+<p>Because every change is written down, Pulse works a bit like a compiler for the design. It reports something made from a message its maker never heard, a thing changed by somebody who doesn't own it, a copy of something nobody sent, and a value worked out through an <i>id</i>. Use after change is reported much like the Rust language's compiler does for code: where it was copied, where it changed, and where it was used.</p>
 <p>None of this is about technology. A paper shop has the same questions: who writes the order down, is this the same order, and does the price on the tag still count?</p>`,
   },
   {
@@ -372,8 +379,8 @@ change Lamp by Catalog from ChangeProduct;</pre>
 <tr><th><i>unit</i></th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
 <tr><th><i>lifecycle</i></th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
 <tr><th><i>message</i></th><td>What a module, a person or a device can tell another. <em>Would they really tell them this, and how do they know it themselves?</em><code>message OrderConfirmed { order: id Order; }</code></td></tr>
-<tr><th><i>id</i></th><td>Only which thing it is. Without it, the thing itself, as it is now. <em>Does this module need what is in it, or only which one it is?</em><code>order: id Order</code></td></tr>
-<tr><th><i>new</i>, <i>change</i></th><td>Something comes into being, or becomes different: who does it, and because of which message. A definition lists the messages that can change each value. <em>Who does this really, and what told them to?</em><code>change Lamp by Catalog from ChangeProduct;</code></td></tr>
+<tr><th><i>id</i></th><td>Only which thing it is. Without it, a copy of the thing, as it was when it was sent. <em>Does this module need what is in it, or only which one it is?</em><code>order: id Order</code></td></tr>
+<tr><th><i>new</i>, <i>change</i></th><td>Something comes into being, or becomes different: who does it, because of which message, and which values it sets. <em>Who does this really, and what told them to?</em><code>change Lamp by Catalog from ChangeProduct { price; }</code></td></tr>
 <tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th><i>constraint</i></th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
@@ -391,7 +398,7 @@ change Lamp by Catalog from ChangeProduct;</pre>
 <p><b>What it does</b></p>
 <ul><li>Delivers each message, records its values, and moves the status of the things it is about.</li><li>Simulates devices over time: a belt moves a part, a battery loses charge.</li><li>Runs the stories side by side, and starts the ones that wait for others.</li></ul>
 <p><b>What it checks on the way</b></p>
-<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or can it look it up?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Could a value have changed between somebody agreeing to it and its use?</li></ul>
+<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or is it its own?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Has the original changed since somebody got the copy they use?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
 <p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>`,
   },
