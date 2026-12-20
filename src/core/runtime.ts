@@ -3,7 +3,7 @@
 
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
+  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model, workedOn,
 } from './model.ts';
 import {
   type Copy, deepEqual, distance, distanceToPath, isActionRef, isCopy, isKind, isKindAction, isMoment, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -270,8 +270,8 @@ class Runtime {
   private readonly reported = new Set<string>();
   /** `party|thing.field`: what somebody read that is not its own, reported once. */
   private readonly notOwn = new Set<string>();
-  /** Kinds that a story changes after they are made: their copies have to be current. */
-  private readonly working = new Set<string>();
+  /** Fields with copies that a story changes after the thing is made (`Cart.items`): what is in them has to be current. */
+  private readonly working: Set<string>;
   private readonly edges: MapEdge[] = [];
   private readonly edgeKeys = new Set<string>();
   private readonly nodes = new Set<string>();
@@ -308,10 +308,7 @@ class Runtime {
 
   constructor(model: Model) {
     this.model = model;
-    for (const story of model.scenario.stories) for (const line of story.lines) {
-      const kind = line.l === 'change' ? instanceKind(model, line.change.name) : undefined;
-      if (kind) this.working.add(kind);
-    }
+    this.working = new Set(workedOn(model).keys());
   }
 
   /** One event of the trace, if something happened. */
@@ -866,7 +863,7 @@ class Runtime {
         copies.push({ holder, thing: value.ref, field: field.name, copied: this.showField(value.ref, field.name, then), now: this.showField(value.ref, field.name, now), at: value.at,
           copiedIn: this.copiedIn.get(value), changedIn: this.events.findLast((e) => e.time >= value.at && e.writes.some((w) => w.entity === value.ref && w.field === field.name && !same(w.before, w.after)))?.index });
       }
-      if (this.working.has(original.kind)) for (const inside of Object.values(value.copy)) look(inside, value.ref, seen);
+      for (const [field, inside] of Object.entries(value.copy)) if (this.working.has(`${original.kind}.${field}`)) look(inside, value.ref, seen);
     };
     const seen = new Set<Value>();
     for (const value of values) look(value, holder, seen);

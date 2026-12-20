@@ -11,7 +11,7 @@ import { modelEntries } from '../src/player/models';
 import { renderState } from '../src/player/state';
 import { renderStories } from '../src/player/stories';
 import { renderLive, renderStatic } from '../src/player/world';
-import { allFiles, furniture, modelFiles, unnoticed, runModel, violated } from './helpers';
+import { allFiles, furniture, modelFiles, unnoticed, runModel, settled, violated } from './helpers';
 
 const models = modelEntries(Object.fromEntries(Object.entries(modelFiles).map(([path, text]) => [path.replace('../src/models/', ''), text])));
 
@@ -223,22 +223,21 @@ describe('views for any model', () => {
       expect((y + h / 2) / 6.4).toBeCloseTo(down, 1);
     });
 
-    test('the payment provider is shown the payment and how much, not the order', () => {
+    test('the payment provider is shown how much, not the order', () => {
       const played = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys');
       const svg = element();
       renderStories(played, svg as unknown as SVGSVGElement, played.messages.find((m) => m.type === 'HoldMoney')!.time, [], played.messages.find((m) => m.type === 'HoldMoney')!.sent);
       const box = text(svg.innerHTML).split('HoldMoney').at(-1)!;
-      expect(box).toContain('paymentid AnnPayment');
       expect(box).toContain('total180 EUR');
       expect(box).not.toContain('Order.total');
       expect(box).not.toContain('AnnOrder');
-      // Payments makes the payment just before that, a step of its own, from what Checkout told it.
+      // The provider makes the payment right after that, a step of its own, from what Checkout told it.
       const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
       renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
-      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from AskForPaymenttotal180 EUR$/);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from HoldMoneytotal180 EUR$/);
       expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
-      expect(svg.innerHTML).toMatch(/data-module="Payments"><rect[^>]*stroke="#3fd0c9"/);
-      // Nor does it look as if the provider answered with what Payments has on record: an id is all that is sent.
+      expect(svg.innerHTML).toMatch(/data-module="PaymentProvider"><rect[^>]*stroke="#3fd0c9"/);
+      // Nor does it look as if the provider answered with all it has on record: an id is all that is sent.
       renderStories(played, svg as unknown as SVGSVGElement, played.messages.find((m) => m.type === 'MoneyHeld')!.time, [], played.messages.find((m) => m.type === 'MoneyHeld')!.sent);
       expect(text(svg.innerHTML).split('MoneyHeld').at(-1)).toMatch(/^paymentid AnnPayment$/);
       const toProvider = played.messages.filter((m) => [m.from, m.to].includes('PaymentProvider'));
@@ -302,9 +301,9 @@ test('the simple examples in the help run as it says, and the README has the sam
     simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scenario} }` } }));
   const [cafe, latte, restaurant, window, locker, parcel] = code;
 
-  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
+  expect(settled(play(cafe, latte).model.findings).map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
   const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replaceAll('OrderPaid', 'MakeDrink').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
-  expect(better.model.findings).toEqual([]);
+  expect(settled(better.model.findings)).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
   expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);

@@ -101,7 +101,7 @@ The rules that the rest follows from:
 - **The owner sees its thing as it is now; everybody else uses the last copy they were sent**, also in a later story.
 - **A copy kept as a record is fine when old.** An order says what was agreed, and is not changed afterwards. A thing that is changed, such as a cart, is used as if everything in it were current. When it is used while a copy in it is old, the run reports **use after change**: what was copied and when, who changed it, and who used it. Ways out: ask the owner again before relying on it, refuse what is out of date and say why, or hold the value for a while.
 
-Before adding `id Order` to a message, ask whether that module should hear of orders at all. If not, let a thing of its own link the two (`OrderPayment { order: id Order; payment: id Payment; }`), in a knowledge block that only the module in between knows.
+Before adding `id Order` to a message, ask whether that module should hear of orders at all. If not, turn it around: whoever asks for something keeps its id (`Order.payment: id Payment?`), and whoever is asked never learns what it is for.
 
 ## System file
 
@@ -119,7 +119,7 @@ Before adding `id Order` to a message, ask whether that module should hear of or
 entity Stock {
   product: id Product;
   supplied: list of Number;
-  reserved: Number = sum(s in StockShare where s.status == Reserved: count(x in s.order.cart.items where x == product));
+  reserved: Number = sum(p in Packing where p.status == Held: count(x in p.items where x == product));
   left: Number = sum(supplied) - reserved;
 }
 constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }

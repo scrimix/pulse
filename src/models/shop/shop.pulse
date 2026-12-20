@@ -1,5 +1,5 @@
-// An online shop: customers order and pay by card, the shop packs and ships, and takes goods back.
-// The payment provider and the delivery company are companies of their own.
+// An online shop: customers order and pay by card, the shop has them packed and sent, and takes them back.
+// The warehouse works for any shop; the payment provider and the delivery company are companies of their own.
 
 system Shop {
   unit EUR;
@@ -18,8 +18,10 @@ system Shop {
     message AskForProducts { products: list of id Product; }
   }
 
-  // What a customer picks and orders, and what the shop answers.
+  // What a customer picks and orders, and what the shop promises.
   knowledge Orders {
+    knows: Products, id Payment, id Packing;
+
     entity Customer;
     // The customer's: each product as it was shown.
     entity Cart {
@@ -32,116 +34,128 @@ system Shop {
       // Where this order goes.
       address: Text;
       total: EUR = cart.total;
+      // Whoever is asked for these never learns which order they are for.
+      packing: id Packing?;
+      payment: id Payment?;
       status: lifecycle;
     }
+    // Only what the shop decides. How far its packing and its payment are is not the order's.
     lifecycle Order {
       Placed -> Refused on OrderRefused;
       Placed -> Accepted on OrderConfirmed;
       Accepted -> Cancelled on OrderCancelled;
-      Accepted -> Packed on ReadyToShip;
-      Packed -> Cancelled on OrderCancelled;
-      Packed -> Shipped on OrderShipped;
     }
 
     message PlaceOrder { cart: Cart; address: Text; }
+    message PaymentFailed { order: id Order; reason: Text; }
     // The whole order: what was bought, for how much.
     message OrderConfirmed { order: Order; }
     message OrderRefused { order: id Order; reason: Text; }
-    message OrderCancelled { order: id Order; reason: Text; }
+    // The customer has it.
+    message OrderArrived { order: id Order; }
+    // What is in this order? Answered with ShowOrder.
+    message AskForOrder { order: id Order; }
+    message ShowOrder { order: Order; }
 
     message CancelOrder { order: id Order; }
     message CancelRefused { order: id Order; reason: Text; }
+    message OrderCancelled { order: id Order; reason: Text; }
   }
 
-  // Goods that come back, and the money for them.
+  // An order the customer does not want to keep, and the money for it.
   knowledge Returns {
-    // Until when the customer can change their mind; 14 days in the EU, from the day the goods arrive.
+    knows: id Order;
+
+    // Until when the customer can change their mind; 14 days in the EU, from the day the order arrives.
     entity ReturnPeriod { order: id Order; end: Time; }
-    entity Return {
-      order: id Order;
-      // What was in the parcel, as Warehouse says; nobody knows before it is opened.
-      found: Found?;
-      status: lifecycle;
-    }
+    entity Return { order: id Order; status: lifecycle; }
     lifecycle Return {
-      Open -> Expected on ReturnExpected;
-      Expected -> Refunded on Refunded;
-      Expected -> Refused on ReturnRefused;
+      Open -> Accepted on ReturnAccepted;
+      Accepted -> Refunded on Refunded;
+      Accepted -> Refused on ReturnRefused;
     }
 
     message ReturnItem { order: id Order; }
+    // Send it back; the money comes when the items are checked.
+    message ReturnAccepted { order: id Order; }
     message Refunded { order: id Order; amount: EUR; reason: Text; }
     message ReturnRefused { order: id Order; reason: Text; }
   }
 
-  // What was supplied, and how much of it is reserved, sold and left.
+  // What is in the warehouse, what is held for somebody, and how far its packing is.
   knowledge Warehousing {
+    knows: id Product, id Parcel;
+
     // What a customer is told; the exact numbers stay inside.
     enum Availability { InStock, FewLeft, NoneLeft }
-    // A parcel that came back, opened: all of it, in the state it was sold, or something is not there.
-    enum Found { AsSold, Missing }
+    // A parcel that came back, opened: all of it, in the state it was sent, or something is not there.
+    enum Found { AsSent, Missing }
 
     entity Stock {
       product: id Product;
       // One entry per delivery.
       supplied: list of Number;
-      // Held while the customer pays.
-      reserved: Number = sum(
-        s in StockShare where s.status == Reserved:
-          count(x in s.order.cart.items where x == product)
-      );
+      held: Number =
+        sum(p in Packing where p.status == Held: count(x in p.items where x == product));
       // What came back stays here: it is not for sale again.
-      sold: Number = sum(
-        s in StockShare where s.status == Sold: count(x in s.order.cart.items where x == product)
+      confirmed: Number = sum(
+        p in Packing where p.status in [Confirmed, Packed, HandedOver]:
+          count(x in p.items where x == product)
       );
-      left: Number = sum(supplied) - reserved - sold;
+      left: Number = sum(supplied) - held - confirmed;
       availability: Availability =
         if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
-    // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare {
-      order: Order;
-      // How long it is kept for a customer who has not paid; then it is for sale again.
-      state reservedUntil: Time = now() + 30min;
+    // Items held for somebody, then packed and handed over.
+    entity Packing {
+      items: list of id Product;
+      // Not confirmed by then, the items are for sale again.
+      state heldUntil: Time = now() + 30min;
+      address: Text?;
+      // The box they left in.
+      parcel: id Parcel?;
+      // Only when it came back, and was opened.
+      found: Found?;
       status: lifecycle;
     }
-    lifecycle StockShare {
-      New -> Reserved on ItemsReserved;
-      New -> NotAvailable on SoldOut;
-      Reserved -> Expired on ReservationExpired;
-      Reserved -> Sold on PackOrder;
-      Sold -> PutBack on OrderStopped;
+    lifecycle Packing {
+      Held -> Expired on HoldExpired;
+      Held -> Confirmed on PackItems;
+      Confirmed -> Packed on ItemsPacked;
+      Confirmed -> Stopped on PackingStopped;
+      Packed -> Stopped on PackingStopped;
+      Packed -> HandedOver on ItemsHandedOver;
     }
 
     message SupplyDelivered { product: id Product; quantity: Number; }
     message ShowStock { product: id Product; availability: Availability; }
-    // What is in the order, and where it goes.
-    message ReserveItems { order: Order; }
-    message ItemsReserved { order: id Order; }
-    message SoldOut { order: id Order; }
-    message ReservationExpired { order: id Order; }
 
-    message PackOrder { order: id Order; }
-    message ReadyToShip { order: id Order; }
-    message ShipOrder { order: id Order; }
-    // It has left the warehouse.
-    message OrderShipped { order: id Order; }
-    // The customer has it.
-    message OrderArrived { order: id Order; }
+    message HoldItems { items: list of id Product; }
+    message ItemsHeld { packing: id Packing; }
+    // Not all of them are there, so nothing is held.
+    message SoldOut { items: list of id Product; }
+    message HoldExpired { packing: id Packing; }
 
-    message StopOrder { order: id Order; }
-    message OrderStopped { order: id Order; }
+    message PackItems { packing: id Packing; address: Text; }
+    message ItemsPacked { packing: id Packing; }
+    // It may leave.
+    message HandOver { packing: id Packing; }
+    // It has left: too late to stop it.
+    message ItemsHandedOver { packing: id Packing; }
+    message ItemsArrived { packing: id Packing; }
 
-    message ReturnExpected { order: id Order; }
-    message ReturnChecked { order: id Order; found: Found; }
+    message StopPacking { packing: id Packing; }
+    message PackingStopped { packing: id Packing; }
+
+    // These will come back.
+    message ExpectBack { packing: id Packing; }
+    message ItemsChecked { packing: id Packing; found: Found; }
   }
 
-  // A payment by card: the bank first holds the money, and it is taken later. It says nothing about orders.
+  // A payment by card: the bank first holds the money, and it is taken later.
   knowledge CardPayment {
     entity Payment { total: EUR; status: lifecycle; }
     lifecycle Payment {
-      NotAsked -> Asked on HoldMoney;
-      Refused -> Asked on HoldMoney;
       Asked -> Held on MoneyHeld;
       Asked -> Refused on HoldRefused;
       Held -> Released on ReleaseHold;
@@ -149,55 +163,35 @@ system Shop {
       Taken -> GivenBack on MoneyReturned;
     }
 
-    message HoldMoney { payment: id Payment; total: EUR; }
+    message HoldMoney { total: EUR; }
     message MoneyHeld { payment: id Payment; }
     message HoldRefused { payment: id Payment; reason: Text; }
     message ReleaseHold { payment: id Payment; }
     message TakeMoney { payment: id Payment; }
     message MoneyTaken { payment: id Payment; }
-    message ReturnMoney { payment: id Payment; }
-    message MoneyReturned { payment: id Payment; }
-  }
-
-  // What the shop and its customer say about paying for an order.
-  knowledge Paying {
-    message AskForPayment { order: id Order; total: EUR; }
-    message PaymentFailed { order: id Order; }
-    message PaymentSecured { order: id Order; }
-    message TakePayment { order: id Order; }
-    message PaymentTaken { order: id Order; }
-    message StopPayment { order: id Order; }
     // All of it: only whole orders come back.
-    message RefundPayment { order: id Order; }
-    // How much went back.
-    message PaymentReturned { order: id Order; amount: EUR; }
+    message ReturnMoney { payment: id Payment; }
+    message MoneyReturned { payment: id Payment; amount: EUR; }
   }
 
-  // Which payment is for which order.
-  knowledge OrderPayments {
-    entity OrderPayment { order: id Order; payment: id Payment; }
-  }
-
-  // Parcels on their way to a customer and back. What is in them is the shop's business.
+  // Parcels on their way and back. What is in them is the sender's business.
   knowledge Delivery {
-    entity Parcel { status: lifecycle; }
+    entity Parcel { address: Text; status: lifecycle; }
     lifecycle Parcel {
-      Packed -> OnTheWay on BookDelivery;
+      Booked -> OnTheWay on ParcelCollected;
       OnTheWay -> Delivered on ParcelDelivered;
       Delivered -> ReturnBooked on BookReturn;
       ReturnBooked -> CameBack on ParcelReturned;
     }
 
-    message BookDelivery { parcel: id Parcel; address: Text; }
+    message BookDelivery { address: Text; }
+    message ParcelBooked { parcel: id Parcel; }
+    // The courier has it.
+    message ParcelCollected { parcel: id Parcel; }
     message ParcelShipped { parcel: id Parcel; }
     message ParcelDelivered { parcel: id Parcel; }
-    message BookReturn { parcel: id Parcel; address: Text; }
+    message BookReturn { parcel: id Parcel; }
     message ParcelReturned { parcel: id Parcel; }
-  }
-
-  // Which parcel has which order in it.
-  knowledge OrderParcels {
-    entity OrderParcel { order: id Order; parcel: id Parcel; }
   }
 
   // ------------------------------------------------------------------ who knows it, and whose data it is
@@ -210,65 +204,58 @@ system Shop {
     sends: ShowProducts;
   }
 
-  // The moment of buying: turns a cart into an accepted order.
+  // The moment of buying: turns a cart into an accepted order. Keeps the orders.
   module Checkout {
-    knows: Products, Orders, Warehousing, Paying;
+    knows: Products, Orders, Warehousing, CardPayment, id Parcel;
     writes: Order;
-    receives: PlaceOrder, ShowProducts, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
-    sends: AskForProducts, ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
+    receives: PlaceOrder, ShowProducts, ItemsHeld, SoldOut, HoldExpired, MoneyHeld, HoldRefused,
+      AskForOrder;
+    sends: AskForProducts, HoldItems, HoldMoney, PaymentFailed, OrderConfirmed, OrderRefused,
+      ShowOrder;
   }
 
-  // Gets an accepted order packed, paid and shipped, or cancels it.
+  // Gets an accepted order packed, paid and handed over, or cancels it.
   module OrderDesk {
-    knows: Products, Orders, Warehousing, Paying;
+    knows: Products, Orders, Warehousing, CardPayment, id Parcel;
     writes: Order.status;
-    receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
-      OrderShipped;
-    sends: PackOrder, TakePayment, ShipOrder, StopOrder, StopPayment, OrderCancelled, CancelRefused;
+    receives: OrderConfirmed, OrderRefused, ItemsPacked, MoneyTaken, ItemsHandedOver, ItemsArrived,
+      CancelOrder, PackingStopped;
+    sends: PackItems, TakeMoney, HandOver, OrderArrived, StopPacking, ReleaseHold, OrderCancelled,
+      CancelRefused;
   }
 
-  // After shipping: takes goods back and returns the money.
+  // Once it has arrived: takes orders back and returns the money.
   module ReturnsDesk {
-    knows: Orders, Returns, Warehousing, Paying, id Product;
+    knows: Products, Orders, Returns, Warehousing, CardPayment, id Parcel;
     writes: Return, ReturnPeriod;
-    receives: OrderArrived, ReturnItem, ReturnChecked, PaymentReturned;
-    sends: ReturnExpected, RefundPayment, Refunded, ReturnRefused;
+    receives: OrderArrived, ReturnItem, ShowOrder, ItemsChecked, MoneyReturned;
+    sends: AskForOrder, ReturnAccepted, ExpectBack, ReturnMoney, Refunded, ReturnRefused;
   }
 
-  // Makes a payment out of an order, and remembers which is for which.
-  module Payments {
-    knows: Paying, CardPayment, OrderPayments, id Order;
-    writes: Payment.total, OrderPayment;
-    receives: MoneyReturned, AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused,
-      StopPayment, RefundPayment;
-    sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
-      ReturnMoney, PaymentReturned;
-  }
-
-  // Counts, shows what is left, reserves, packs and ships.
+  // Works for any shop: counts, holds, packs and hands over, and checks what comes back.
   module Warehouse {
-    knows: Products, Orders, Warehousing, Delivery, OrderParcels;
-    writes: Stock, StockShare, OrderParcel;
-    receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
-      ReturnExpected, ParcelReturned;
-    sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
-      ReservationExpired, OrderStopped, OrderShipped, OrderArrived, BookReturn, ReturnChecked;
+    knows: Warehousing, Delivery, id Product;
+    writes: Stock, Packing;
+    receives: SupplyDelivered, HoldItems, PackItems, HandOver, StopPacking, ExpectBack,
+      ParcelBooked, ParcelCollected, ParcelDelivered, ParcelReturned;
+    sends: ShowStock, ItemsHeld, SoldOut, HoldExpired, ItemsPacked, BookDelivery, ItemsHandedOver,
+      ParcelShipped, ItemsArrived, PackingStopped, BookReturn, ItemsChecked;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
   module PaymentProvider {
     knows: CardPayment;
-    writes: Payment.status;
+    writes: Payment;
     receives: HoldMoney, TakeMoney, ReleaseHold, ReturnMoney;
-    sends: MoneyReturned, MoneyHeld, MoneyTaken, HoldRefused;
+    sends: MoneyHeld, HoldRefused, MoneyTaken, MoneyReturned;
   }
 
   // Another company: carries the parcels.
   module DeliveryCompany {
     knows: Delivery;
-    writes: Parcel.status;
+    writes: Parcel;
     receives: BookDelivery, BookReturn;
-    sends: ParcelDelivered, ParcelReturned;
+    sends: ParcelBooked, ParcelCollected, ParcelDelivered, ParcelReturned;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first
@@ -277,80 +264,75 @@ system Shop {
   constraint ShippedIsPaid {
     kind: obligation;
     formula {
-      forall x in OrderParcel:
-        x.parcel.status == OnTheWay
-        => exists p in OrderPayment where p.order == x.order: p.payment.status in [Taken, GivenBack]
+      forall o in Order:
+        o.packing.parcel.status == OnTheWay => o.payment.status in [Taken, GivenBack]
     }
+  }
+
+  // A cancelled order is not sent.
+  constraint CancelledIsStopped {
+    kind: obligation;
+    formula { forall o in Order: o.status == Cancelled => o.packing.status == Stopped }
   }
 
   // No order is accepted before its money is held.
   constraint AcceptedIsPaid {
     kind: obligation;
-    formula {
-      forall o in Order:
-        became(o.status == Accepted)
-        => exists p in OrderPayment where p.order == o: p.payment.status == Held
-    }
+    formula { forall o in Order: became(o.status == Accepted) => o.payment.status == Held }
   }
 
-  // Nothing is reserved for an order whose products have changed since the customer saw them.
+  // Nothing is held for an order whose products have changed since the customer saw them.
   constraint OrderedAsItIsNow {
     kind: obligation;
     formula {
-      forall s in StockShare:
-        became(s.status == Reserved)
-        => forall x in s.order.cart.items:
+      forall o in Order:
+        became(o.packing.status == Held)
+        => forall x in o.cart.items:
             exists p in Product where p == x: p.price == x.price and p.description == x.description
     }
   }
 
-  // Not more is reserved and sold than was supplied.
+  // Not more is held and confirmed than was supplied.
   constraint NotOversold {
     kind: resource;
     formula { forall s in Stock: s.left >= 0 }
   }
 
-  // A reservation ends when its time is up, not sooner; a minute is enough to notice.
-  constraint ReservationEnds {
+  // Items are held until their time is up, not shorter; a minute is enough to notice.
+  constraint HoldEnds {
     kind: obligation;
     formula {
-      forall s in StockShare:
-        (s.status == Reserved => now() <= s.reservedUntil + 1min)
-        and (
-            became(s.status == Expired)
-            => now() >= s.reservedUntil and now() <= s.reservedUntil + 1min
-          )
+      forall p in Packing:
+        (p.status == Held => now() <= p.heldUntil + 1min)
+        and (became(p.status == Expired) => now() >= p.heldUntil and now() <= p.heldUntil + 1min)
     }
   }
 
-  // No money goes back before somebody has seen the goods.
+  // No money goes back before somebody has seen the items.
   constraint RefundedIsChecked {
     kind: obligation;
     formula {
-      forall p in OrderPayment:
-        became(p.payment.status == GivenBack)
-        => exists r in Return where r.order == p.order: r.found == AsSold
+      forall o in Order: became(o.payment.status == GivenBack) => o.packing.found == AsSent
     }
   }
 
-  // A day after the goods came back, the customer has the money, or they were not all there.
-  constraint NoGoodsNoMoney {
+  // A day after the parcel came back, the customer has the money, or something was missing.
+  constraint NoItemsNoMoney {
     kind: obligation;
     formula {
-      forall x in OrderParcel:
-        x.parcel.status == CameBack
-        and now() >= (first time (x.parcel.status == CameBack)).time + 1d
-        => (exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack)
-          or (exists r in Return where r.order == x.order: r.found == Missing)
+      forall o in Order:
+        o.packing.parcel.status == CameBack
+        and now() >= (first time (o.packing.parcel.status == CameBack)).time + 1d
+        => o.payment.status == GivenBack or o.packing.found == Missing
     }
   }
 
-  // Goods are taken back only while the customer can still return them.
+  // An order is taken back only while the customer can still return it.
   constraint ReturnedInTime {
     kind: obligation;
     formula {
       forall r in Return:
-        became(r.status == Expected)
+        became(r.status == Accepted)
         => exists p in ReturnPeriod where p.order == r.order: now() <= p.end
     }
   }
@@ -358,6 +340,6 @@ system Shop {
   // The card is charged what the order costs.
   constraint ChargedTheTotal {
     kind: obligation;
-    formula { forall p in OrderPayment: p.payment.total == p.order.total }
+    formula { forall o in Order: o.payment != none => o.payment.total == o.total }
   }
 }

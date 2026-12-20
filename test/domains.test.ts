@@ -322,12 +322,12 @@ describe('online shop', () => {
 
   test('Ann buys a lamp and a chair, and everything goes right', () => {
     const { status } = play('ann-buys');
-    expect(status('AnnStockShare', 'AnnPayment', 'AnnOrder', 'AnnParcel')).toBe('Sold Taken Shipped Delivered');
+    expect(status('AnnPacking', 'AnnPayment', 'AnnOrder', 'AnnParcel')).toBe('HandedOver Taken Accepted Delivered');
   });
 
   test('Ann sends everything back and gets the money', () => {
     const { r, status } = play('returns');
-    expect(status('AnnStockShare', 'AnnPayment', 'AnnOrder', 'AnnParcel', 'AnnReturn')).toBe('Sold GivenBack Shipped CameBack Refunded');
+    expect(status('AnnPayment', 'AnnOrder', 'AnnParcel', 'AnnReturn')).toBe('GivenBack Accepted CameBack Refunded');
     expect(r.messages[0].type).toBe('ReturnItem'); // it starts at the return
     expect(r.messages.find((m) => m.type === 'ReturnMoney')!.payload.payment).toEqual({ ref: 'AnnPayment' });
     expect(r.views.at(-1)!.state.get('AnnPayment')!.fields.total).toBe(180);
@@ -339,49 +339,66 @@ describe('online shop', () => {
     expect(violated(r)).toEqual([]);
   });
 
-  test('money that goes back before the goods are checked is found by a constraint', () => {
+  test('money that goes back before the items are checked is found by a constraint', () => {
     const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) =>
-      s.replace(/ +Warehouse -> ReturnChecked\(AnnOrder.*\n/, '').replace(/ +change AnnReturn .*\n/, ''));
-    expect(violated(r)).toEqual(['RefundedIsChecked/AnnOrderPayment']);
+      s.replace(/ +change AnnPacking .*\n +Warehouse -> ItemsChecked\(AnnPacking.*\n/, ''));
+    expect(violated(r)).toEqual(['RefundedIsChecked/AnnOrder']);
   });
 
   test('a refund that the provider never confirms is found by a constraint', () => {
     const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace(/ +PaymentProvider -> MoneyReturned.*\n/, ''));
-    expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnOrderParcel']);
+    expect(violated(r)).toEqual(['NoItemsNoMoney/AnnOrder']);
   });
 
-  test('an order is shipped when it has left, not when somebody asks for it; its delivery is the parcel\'s', () => {
-    const waits = ann((s) => s.replace('      Warehouse -> OrderShipped(AnnOrder) -> OrderDesk\n', ''));
-    expect(waits.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Packed');
+  test('a packing is handed over when it has left, not when somebody asks for it; its delivery is the parcel\'s', () => {
+    const waits = ann((s) => s.replace('      Warehouse -> ItemsHandedOver(AnnPacking) -> OrderDesk\n', ''));
+    expect(waits.views.at(-1)!.state.get('AnnPacking')!.fields.status).toBe('Packed');
   });
 
-  test('goods are taken back only within the return period, which starts when they arrive', () => {
+  test('the warehouse works for any shop: it is told nothing of orders, and no part of its knowledge speaks of them', () => {
+    const { r } = play('ann-buys');
+    expect(JSON.stringify(r.messages.filter((m) => [m.from, m.to].includes('Warehouse')))).not.toContain('AnnOrder');
+    expect(r.model.modules.get('Warehouse')!.knows.join()).not.toContain('Order');
+    for (const name of ['Warehousing', 'Delivery', 'CardPayment']) expect(r.model.domains.get(name)!.knows.join(), name).not.toContain('Order');
+  });
+
+  test('an order is taken back only within the return period, which starts when they arrive', () => {
     const { end } = play('ann-buys');
-    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 11);
+    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 12);
     const late = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace('end: 13d;', 'end: 1h;'));
     expect(violated(late)).toEqual(['ReturnedInTime/AnnReturn']);
   });
 
-  test('the last lamp: reserved by Ben, who never pays, sold out for Cara, and hers when the reservation ends', () => {
+  test('the last lamp: held for Ben, who never pays, sold out for Cara, and hers when his time is up', () => {
     const { end, status } = play('last-lamp');
-    expect(status('BenStockShare', 'BenPayment', 'BenOrder')).toBe('Expired Refused Refused');
-    expect(status('CaraStockShare', 'CaraOrder')).toBe('NotAvailable Refused');
-    expect(status('CaraNewStockShare', 'CaraNewPayment', 'CaraNewOrder')).toBe('Sold Held Accepted');
+    expect(status('BenPacking', 'BenPayment', 'BenOrder')).toBe('Expired Refused Refused');
+    expect(status('CaraOrder')).toBe('Refused');
+    expect(status('CaraNewPacking', 'CaraNewPayment', 'CaraNewOrder')).toBe('Confirmed Held Accepted');
     expect(end.get('LampStock')!.fields.left).toBe(0);
   });
 
-  test('a reservation lasts as long as the shop says: not longer, not shorter', () => {
+  test('items are held as long as the shop says: not longer, not shorter', () => {
     const lamp = (patch: (s: string) => string) => violated(runFile('shop/scenarios/last-lamp.pulse', undefined, patch));
-    const ended = /( *wait )30min(;\n *Warehouse -> ReservationExpired)/;
-    expect(lamp((s) => s.replace(ended, '$1' + '20min$2'))).toEqual(['ReservationEnds/BenStockShare']);
-    expect(lamp((s) => s.replace(ended, '$1' + '40min$2'))).toEqual(['ReservationEnds/BenStockShare']);
+    const ended = /( *wait )30min(;\n *Warehouse -> HoldExpired)/;
+    expect(lamp((s) => s.replace(ended, '$1' + '20min$2'))).toEqual(['HoldEnds/BenPacking']);
+    expect(lamp((s) => s.replace(ended, '$1' + '40min$2'))).toEqual(['HoldEnds/BenPacking']);
   });
 
   test('cancelled in time, the lamp and the money are free again; too late, nothing changes', () => {
     const { end, status } = play('order-is-cancelled');
-    expect(status('CaraStockShare', 'CaraPayment', 'CaraOrder')).toBe('PutBack Released Cancelled');
-    expect(status('DanStockShare', 'DanPayment', 'DanOrder')).toBe('Sold Taken Shipped');
+    expect(status('CaraPacking', 'CaraPayment', 'CaraOrder')).toBe('Stopped Released Cancelled');
+    expect(status('DanPacking', 'DanPayment', 'DanOrder')).toBe('HandedOver Taken Accepted');
     expect(end.get('LampStock')!.fields.left).toBe(1);
+  });
+
+  test('a cancelled order that the warehouse goes on with is found by a constraint', () => {
+    const r = runFile('shop/scenarios/order-is-cancelled.pulse', undefined, (s: string) =>
+      s.replace('OrderDesk -> CancelRefused(DanOrder, "it has already left") -> Dan', 'OrderDesk -> OrderCancelled(DanOrder, "you cancelled") -> Dan'));
+    expect(violated(r)).toEqual(['CancelledIsStopped/DanOrder']);
+  });
+
+  test('a parcel that leaves before the money is taken is found by a constraint', () => {
+    expect(violated(ann((s) => s.replace(/ +PaymentProvider -> MoneyTaken.*\n/, '')))).toEqual(['ShippedIsPaid/AnnOrder']);
   });
 
   test('the price goes up: Dan has ordered and pays the old one; Cara is refused, told why, and sees the new one', () => {
@@ -423,11 +440,12 @@ $&`)
 
   test('a shop that takes the order without looking sells at a price that is gone', () => {
     const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/ *Checkout -> OrderRefused\(CaraOrder.*\n/, `
-      Checkout -> ReserveItems(CaraOrder) -> Warehouse
-      new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
-      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
+      Checkout -> HoldItems(CaraOrder.cart.items) -> Warehouse
+      new Packing CaraPacking by Warehouse from HoldItems { items; }
+      Warehouse -> ItemsHeld(CaraPacking) -> Checkout
+      change CaraOrder by Checkout from ItemsHeld { packing; }
 `));
-    expect(violated(r)).toContain('OrderedAsItIsNow/CaraStockShare');
+    expect(violated(r)).toContain('OrderedAsItIsNow/CaraOrder');
   });
 
   test('a stale copy is one that is used: a price change after the order is placed touches nothing', () => {
@@ -439,18 +457,27 @@ $&`)
     expect([inTheCart, later].map((r) => r.model.findings.map((f) => f.kind))).toEqual([['stale-copy'], ['stale-copy']]);
   });
 
+  test('an order that is told its payment later is still a record: the cart in it is as it was ordered', () => {
+    const r = ann(String);
+    expect(r.events.filter((e) => e.changed?.name === 'AnnOrder' && e.kind === 'change').length).toBe(3); // packing, payment, accepted
+    expect([r.model.findings, r.staleCopies]).toEqual([[], []]); // Ann empties her cart in between
+    // Changing the cart in it would make it something that is worked on.
+    const worked = ann((s) => s.replace('from MoneyHeld { payment; }', 'from MoneyHeld { payment; cart: PlaceOrder.cart; }'));
+    expect(worked.model.findings.map((f) => `${f.kind} ${f.subject}`)).toEqual(['stale-copy Order.cart']);
+  });
+
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 58: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Order, line 53: AnnCart is Ann\'s: only Ann changes it, not Checkout',
       'Checkout: changes AnnCart and gives it items, which no module writes',
       'Checkout: AnnCart is Ann\'s: only Ann changes it',
     ]);
   });
 
-  test('what is another\'s is read only in a copy: the payments service is sent the total, not the order', () => {
-    expect(problems(ann((s) => s.replace('HoldMoney(AnnPayment, AnnPayment.total)', 'HoldMoney(AnnPayment, AnnOrder.total)')))).toEqual([
-      'Payments: must know Order.total: makes HoldMoney.total from Order.total',
-      'Payments: reads AnnOrder.total = 180 EUR, which is Checkout\'s: it is sent a copy, or asks',
+  test('what is another\'s is read only in a copy: the delivery company is sent the address, not the order', () => {
+    expect(problems(ann((s) => s.replace('BookDelivery(AnnPacking.address)', 'BookDelivery(AnnOrder.address)')))).toEqual([
+      'Warehouse: must know Order.address: makes BookDelivery.address from Order.address',
+      'Warehouse: reads AnnOrder.address = Ann\'s home, which is Checkout\'s: it is sent a copy, or asks',
     ]);
   });
 
@@ -463,11 +490,10 @@ $&`)
     expect(found('items: list of Product;', 'items: list of id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
-      ...['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.cart.items: s.order.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
-      'Order, line 41 AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner',
+      ...[41, 43].map((line) => `Order, line ${line} AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
     ]);
     // Also when a story works it out.
-    expect(found('AnnStockShare.order.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));
+    expect(found('AnnPacking.address) -> DeliveryCompany', 'AnnOrder.packing.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrder.packing says only which Packing it is (id), not its address'));
   });
 
   test('a new thing has a value for each of its fields, or it is said that it can be without', () => {
@@ -475,7 +501,7 @@ $&`)
     expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 40: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
     const unknown = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s) => s.replace(order, '{ cart; }').replace(from, to));
     // Can be without: then it is for whoever says the address to have one.
-    expect(problems(unknown('address: Text;\n      total', 'address: Text?;\n      total')).filter((p) => p.includes('is none'))).toContain('Warehouse: says BookDelivery without address: AnnStockShare.order.address is none');
+    expect(problems(unknown('address: Text;\n      total', 'address: Text?;\n      total')).filter((p) => p.includes('is none'))).toContain('OrderDesk: says PackItems without address: AnnOrder.address is none');
   });
 
   test('a line uses only what its maker heard or said in this story', () => {

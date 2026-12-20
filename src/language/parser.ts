@@ -186,18 +186,24 @@ class Parser {
         return this.kindDecl(keyword, base);
       case 'knowledge': {
         const body: Decl[] = [];
+        let knows: string[] = [];
         this.punct('{');
+        if (this.optW('knows')) {
+          this.punct(':');
+          knows = this.known();
+          this.punct(';');
+        }
         while (!this.isP('}')) {
           if (!['entity', 'device', 'node', 'type', 'enum', 'unit', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, nodes, types, units, messages, lifecycles and constraints, not ${this.describe()}`);
           body.push(this.decl());
         }
         this.punct('}');
-        return { ...base, d: 'domain', body };
+        return { ...base, d: 'domain', knows, body };
       }
       case 'module': {
         const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[] };
         this.entries({
-          knows: () => { module.knows = this.list(() => (this.isW('id') && this.peek()?.kind === 'name' ? `${this.ident()} ${this.ident()}` : this.fact().src)); },
+          knows: () => { module.knows = this.known(); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
           reads: () => { this.fail('a module does not read what is not its own: it asks the owner in a message, or is sent a copy'); },
           receives: () => { module.receives = this.names(); },
@@ -263,6 +269,11 @@ class Parser {
       this.punct(';');
     }
     this.punct('}');
+  }
+
+  /** `Orders, id Product, Order.total` */
+  private known(): string[] {
+    return this.list(() => (this.isW('id') && this.peek()?.kind === 'name' ? `${this.ident()} ${this.ident()}` : this.fact().src));
   }
 
   /** `From -> To on Message;` */

@@ -10,54 +10,77 @@ scenarios for "../shop.pulse" {
     Customer Dan;
     Product Lamp { description: "a desk lamp"; price: 80; }
     Product Chair { description: "a wooden chair"; price: 100; }
-    Cart AnnCart { items: [Lamp, Chair]; }
-    Order AnnOrder { cart: AnnCart; address: "Ann's home"; status: Shipped; }
     Stock LampStock { product: Lamp; supplied: [10]; }
     Stock ChairStock { product: Chair; supplied: [3]; }
-    StockShare AnnStockShare { order: AnnOrder; status: Sold; }
+
+    Cart AnnCart { items: [Lamp, Chair]; }
+    Parcel AnnParcel { address: "Ann's home"; status: Delivered; }
+    Packing AnnPacking {
+      items: [Lamp, Chair];
+      address: "Ann's home";
+      parcel: AnnParcel;
+      status: HandedOver;
+    }
     Payment AnnPayment { total: 180; status: Taken; }
-    OrderPayment AnnOrderPayment { order: AnnOrder; payment: AnnPayment; }
-    Parcel AnnParcel { status: Delivered; }
-    OrderParcel AnnOrderParcel { order: AnnOrder; parcel: AnnParcel; }
+    Order AnnOrder {
+      cart: AnnCart;
+      address: "Ann's home";
+      packing: AnnPacking;
+      payment: AnnPayment;
+      status: Accepted;
+    }
     ReturnPeriod AnnReturnPeriod { order: AnnOrder; end: 13d; }
 
     Cart DanCart { items: [Lamp]; }
-    Order DanOrder { cart: DanCart; address: "Dan's home"; status: Shipped; }
-    StockShare DanStockShare { order: DanOrder; status: Sold; }
+    Parcel DanParcel { address: "Dan's home"; status: Delivered; }
+    Packing DanPacking {
+      items: [Lamp];
+      address: "Dan's home";
+      parcel: DanParcel;
+      status: HandedOver;
+    }
     Payment DanPayment { total: 80; status: Taken; }
-    OrderPayment DanOrderPayment { order: DanOrder; payment: DanPayment; }
-    Parcel DanParcel { status: Delivered; }
-    OrderParcel DanOrderParcel { order: DanOrder; parcel: DanParcel; }
+    Order DanOrder {
+      cart: DanCart;
+      address: "Dan's home";
+      packing: DanPacking;
+      payment: DanPayment;
+      status: Accepted;
+    }
     ReturnPeriod DanReturnPeriod { order: DanOrder; end: 13d; }
 
     story AnnSendsItBack at 10h {
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
+      ReturnsDesk -> AskForOrder(ReturnItem.order) -> Checkout
+      Checkout -> ShowOrder(AnnOrder) -> ReturnsDesk
 
       new Return AnnReturn by ReturnsDesk from ReturnItem { order; }
-      ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
-      Warehouse -> BookReturn(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
+      ReturnsDesk -> ReturnAccepted(AnnOrder) -> Ann
+      ReturnsDesk -> ExpectBack(AnnOrder.packing) -> Warehouse
+      Warehouse -> BookReturn(AnnPacking.parcel) -> DeliveryCompany
       wait 3d;
       DeliveryCompany -> ParcelReturned(AnnParcel) -> Warehouse
       // Warehouse opens the parcel and says what is in it. What to do about it is not its business.
-      Warehouse -> ReturnChecked(AnnOrder, AsSold) -> ReturnsDesk
-      change AnnReturn by ReturnsDesk from ReturnChecked { found; }
-      ReturnsDesk -> RefundPayment(AnnOrder) -> Payments
-      Payments -> ReturnMoney(AnnPayment) -> PaymentProvider
-      PaymentProvider -> MoneyReturned(AnnPayment) -> Payments
-      Payments -> PaymentReturned(AnnOrder, AnnPayment.total) -> ReturnsDesk
-      ReturnsDesk -> Refunded(AnnOrder, PaymentReturned.amount, "returned") -> Ann
+      change AnnPacking by Warehouse { found: AsSent; }
+      Warehouse -> ItemsChecked(AnnPacking, AnnPacking.found) -> ReturnsDesk
+      ReturnsDesk -> ReturnMoney(AnnOrder.payment) -> PaymentProvider
+      PaymentProvider -> MoneyReturned(AnnPayment, AnnPayment.total) -> ReturnsDesk
+      ReturnsDesk -> Refunded(AnnOrder, MoneyReturned.amount, "returned") -> Ann
     }
 
     story DanForgetsTheLamp at 11h {
       Dan -> ReturnItem(DanOrder) -> ReturnsDesk
+      ReturnsDesk -> AskForOrder(ReturnItem.order) -> Checkout
+      Checkout -> ShowOrder(DanOrder) -> ReturnsDesk
 
       new Return DanReturn by ReturnsDesk from ReturnItem { order; }
-      ReturnsDesk -> ReturnExpected(DanOrder) -> Warehouse
-      Warehouse -> BookReturn(DanParcel, DanStockShare.order.address) -> DeliveryCompany
+      ReturnsDesk -> ReturnAccepted(DanOrder) -> Dan
+      ReturnsDesk -> ExpectBack(DanOrder.packing) -> Warehouse
+      Warehouse -> BookReturn(DanPacking.parcel) -> DeliveryCompany
       wait 3d;
       DeliveryCompany -> ParcelReturned(DanParcel) -> Warehouse
-      Warehouse -> ReturnChecked(DanOrder, Missing) -> ReturnsDesk
-      change DanReturn by ReturnsDesk from ReturnChecked { found; }
+      change DanPacking by Warehouse { found: Missing; }
+      Warehouse -> ItemsChecked(DanPacking, DanPacking.found) -> ReturnsDesk
       ReturnsDesk -> ReturnRefused(DanOrder, "the lamp was not in the parcel") -> Dan
     }
   }

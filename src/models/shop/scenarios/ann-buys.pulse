@@ -40,41 +40,39 @@ scenarios for "../shop.pulse" {
       new Order AnnOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> AskForProducts(AnnOrder.cart.items) -> Catalog
       Catalog -> ShowProducts(AskForProducts.products) -> Checkout
-      Checkout -> ReserveItems(AnnOrder) -> Warehouse
-      new StockShare AnnStockShare by Warehouse from ReserveItems { order; }
-      Warehouse -> ItemsReserved(AnnOrder) -> Checkout
-      Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
-
-      new Payment AnnPayment by Payments from AskForPayment { total; }
-      new OrderPayment AnnOrderPayment by Payments from AskForPayment {
-        order;
-        payment: AnnPayment;
-      }
-      Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider
-      PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
-      Payments -> PaymentSecured(AnnOrder) -> Checkout
+      Checkout -> HoldItems(AnnOrder.cart.items) -> Warehouse
+      new Packing AnnPacking by Warehouse from HoldItems { items; }
+      Warehouse -> ItemsHeld(AnnPacking) -> Checkout
+      change AnnOrder by Checkout from ItemsHeld { packing; }
+      Checkout -> HoldMoney(AnnOrder.total) -> PaymentProvider
+      new Payment AnnPayment by PaymentProvider from HoldMoney { total; }
+      PaymentProvider -> MoneyHeld(AnnPayment) -> Checkout
+      change AnnOrder by Checkout from MoneyHeld { payment; }
       Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk
       // Bought: the cart starts again.
       change AnnCart by Ann from OrderConfirmed { items: []; }
-      OrderDesk -> PackOrder(AnnOrder) -> Warehouse
+
+      OrderDesk -> PackItems(AnnOrder.packing, AnnOrder.address) -> Warehouse
+      change AnnPacking by Warehouse from PackItems { address; }
     }
 
     story Ship at 14h {
-      Warehouse -> ReadyToShip(AnnOrder) -> OrderDesk
-      OrderDesk -> TakePayment(AnnOrder) -> Payments
-      Payments -> TakeMoney(AnnPayment) -> PaymentProvider
-      PaymentProvider -> MoneyTaken(AnnPayment) -> Payments
-      Payments -> PaymentTaken(AnnOrder) -> OrderDesk
-      OrderDesk -> ShipOrder(AnnOrder) -> Warehouse
+      Warehouse -> ItemsPacked(AnnPacking) -> OrderDesk
+      OrderDesk -> TakeMoney(AnnOrder.payment) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(AnnPayment) -> OrderDesk
+      OrderDesk -> HandOver(AnnOrder.packing) -> Warehouse
 
-      new Parcel AnnParcel by Warehouse;
-      new OrderParcel AnnOrderParcel by Warehouse { order: AnnOrder; parcel: AnnParcel; }
-      Warehouse -> BookDelivery(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
-      Warehouse -> OrderShipped(AnnOrder) -> OrderDesk
+      Warehouse -> BookDelivery(AnnPacking.address) -> DeliveryCompany
+      new Parcel AnnParcel by DeliveryCompany from BookDelivery { address; }
+      DeliveryCompany -> ParcelBooked(AnnParcel) -> Warehouse
+      change AnnPacking by Warehouse from ParcelBooked { parcel; }
+      DeliveryCompany -> ParcelCollected(AnnParcel) -> Warehouse
+      Warehouse -> ItemsHandedOver(AnnPacking) -> OrderDesk
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;
       DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
-      Warehouse -> OrderArrived(AnnOrder) -> ReturnsDesk
+      Warehouse -> ItemsArrived(AnnPacking) -> OrderDesk
+      OrderDesk -> OrderArrived(AnnOrder) -> ReturnsDesk
       new ReturnPeriod AnnReturnPeriod by ReturnsDesk from OrderArrived { order; end: now() + 14d; }
     }
   }

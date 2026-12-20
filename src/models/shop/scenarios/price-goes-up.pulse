@@ -30,24 +30,22 @@ scenarios for "../shop.pulse" {
       new Order DanOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> AskForProducts(DanOrder.cart.items) -> Catalog
       Catalog -> ShowProducts(AskForProducts.products) -> Checkout
-      Checkout -> ReserveItems(DanOrder) -> Warehouse
-      new StockShare DanStockShare by Warehouse from ReserveItems { order; }
-      Warehouse -> ItemsReserved(DanOrder) -> Checkout
-      Checkout -> AskForPayment(DanOrder, DanOrder.total) -> Payments
+      Checkout -> HoldItems(DanOrder.cart.items) -> Warehouse
+      new Packing DanPacking by Warehouse from HoldItems { items; }
+      Warehouse -> ItemsHeld(DanPacking) -> Checkout
+      change DanOrder by Checkout from ItemsHeld { packing; }
+      Checkout -> HoldMoney(DanOrder.total) -> PaymentProvider
 
       // Dan looks for the card.
       wait 10min;
-      new Payment DanPayment by Payments from AskForPayment { total; }
-      new OrderPayment DanOrderPayment by Payments from AskForPayment {
-        order;
-        payment: DanPayment;
-      }
-      Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
-      PaymentProvider -> MoneyHeld(DanPayment) -> Payments
-      Payments -> PaymentSecured(DanOrder) -> Checkout
+      new Payment DanPayment by PaymentProvider from HoldMoney { total; }
+      PaymentProvider -> MoneyHeld(DanPayment) -> Checkout
+      change DanOrder by Checkout from MoneyHeld { payment; }
       Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
       change DanCart by Dan from OrderConfirmed { items: []; }
-      OrderDesk -> PackOrder(DanOrder) -> Warehouse
+
+      OrderDesk -> PackItems(DanOrder.packing, DanOrder.address) -> Warehouse
+      change DanPacking by Warehouse from PackItems { address; }
     }
 
     // Cara has the cart open while the price changes, and orders at the old one.

@@ -6,7 +6,7 @@ import { parseExpression, parseScenarios, parseSystem, PulseSyntaxError } from '
 import reference from '../plugins/pulse/skills/pulse/references/language.md?raw';
 import extension from '../editors/vscode-pulse/package.json';
 import { COLOURS } from '../src/language/colours';
-import { furniture } from './helpers';
+import { furniture, settled } from './helpers';
 
 const model = furniture('cabinet-is-shipped').model;
 /** What the static checks say after changing the furniture line. */
@@ -128,7 +128,7 @@ describe('the skill\'s language reference', () => {
 
   test('its complete model runs without a finding', () => {
     const model = compile({ scenarioFile: 'ann-buys.pulse', files: { '../shop.pulse': blocks[0], 'ann-buys.pulse': blocks[1] } });
-    expect(model.findings).toEqual([]);
+    expect(settled(model.findings)).toEqual([]);
     const run = simulate(model);
     expect([run.violations, run.knowledgeViolations, run.staleCopies]).toEqual([[], [], []]);
     expect(run.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Accepted');

@@ -1,6 +1,6 @@
 # Online shop: how the design evolved
 
-Only the current sketch, the third, is kept as files; sketches 1 and 2 are in git, at commit `75cd392`.
+Only the current sketch, the fifth, is kept as files; sketches 1 and 2 are in git, at commit `75cd392`, and the fourth at `e8fcb27`.
 
 ## Sketch 1: one shop, everything inside
 
@@ -213,10 +213,33 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 
 All five scenarios are gone over with the designer.
 
+## Sketch 5: knowledge apart (2026-12-20, for review)
+
+**Wrong:** a `StockShare` held a whole `Order`, so the warehouse's knowledge spoke of carts, prices and addresses. Every run was clean: the warehouse had been sent the order. The designer noticed it, reading `Stock.reserved`. The LLM then defended the link step by step: first the items and only the order's id, then the links kept by the warehouse. The designer: the warehouse is an independent thing; a product is shared by the nature of the problem, but an order is the shop's problem, and a parcel the delivery's.
+
+**Fix:** a knowledge block now says which others it knows, and Pulse reports what it uses beyond that. It also showed what nobody had seen: an order became `Packed` and `Shipped` on the warehouse's messages, so orders and warehousing knew each other.
+
+Real systems were looked up. Shopify has a fulfillment order apart from the order, and shows a shipping status that sums it up. commercetools keeps the states of order, payment and shipment apart. Magento keeps what can still be sold apart from what is on the shelf. Amazon and ShipBob are sent items, an address and the shop's own reference, and make an order of their own. The LLM had first said from memory that the shop books the delivery and the warehouse needs no address; they show the opposite.
+
+**Wrong again, the same day:** the LLM separated everything and tied it together with more things. `StockShare` became a `Reservation` and a `FulfilmentJob`; four links (`OrderPayment`, `OrderReservation`, `OrderJob`, `JobParcel`) said what belonged to what; and a module, `OrderFulfilment`, translated 13 messages of the shop into 13 of the warehouse. Sixteen entities and thirteen knowledge blocks, and every run was clean. The designer: many structs, is it complexity or duplication? What is the difference between a payment and an order payment? Why not have the payment as a part of the order?
+
+**Fix:** whoever asks for something keeps its id, and whoever is asked never learns what it is for.
+- An order holds the ids of its payment and its packing; a packing holds the id of its parcel. The four links are gone, and with them `OrderFulfilment` and `Payments`, which had nothing left to remember. Eleven entities, six blocks.
+- The reservation and the job are one `Packing`: held, confirmed, packed, handed over. They had never lived apart. `StockShare` had been right to be one thing; what was wrong was the order in it.
+- Whoever is asked makes the thing: the provider a `Payment`, the delivery company a `Parcel`. Both used to have two writers.
+- An order is placed, refused, accepted or cancelled: what the shop decides. There is no `Shipped` or `Arrived`; `ReturnPeriod` says until when it can be returned.
+- The order does not say that it has left, so OrderDesk asks Warehouse to stop the packing. Dan now cancels just after the courier has taken his parcel, and the answer is `ItemsHandedOver`.
+- ReturnsDesk asks Checkout for the order (`AskForOrder`) when somebody wants to return it.
+- An order and its packing can contradict each other, so `CancelledIsStopped` is a new constraint.
+
+The names were the designer's corrections: `WarehouseOrder` (a second kind of order), `Shipment` (the warehouse's or the delivery's?), `PackingJob` ("you could add job to everything"). "Goods", "items" and "products" were used for the same things: now a product is what is sold, and items are the pieces.
+
+**To judge:** without `Payments`, three modules (Checkout, OrderDesk, ReturnsDesk) know how card payments work, and the same three know the warehouse. An order has room for one payment, so a second card would replace the refused one.
+
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:
-- a customer who cancels just as the parcel leaves, before OrderDesk has heard of it
+- items whose time runs out between the payment and the packing
 - paying with another card after the first was refused
 - a return that comes too late, and sending back one item of several
 - goods that come back used or damaged: the shop may pay back less

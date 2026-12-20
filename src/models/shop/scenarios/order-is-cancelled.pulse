@@ -1,6 +1,6 @@
 // Two people cancel what they ordered.
 scenarios for "../shop.pulse" {
-  // Cara's order is still in the warehouse and Dan's has left, so only Cara can cancel.
+  // Cara's items are still in the warehouse. Dan cancels just after the courier has taken his.
   scenario OrderIsCancelled {
     run until 1d;
 
@@ -13,33 +13,61 @@ scenarios for "../shop.pulse" {
     Stock LampStock { product: Lamp; supplied: [2]; }
 
     Cart CaraCart { items: [Lamp]; }
-    Order CaraOrder { cart: CaraCart; address: "Cara's home"; status: Accepted; }
-    StockShare CaraStockShare { order: CaraOrder; status: Sold; }
+    Packing CaraPacking { items: [Lamp]; heldUntil: 10h + 20min; status: Held; }
     Payment CaraPayment { total: 80; status: Held; }
-    OrderPayment CaraOrderPayment { order: CaraOrder; payment: CaraPayment; }
+    Order CaraOrder {
+      cart: CaraCart;
+      address: "Cara's home";
+      packing: CaraPacking;
+      payment: CaraPayment;
+      status: Placed;
+    }
 
     Cart DanCart { items: [Lamp]; }
-    Order DanOrder { cart: DanCart; address: "Dan's home"; status: Shipped; }
-    StockShare DanStockShare { order: DanOrder; status: Sold; }
-    Payment DanPayment { total: 80; status: Taken; }
-    OrderPayment DanOrderPayment { order: DanOrder; payment: DanPayment; }
-    Parcel DanParcel { status: OnTheWay; }
-    OrderParcel DanOrderParcel { order: DanOrder; parcel: DanParcel; }
+    Packing DanPacking { items: [Lamp]; heldUntil: 11h + 20min; status: Held; }
+    Payment DanPayment { total: 80; status: Held; }
+    Order DanOrder {
+      cart: DanCart;
+      address: "Dan's home";
+      packing: DanPacking;
+      payment: DanPayment;
+      status: Placed;
+    }
 
     // The lamp is for sale again, and the money is free.
     story CaraCancelsInTime at 10h {
+      Checkout -> OrderConfirmed(CaraOrder) -> Cara, OrderDesk
+      OrderDesk -> PackItems(CaraOrder.packing, CaraOrder.address) -> Warehouse
+      change CaraPacking by Warehouse from PackItems { address; }
+      wait 1h;
       Cara -> CancelOrder(CaraOrder) -> OrderDesk
-      OrderDesk -> StopOrder(CaraOrder) -> Warehouse
-      Warehouse -> OrderStopped(CaraOrder) -> OrderDesk
-      OrderDesk -> StopPayment(CaraOrder) -> Payments
-      Payments -> ReleaseHold(CaraPayment) -> PaymentProvider
+      OrderDesk -> StopPacking(CaraOrder.packing) -> Warehouse
+      Warehouse -> PackingStopped(CaraPacking) -> OrderDesk
+      OrderDesk -> ReleaseHold(CaraOrder.payment) -> PaymentProvider
       OrderDesk -> OrderCancelled(CaraOrder, "you cancelled") -> Cara
     }
 
-    // The order says it has shipped.
     story DanCancelsTooLate at 11h {
+      Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
+      OrderDesk -> PackItems(DanOrder.packing, DanOrder.address) -> Warehouse
+      change DanPacking by Warehouse from PackItems { address; }
+      wait 2h;
+      Warehouse -> ItemsPacked(DanPacking) -> OrderDesk
+      OrderDesk -> TakeMoney(DanOrder.payment) -> PaymentProvider
+      PaymentProvider -> MoneyTaken(DanPayment) -> OrderDesk
+      OrderDesk -> HandOver(DanOrder.packing) -> Warehouse
+      Warehouse -> BookDelivery(DanPacking.address) -> DeliveryCompany
+      new Parcel DanParcel by DeliveryCompany from BookDelivery { address; }
+      DeliveryCompany -> ParcelBooked(DanParcel) -> Warehouse
+      change DanPacking by Warehouse from ParcelBooked { parcel; }
+      wait 1h;
+      DeliveryCompany -> ParcelCollected(DanParcel) -> Warehouse
+
+      // OrderDesk has not heard yet that it has left.
       Dan -> CancelOrder(DanOrder) -> OrderDesk
-      OrderDesk -> CancelRefused(DanOrder, "already shipped") -> Dan
+      OrderDesk -> StopPacking(DanOrder.packing) -> Warehouse
+      Warehouse -> ItemsHandedOver(DanPacking) -> OrderDesk
+      OrderDesk -> CancelRefused(DanOrder, "it has already left") -> Dan
     }
   }
 }

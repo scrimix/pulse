@@ -5,6 +5,7 @@ import type {
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 import type { SourceLocation } from '../language/lexer.ts';
+import { checkBoundaries } from './boundaries.ts';
 import { checkUnits, measureKey, type Known } from './units.ts';
 
 export type KindTag = 'node' | 'device' | 'entity';
@@ -32,7 +33,7 @@ export interface Kind {
 export interface DataItem { name: string; owner: string; fact: Fact }
 
 /** A part of the domain to understand: its kinds, types and messages. */
-export interface DomainDef { name: string; doc: string; names: Set<string>; messages: Set<string> }
+export interface DomainDef { name: string; doc: string; /** The other parts it rests on, as in a module. */ knows: string[]; names: Set<string>; messages: Set<string> }
 
 export interface ModuleDef {
   name: string;
@@ -60,7 +61,8 @@ export interface FlowDef { from: string; message: string; to: string[]; line: nu
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
 
 export interface Finding {
-  kind: 'must-know' | 'model' | 'stale-copy';
+  /** `indirect`: a knowledge block uses another one without saying that it knows it. */
+  kind: 'must-know' | 'model' | 'stale-copy' | 'indirect';
   subject: string;
   detail: string;
 }
@@ -127,7 +129,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   };
   for (const decl of system.decls) if (decl.d === 'domain') {
     const names = (of: string[]) => new Set(decl.body.filter((inner) => of.includes(inner.d)).map((inner) => inner.name));
-    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, names: names(['entity', 'device', 'node', 'type', 'enum']), messages: names(['message']) });
+    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, names: names(['entity', 'device', 'node', 'type', 'enum']), messages: names(['message']) });
   }
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) {
     switch (decl.d) {
@@ -192,6 +194,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   playedFlows(model);
   checkUnits(model, (subject, detail) => model.findings.push({ kind: 'model', subject, detail }));
   check(model);
+  checkBoundaries(model, system);
   return model;
 }
 
@@ -286,14 +289,14 @@ function playedFlows(model: Model): void {
 }
 
 /** The domain that defines a kind, a type or a message. */
-const domainOf = (model: Model, name: string, what: 'names' | 'messages') => [...model.domains.values()].find((domain) => domain[what].has(name))?.name;
+export const domainOf = (model: Model, name: string, what: 'names' | 'messages') => [...model.domains.values()].find((domain) => domain[what].has(name))?.name;
 
-/** The kinds and types one gets to see with a value of this type. An id shows nothing of what it stands for. */
-function contents(model: Model, type: TypeRef, into = new Set<string>()): Set<string> {
+/** The kinds and types one gets to see with a value of this type. An id shows nothing of what it stands for. `inside`: also what they hold. */
+export function contents(model: Model, type: TypeRef, into = new Set<string>(), inside = true): Set<string> {
   for (const name of typeNames(model, type, new Set())) {
     if (into.has(name)) continue;
     into.add(name);
-    for (const field of model.kinds.get(name)?.fields ?? []) contents(model, field.type, into);
+    if (inside) for (const field of model.kinds.get(name)?.fields ?? []) contents(model, field.type, into);
   }
   return into;
 }
@@ -357,6 +360,17 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
     for (const field of model.kinds.get(fact.kind)?.fields ?? []) if (!fact.field || fact.field === field.name) names(field.type, own, `${verb} ${fact.kind}.${field.name}`);
   }
   return needed;
+}
+
+/** Every kind that a type names only by id, also as the key or value of a map. */
+export function idsIn(type: TypeRef): string[] {
+  switch (type.t) {
+    case 'id': return [type.of];
+    case 'list': case 'optional': return idsIn(type.of);
+    case 'map': return [...idsIn(type.key), ...idsIn(type.value)];
+    case 'tuple': return type.items.flatMap(idsIn);
+    default: return [];
+  }
 }
 
 /** Are these the same type, seen through aliases (`type Price = Number`)? */
@@ -582,7 +596,7 @@ function strayWords(model: Model, kind: string, type: TypeRef, value: Expr): str
 }
 
 /** `Orders`, `id Order` or `Order.total`. */
-function isKnowable(model: Model, name: string): boolean {
+export function isKnowable(model: Model, name: string): boolean {
   const [kind, field] = name.split('.');
   if (field) return Boolean(fieldType(model, kind, field));
   return name.startsWith('id ') ? model.kinds.has(name.slice(3)) : model.domains.has(name);
@@ -722,9 +736,23 @@ const heardBefore = (before: StoryLine[], message: string, party: string): boole
 };
 
 /**
- * A working thing (one that a story changes after it is made) holding copies of a kind that is changed too keeps
- * them as they were when each was made, while it is used as if they were current.
+ * The fields with copies (`Cart.items`) that a story changes after the thing is made: the thing is worked on, and what
+ * is in them is used as if it were current. Other changes (an order is told which payment is its own) leave a record a record.
  */
+export function workedOn(model: Model): Map<string, Set<string>> {
+  const whole = (type: TypeRef): boolean => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity');
+  const found = new Map<string, Set<string>>();
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
+    const kind = instanceKind(model, line.change.name);
+    for (const { name } of kind ? line.change.fields : []) {
+      const type = fieldType(model, kind!, name);
+      if (type && whole(type)) found.set(`${kind}.${name}`, new Set([...(found.get(`${kind}.${name}`) ?? []), lineOf(story, line.change.loc)]));
+    }
+  }
+  return found;
+}
+
+/** A field that is worked on, holding copies of a kind that is changed too, keeps each as it was when it was put in. */
 function checkStaleCopies(model: Model, finding: (subject: string, detail: string) => void): void {
   const changed = new Map<string, Set<string>>();
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
@@ -732,10 +760,11 @@ function checkStaleCopies(model: Model, finding: (subject: string, detail: strin
     if (kind) changed.set(kind, new Set([...(changed.get(kind) ?? []), lineOf(story, line.change.loc)]));
   }
   const whole = (type: TypeRef): string | undefined => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity' ? type.name : undefined);
-  for (const [kind, where] of changed) for (const field of model.kinds.get(kind)?.fields ?? []) {
-    const of = whole(field.type);
-    if (!of || !changed.has(of) || isCalculated(field)) continue;
-    finding(`${kind}.${field.name}`, `holds copies of ${of}, and each stays as it was when it was put in. ${of} is changed (${[...changed.get(of)!][0]}), and so is a ${kind} after it is made (${[...where][0]}): it is used as if all were current`);
+  for (const [name, where] of workedOn(model)) {
+    const kind = name.split('.')[0];
+    const of = whole(fieldType(model, kind, name.split('.')[1])!);
+    if (!of || !changed.has(of)) continue;
+    finding(name, `holds copies of ${of}, and each stays as it was when it was put in. ${of} is changed (${[...changed.get(of)!][0]}), and so is a ${kind} after it is made (${[...where][0]}): it is used as if all were current`);
   }
 }
 
