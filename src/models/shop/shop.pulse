@@ -13,7 +13,7 @@ system Shop {
 
     message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
-    message ShowProduct { product: Product; }
+    message ShowProducts { products: list of Product; }
   }
 
   // What a customer picks and orders, and what the shop answers.
@@ -187,7 +187,7 @@ system Shop {
     knows: Products;
     writes: Product;
     receives: AddProduct, ChangeProduct;
-    sends: ShowProduct;
+    sends: ShowProducts;
   }
 
   // The moment of buying: turns a cart into an accepted order.

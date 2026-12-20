@@ -176,6 +176,7 @@ $&`);
       'Dispatcher: reads FirstCall.power = 1 MW, which is GridBalancer\'s: it is sent a copy, or asks',
       'GridBalancer: reads Evening.end = 1d 19h, which is Trader\'s: it is sent a copy, or asks',
       'SiteController: reads BigBattery.canGive = 2 MW, which is the world: a device tells it',
+      'BillingOffice: copies Evening, which is Trader\'s: it is sent a copy, or asks',
       'BillingOffice: reads AuctionSale.price = [140, 150, 160, 170, 180, 180, 170, 160] EUR/MWh, which is Trader\'s: it is sent a copy, or asks',
       'BillingOffice: reads missing of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
       'BillingOffice: reads position of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
@@ -390,7 +391,7 @@ describe('online shop', () => {
 
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 57: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Order, line 56: AnnCart is Ann\'s: only Ann changes it, not Checkout',
       'Checkout: changes AnnCart and gives it items, which no module writes',
       'Checkout: AnnCart is Ann\'s: only Ann changes it',
     ]);
@@ -420,7 +421,7 @@ describe('online shop', () => {
 
   test('a new thing has a value for each of its fields, or it is said that it can be without', () => {
     const order = '{ cart; address; }';
-    expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 41: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
+    expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 40: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
     const unknown = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s) => s.replace(order, '{ cart; }').replace(from, to));
     // Can be without: then it is for whoever says the address to have one.
     expect(problems(unknown('address: Text;\n      total', 'address: Text?;\n      total')).filter((p) => p.includes('is none'))).toContain('Warehouse: says BookDelivery without address: AnnStockShare.order.address is none');
@@ -428,6 +429,11 @@ describe('online shop', () => {
 
   test('a line uses only what its maker heard or said in this story', () => {
     const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/( *story CaraOrders.*\n).*\n/, '$1'));
-    expect(problems(r)).toContain('CaraOrders, line 62: Cara uses ShowProduct, which it has not heard or said in this story');
+    expect(r.staleCopies.map((c) => c.who)).toContain('Cara'); // not shown again: the copy she has is the old one
+    // Never shown the lamp, nobody can put it in a cart.
+    const never = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace('      Catalog -> ShowProducts([Lamp]) -> Cara\n', ''));
+    expect(problems(never)).toContain('Cara: copies Lamp, which is Catalog\'s: it is sent a copy, or asks');
+    // A value of a message has to be heard in the same story.
+    expect(problems(ann((s) => s.replace('new Cart AnnCart by Ann { items: [Lamp]; }', 'new Cart AnnCart by Ann { items: [ChangeProduct.product]; }')))).toContain('Order, line 34: Ann uses ChangeProduct, which it has not heard or said in this story');
   });
 });

@@ -24,10 +24,10 @@ scenarios for "../shop.pulse" {
     }
 
     story DanOrders at 10h {
-      Catalog -> ShowProduct(Lamp) -> Dan
+      Catalog -> ShowProducts([Lamp]) -> Dan
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Dan
 
-      new Cart DanCart by Dan { items: [ShowProduct.product]; }
+      new Cart DanCart by Dan { items: [Lamp]; }
       Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { cart; address; }
@@ -57,10 +57,10 @@ scenarios for "../shop.pulse" {
 
     // Ben closes the page where the card number goes.
     story BenNeverPays at 10h + 1min {
-      Catalog -> ShowProduct(Lamp) -> Ben
+      Catalog -> ShowProducts([Lamp]) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      new Cart BenCart by Ben { items: [ShowProduct.product]; }
+      new Cart BenCart by Ben { items: [Lamp]; }
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
       new Order BenOrder by Checkout from PlaceOrder { cart; address; }
@@ -78,10 +78,10 @@ scenarios for "../shop.pulse" {
     // The lamp was there when Cara put it in the cart.
     story CaraIsTooLate at 10h {
       wait 30s;
-      Catalog -> ShowProduct(Lamp) -> Cara
+      Catalog -> ShowProducts([Lamp]) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
 
-      new Cart CaraCart by Cara { items: [ShowProduct.product]; }
+      new Cart CaraCart by Cara { items: [Lamp]; }
       wait 10min;
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
@@ -94,7 +94,7 @@ scenarios for "../shop.pulse" {
 
     // The cart still has the lamp.
     story CaraTriesAgain at 11h {
-      Catalog -> ShowProduct(Lamp) -> Cara
+      Catalog -> ShowProducts([Lamp]) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 

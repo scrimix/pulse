@@ -28,13 +28,12 @@ scenarios for "../shop.pulse" {
     }
 
     story Order at 10h {
-      Catalog -> ShowProduct(Lamp) -> Ann
+      Catalog -> ShowProducts([Lamp, Chair]) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
       // Her first pick starts a cart.
-      new Cart AnnCart by Ann { items: [ShowProduct.product]; }
-      Catalog -> ShowProduct(Chair) -> Ann
+      new Cart AnnCart by Ann { items: [Lamp]; }
       Warehouse -> ShowStock(Chair, ChairStock.availability) -> Ann
-      change AnnCart by Ann { items: items + [ShowProduct.product]; }
+      change AnnCart by Ann { items: items + [Chair]; }
       wait 1min;
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 

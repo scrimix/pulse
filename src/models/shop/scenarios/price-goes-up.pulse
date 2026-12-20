@@ -22,13 +22,13 @@ scenarios for "../shop.pulse" {
     }
 
     story CaraFillsTheCart at 9h {
-      Catalog -> ShowProduct(Lamp) -> Cara
-      new Cart CaraCart by Cara { items: [ShowProduct.product]; }
+      Catalog -> ShowProducts([Lamp]) -> Cara
+      new Cart CaraCart by Cara { items: [Lamp]; }
     }
 
     story DanOrders at 10h {
-      Catalog -> ShowProduct(Lamp) -> Dan
-      new Cart DanCart by Dan { items: [ShowProduct.product]; }
+      Catalog -> ShowProducts([Lamp]) -> Dan
+      new Cart DanCart by Dan { items: [Lamp]; }
 
       Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
@@ -59,8 +59,8 @@ scenarios for "../shop.pulse" {
 
     // The cart shows each product as it is now, before Cara orders.
     story CaraOrders at 11h {
-      Catalog -> ShowProduct(Lamp) -> Cara
-      change CaraCart by Cara { items: [ShowProduct.product]; }
+      Catalog -> ShowProducts([Lamp]) -> Cara
+      change CaraCart by Cara { items: [Lamp]; }
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { cart; address; }

@@ -250,6 +250,8 @@ class Runtime {
   private readonly kept = new Map<string, Map<string, Copy>>();
   /** Copies kept from earlier that the line uses: they may be old. */
   private keptUsed: Copy[] = [];
+  /** Things of somebody else that the line copies, though its speaker was never sent them. */
+  private notSent = new Set<string>();
   /** The state that constraints were last judged in. */
   private judged?: State;
   private readonly transitions: TransitionRecord[] = [];
@@ -630,6 +632,11 @@ class Runtime {
 
   /** The line is worked out: the copies it used from before are compared with what they are copies of. */
   private doneHearing(rule: string): void {
+    if (this.speaker !== undefined && this.notSent.size) {
+      const problems = [...this.notSent].map((id) => `copies ${id}, which is ${this.makers.get(id)}'s: it is sent a copy, or asks`);
+      this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems, kind: 'holds' });
+    }
+    this.notSent.clear();
     if (this.speaker !== undefined && this.keptUsed.length) this.checkStale(this.speaker, rule, this.keptUsed);
     this.hearing = new Map();
     this.speaker = undefined;
@@ -686,7 +693,7 @@ class Runtime {
     else if (problems.length) this.knowledgeViolations.push({ module: by ?? name, rule, time: this.now, event: this.current!.index, problems });
   }
 
-  /** `change AnnCart by Ann { items: items + [ShowProduct.product]; }`: the same thing gets other values, as a step of its own. Only its maker changes it. */
+  /** `change AnnCart by Ann { items: items + [Chair]; }`: the same thing gets other values, as a step of its own. Only its maker changes it. */
   private alter(change: Change, time: number, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
     const maker = this.model.modules.has(by) ? by : undefined;
@@ -809,6 +816,8 @@ class Runtime {
       if (!this.keptUsed.includes(held)) this.keptUsed.push(held);
       return held;
     }
+    const maker = this.makers.get(value.ref);
+    if (this.speaker !== undefined && maker !== undefined && maker !== this.speaker) this.notSent.add(value.ref);
     const kind = this.model.kinds.get(entity.kind)!;
     const copy = { ref: value.ref, copy: Object.fromEntries(Object.entries(entity.fields).filter(([name]) => !kind.fields.some((f) => f.name === name && isCalculated(f)))), at: this.now };
     this.fresh.add(copy);
