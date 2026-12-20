@@ -207,19 +207,26 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 
 **Fix:** the cart asks about what is in it (`AskForProducts(CaraCart.items)`) and keeps what it is shown. Checkout asks about the items of the order in the same way, instead of a list typed by hand.
 
-`AnnBuys`, the last lamp, the cancellations and the price are gone over with the designer; the returns are not yet.
+**Wrong:** money went back for a parcel nobody had opened (2026-12-20). Warehouse sent `RefundDue` as soon as the parcel arrived, so it also decided about the money. The designer: the goods should be checked; look at how returns work in real life. Shopify keeps receiving and inspecting a return apart from refunding it, Zalando inspects before it pays back, and EU law lets a shop hold the money until it has the goods, or proof that they were sent.
+
+**Fix:** Warehouse opens the parcel and says what it found (`ReturnChecked`), and ReturnsDesk decides about the money. `RefundedIsChecked` checks that no return is paid back unseen. Dan's parcel comes back without the lamp, and the return is refused.
+
+All five scenarios are gone over with the designer. Not every edge case needs a model, but the ones that are here should be correct.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:
 - a customer who cancels just as the parcel leaves, before OrderDesk has heard of it
 - paying with another card after the first was refused
-- a return that is refused (too late, for instance), and sending back one item of several
+- a return that comes too late, and sending back one item of several
+- goods that come back used or damaged: the shop may pay back less
+- paying back on proof that the parcel was sent, before it arrives
+- what Dan can do when they say the lamp was in the parcel
 - a parcel that is lost or cannot be delivered
 - items missing on the shelf
 - a payment hold that runs out before the order ships
 - an order in several parcels
-- what happens to a returned item
+- what happens to a returned item: sold again, repaired or thrown away
 - tax and discounts, and paying Mia
 
 Open:

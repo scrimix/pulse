@@ -354,6 +354,18 @@ describe('online shop', () => {
     expect(r.views.at(-1)!.state.get('AnnPayment')!.fields.total).toBe(180);
   });
 
+  test('a parcel that comes back without the lamp is refused, and the money stays', () => {
+    const { r, status } = play('returns');
+    expect(status('DanPayment', 'DanParcel', 'DanReturn')).toBe('Taken CameBack Refused');
+    expect(violated(r)).toEqual([]);
+  });
+
+  test('money that goes back before the goods are checked is found by a constraint', () => {
+    const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) =>
+      s.replace(/ +Warehouse -> ReturnChecked\(AnnOrder.*\n/, '').replace(/ +change AnnReturn .*\n/, ''));
+    expect(violated(r)).toEqual(['RefundedIsChecked/AnnOrderPayment']);
+  });
+
   test('a refund that the provider never confirms is found by a constraint', () => {
     const r = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace(/ +PaymentProvider -> MoneyReturned.*\n/, ''));
     expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnOrderParcel']);

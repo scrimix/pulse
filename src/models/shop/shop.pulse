@@ -57,20 +57,29 @@ system Shop {
   knowledge Returns {
     // Until when the customer can change their mind; 14 days in the EU, from the day the goods arrive.
     entity ReturnPeriod { order: id Order; end: Time; }
-    entity Return { order: id Order; status: lifecycle; }
+    entity Return {
+      order: id Order;
+      // What was in the parcel, as Warehouse says; nobody knows before it is opened.
+      found: Found?;
+      status: lifecycle;
+    }
     lifecycle Return {
       Open -> Expected on ReturnExpected;
       Expected -> Refunded on Refunded;
+      Expected -> Refused on ReturnRefused;
     }
 
     message ReturnItem { order: id Order; }
     message Refunded { order: id Order; amount: EUR; reason: Text; }
+    message ReturnRefused { order: id Order; reason: Text; }
   }
 
   // What was supplied, and how much of it is reserved, sold and left.
   knowledge Warehousing {
     // What a customer is told; the exact numbers stay inside.
     enum Availability { InStock, FewLeft, NoneLeft }
+    // A parcel that came back, opened: all of it, in the state it was sold, or something is not there.
+    enum Found { AsSold, Missing }
 
     entity Stock {
       product: id Product;
@@ -124,7 +133,7 @@ system Shop {
     message OrderStopped { order: id Order; }
 
     message ReturnExpected { order: id Order; }
-    message RefundDue { order: id Order; reason: Text; }
+    message ReturnChecked { order: id Order; found: Found; }
   }
 
   // A payment by card: the bank first holds the money, and it is taken later. It says nothing about orders.
@@ -222,8 +231,8 @@ system Shop {
   module ReturnsDesk {
     knows: Orders, Returns, Warehousing, Paying, id Product;
     writes: Return, ReturnPeriod;
-    receives: OrderArrived, ReturnItem, RefundDue, PaymentReturned;
-    sends: ReturnExpected, RefundPayment, Refunded;
+    receives: OrderArrived, ReturnItem, ReturnChecked, PaymentReturned;
+    sends: ReturnExpected, RefundPayment, Refunded, ReturnRefused;
   }
 
   // Makes a payment out of an order, and remembers which is for which.
@@ -243,7 +252,7 @@ system Shop {
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned;
     sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
-      ReservationExpired, OrderStopped, OrderShipped, OrderArrived, BookReturn, RefundDue;
+      ReservationExpired, OrderStopped, OrderShipped, OrderArrived, BookReturn, ReturnChecked;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
@@ -314,14 +323,25 @@ system Shop {
     }
   }
 
-  // Who sent the goods back gets the money within a day.
+  // No money goes back before somebody has seen the goods.
+  constraint RefundedIsChecked {
+    kind: obligation;
+    formula {
+      forall p in OrderPayment:
+        became(p.payment.status == GivenBack)
+        => exists r in Return where r.order == p.order: r.found == AsSold
+    }
+  }
+
+  // A day after the goods came back, the customer has the money, or they were not all there.
   constraint NoGoodsNoMoney {
     kind: obligation;
     formula {
       forall x in OrderParcel:
         x.parcel.status == CameBack
         and now() >= (first time (x.parcel.status == CameBack)).time + 1d
-        => exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack
+        => (exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack)
+          or (exists r in Return where r.order == x.order: r.found == Missing)
     }
   }
 
