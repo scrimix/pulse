@@ -183,7 +183,9 @@ The static warning stays in `PriceGoesUp`: carts hold products, and both change,
 
 "Open, for the designer" above is changed by this: the items are no longer taken from the cart after `PlaceOrder`, and a price that changes between seeing the cart and placing the order is now reported as a stale copy.
 
-The four scenarios are not reviewed by the designer yet.
+**While going over `AnnBuys`** (2026-12-20): the designer did not like `new Product Lamp by Catalog from AddProduct { ...AddProduct; }`, which names the message twice and does not show what is taken. Now `{ price; description; }`. With it, the story shows that a payment takes only the total of `AskForPayment`, and the `OrderPayment` only the order.
+
+The designer has started on `AnnBuys`; the other three scenarios are not reviewed yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 

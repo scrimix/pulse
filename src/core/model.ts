@@ -531,6 +531,7 @@ function check(model: Model): void {
     }
   }
   checkCalculated(model, (subject, detail) => finding('model', subject, detail));
+  checkGiven(model, (subject, detail) => finding('model', subject, detail));
   checkMakers(model, (subject, detail) => finding('model', subject, detail));
   checkStaleCopies(model, (subject, detail) => finding('stale-copy', subject, detail));
   checkFlows(model, (subject, detail) => finding('model', subject, detail));
@@ -547,6 +548,21 @@ function checkCalculated(model: Model, finding: (subject: string, detail: string
       if (states && given.value.k === 'name' && !states.includes(given.value.name)) finding(`${instance.name}.status`, `is ${states.join(', ')}; given ${given.value.name}`);
     } else if (field) for (const detail of strayWords(model, instance.kind, field.type, given.value)) finding(`${instance.name}.${given.name}`, detail);
   }
+}
+
+/** A thing has a value for each of its fields from the start; what can be missing is said in the entity (`price: EUR?`). */
+export const mustBeGiven = (field: FieldDecl): boolean => field.type.t !== 'optional' && !field.lifecycle && !field.init;
+
+function checkGiven(model: Model, finding: (subject: string, detail: string) => void): void {
+  const check = (where: string, { kind, name, fields }: Instance) => {
+    const def = model.kinds.get(kind);
+    if (def?.tag !== 'entity') return;
+    for (const field of def.fields) if (mustBeGiven(field) && !fields.some((f) => f.name === field.name)) {
+      finding(where, `${name} has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
+    }
+  };
+  for (const instance of model.instances) check(instance.name, instance);
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new') check(lineOf(story, line.instance.loc), line.instance);
 }
 
 /** Bare words given where a text or a choice belongs, that name neither a choice nor anything else. */
@@ -620,21 +636,6 @@ function makes(model: Model, module: string): [string, string][] {
   return made;
 }
 
-/** `{ ...AddProduct; }`: the fields of a message that a thing of this kind has too; of a copy, all can be. */
-function spreadNames(model: Model, kind: string, value: Expr): string[] {
-  const fields = (model.kinds.get(kind)?.fields ?? []).filter((field) => !field.lifecycle && !isCalculated(field));
-  const message = value.k === 'name' ? model.messages.get(value.name) : undefined;
-  if (message) return fields.filter((field) => message.fields.some((f) => f.name === field.name)).map((field) => field.name);
-  const of = refersTo(valueType(model, value));
-  const other = model.kinds.get(of);
-  return other ? fields.filter((field) => other.fields.some((f) => f.name === field.name)).map((field) => field.name) : [];
-}
-
-/** The names a line gives values to, spread ones included. */
-export function givenNames(model: Model, kind: string, fields: { name: string; value: Expr }[]): string[] {
-  return [...new Set(fields.flatMap((field) => (field.name === '...' ? spreadNames(model, kind, field.value) : [field.name])))];
-}
-
 /**
  * `new Payment DanPayment by Payments`, `change Lamp by Catalog`: somebody who exists; only the maker changes a
  * thing; a module gives values only to what it writes, and makes what it writes.
@@ -650,6 +651,9 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
       }
     }
     const thing = givenIn(model, line);
+    for (const value of line.l === 'message' ? line.values : (thing?.fields ?? []).map((f) => f.value)) {
+      for (const odd of notCarried(model, value)) finding(lineOf(story, line.l === 'message' ? line.at : thing!.loc), odd);
+    }
     if (!thing?.by) continue;
     const { by, from = [], kind, name, fields, loc } = thing;
     const changes = line.l === 'change';
@@ -663,11 +667,8 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
     for (const message of new Set(fields.flatMap((part) => messagesIn(model, part.value)))) {
       if (!from.includes(message) && !heardBefore(before, message, by)) finding(lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
     }
-    const given = givenNames(model, kind, fields);
-    for (const part of fields) if (part.name === '...' && !spreadNames(model, kind, part.value).length && (model.messages.has(part.value.src) || model.kinds.has(refersTo(valueType(model, part.value))))) {
-      finding(lineOf(story, loc), `...${part.value.src} gives ${name} nothing: ${kind} has no field of the same name`);
-    }
-    for (const { name: field } of fields.filter((f) => f.name !== '...')) {
+    const given = fields.map((field) => field.name);
+    for (const { name: field } of fields) {
       if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) finding(lineOf(story, loc), `${kind} has no ${field}`);
     }
     if (changes) {
@@ -695,12 +696,23 @@ function checkMakers(model: Model, finding: (subject: string, detail: string) =>
   }
 }
 
+/** `AddProduct.cost`, when the message carries no cost. */
+function notCarried(model: Model, e: Expr): string[] {
+  if (e.k === 'member' && e.target.k === 'name') {
+    const [name] = messagesIn(model, e.target);
+    const message = name && model.messages.get(name);
+    if (message && !message.fields.some((f) => f.name === e.field)) return [`${name} has no ${e.field}; it carries ${message.fields.map((f) => f.name).join(', ') || 'nothing'}`];
+  }
+  return partsOf(e).flatMap((part) => notCarried(model, part));
+}
+
+const partsOf = (e: Expr): Expr[] => Object.values(e).flatMap((value) => (Array.isArray(value) ? value : [value]))
+  .filter((value): value is Expr => Boolean(value) && typeof value === 'object' && 'k' in value);
+
 /** The messages a value is taken from (`PlaceOrder.cart`). */
 function messagesIn(model: Model, e: Expr): string[] {
   if (e.k === 'name') return model.messages.has(e.name) && !instanceKind(model, e.name) ? [e.name] : [];
-  return Object.values(e).flatMap((value) => (Array.isArray(value) ? value : [value]))
-    .filter((value): value is Expr => Boolean(value) && typeof value === 'object' && 'k' in value)
-    .flatMap((value) => messagesIn(model, value));
+  return partsOf(e).flatMap((value) => messagesIn(model, value));
 }
 
 /** Did the party hear or say the last such message in the lines before? An older one would be used without a word. */

@@ -237,8 +237,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     entity Customer;
     entity Parcel {
       customer: id Customer;
-      box: id Box;
-      code: Number;
+      box: id Box?;
+      code: Number?;
       status: lifecycle;
     }
     lifecycle Parcel {
@@ -285,7 +285,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Carl -&gt; close() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ParcelIsHere(AnnParcel, Box7, 4821) -&gt; Ann
-    change AnnParcel by LockerService from ParcelIsHere { ...ParcelIsHere; }
+    change AnnParcel by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
     Ann -&gt; enterCode(4821) -&gt; Screen1

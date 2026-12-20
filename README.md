@@ -395,8 +395,8 @@ system ParcelLocker {
     entity Customer;
     entity Parcel {
       customer: id Customer;
-      box: id Box;
-      code: Number;
+      box: id Box?;
+      code: Number?;
       status: lifecycle;
     }
     lifecycle Parcel {
@@ -446,7 +446,7 @@ scenario DoorBouncesBack {
     Carl -> close() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ParcelIsHere(AnnParcel, Box7, 4821) -> Ann
-    change AnnParcel by LockerService from ParcelIsHere { ...ParcelIsHere; }
+    change AnnParcel by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
     Ann -> enterCode(4821) -> Screen1

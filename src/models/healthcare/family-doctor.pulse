@@ -26,7 +26,7 @@ system FamilyDoctor {
     entity DoctorVisit {
       record: id PatientRecord;
       complaint: Text;
-      day: Number;
+      day: Number?;
     }
     // Only suspected until somebody is sure; what is ruled out stays readable.
     entity Diagnosis {
@@ -55,8 +55,8 @@ system FamilyDoctor {
       patient: id Patient;
       specialty: Specialty;
       question: Text;
-      illness: Illness;
-      answer: Text;
+      illness: Illness?;
+      answer: Text?;
       status: lifecycle;
     }
     lifecycle Referral { Written -> Answered on AnswerReferral; }
@@ -74,7 +74,7 @@ system FamilyDoctor {
       specialty: Specialty;
       day: Number;
       patientPays: EUR;
-      referral: id Referral;
+      referral: id Referral?;
       status: lifecycle;
     }
     lifecycle Visit {
@@ -141,8 +141,8 @@ system FamilyDoctor {
     entity Benefit {
       leave: id SickLeave;
       // What the employer adds; without it the fund cannot pay.
-      wage: EUR;
-      days: Number;
+      wage: EUR?;
+      days: Number?;
     }
 
     message OpenSickLeave { patient: id Patient; firstDay: Number; lastDay: Number; }

@@ -15,10 +15,10 @@ scenarios for "../shop.pulse" {
 
     story Supply at 8h {
       Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
+      new Product Lamp by Catalog from AddProduct { price; description; }
       Mia -> SupplyDelivered(Lamp, 2) -> Warehouse
       new Stock LampStock by Warehouse from SupplyDelivered {
-        product: SupplyDelivered.product;
+        product;
         supplied: [SupplyDelivered.quantity];
       }
     }
@@ -30,15 +30,15 @@ scenarios for "../shop.pulse" {
       new Cart DanCart by Dan { items: [ShowProduct.product]; }
       Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
-      new Order DanOrder by Checkout from PlaceOrder { ...PlaceOrder; }
+      new Order DanOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> ReserveItems(DanOrder) -> Warehouse
-      new StockShare DanStockShare by Warehouse from ReserveItems { ...ReserveItems; }
+      new StockShare DanStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
       Checkout -> AskForPayment(DanOrder, DanOrder.total) -> Payments
 
-      new Payment DanPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment DanPayment by Payments from AskForPayment { total; }
       new OrderPayment DanOrderPayment by Payments from AskForPayment {
-        ...AskForPayment;
+        order;
         payment: DanPayment;
       }
       Payments -> HoldMoney(DanPayment, DanPayment.total) -> PaymentProvider
@@ -63,9 +63,9 @@ scenarios for "../shop.pulse" {
       new Cart BenCart by Ben { items: [ShowProduct.product]; }
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
-      new Order BenOrder by Checkout from PlaceOrder { ...PlaceOrder; }
+      new Order BenOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> ReserveItems(BenOrder) -> Warehouse
-      new StockShare BenStockShare by Warehouse from ReserveItems { ...ReserveItems; }
+      new StockShare BenStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
       Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
 
@@ -85,9 +85,9 @@ scenarios for "../shop.pulse" {
       wait 10min;
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
-      new Order CaraOrder by Checkout from PlaceOrder { ...PlaceOrder; }
+      new Order CaraOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
-      new StockShare CaraStockShare by Warehouse from ReserveItems { ...ReserveItems; }
+      new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> SoldOut(CaraOrder) -> Checkout
       Checkout -> OrderRefused(CaraOrder, "sold out") -> Cara, OrderDesk
     }
@@ -98,15 +98,15 @@ scenarios for "../shop.pulse" {
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
-      new Order CaraNewOrder by Checkout from PlaceOrder { ...PlaceOrder; }
+      new Order CaraNewOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> ReserveItems(CaraNewOrder) -> Warehouse
-      new StockShare CaraNewStockShare by Warehouse from ReserveItems { ...ReserveItems; }
+      new StockShare CaraNewStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(CaraNewOrder) -> Checkout
       Checkout -> AskForPayment(CaraNewOrder, CaraNewOrder.total) -> Payments
 
-      new Payment CaraNewPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment CaraNewPayment by Payments from AskForPayment { total; }
       new OrderPayment CaraNewOrderPayment by Payments from AskForPayment {
-        ...AskForPayment;
+        order;
         payment: CaraNewPayment;
       }
       Payments -> HoldMoney(CaraNewPayment, CaraNewPayment.total) -> PaymentProvider

@@ -178,7 +178,7 @@ system FurnitureLine {
     entity PartRequest {
       cargo: id Cargo;
       article: id Article;
-      part: id Part;
+      part: id Part?;
       side: PlantSide;
       status: lifecycle;
     }

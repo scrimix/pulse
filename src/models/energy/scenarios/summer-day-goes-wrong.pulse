@@ -20,7 +20,7 @@ scenarios for "../battery-trading.pulse" {
     Position P1830 { start: 1d + 18h + 30min; }
     Position P1845 { start: 1d + 18h + 45min; }
 
-    MeterLog CableLog { meter: CableMeter; }
+    MeterLog CableLog { meter: CableMeter; energy: []; }
     Delivery D1700 { position: P1700; }
     Delivery D1715 { position: P1715; }
     Delivery D1730 { position: P1730; }
@@ -34,8 +34,8 @@ scenarios for "../battery-trading.pulse" {
     story Day1SellsReserve at 8h + 30min {
       SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
       change KnownBigBattery by Dispatcher from ChargeReading {
-        charge: ChargeReading.charge;
-        readAt: ChargeReading.readAt;
+        charge;
+        readAt;
       }
       new Forecast DayBefore by Forecaster { power: [2, 2, 2, 2, 1, 1, 1, 1]; }
       Forecaster -> SolarForecast(DayBefore) -> Dispatcher
@@ -52,7 +52,7 @@ scenarios for "../battery-trading.pulse" {
       Trader -> OfferReserve(Evening) -> GridBalancer
       wait 90min;
       GridBalancer -> ReserveOrdered(Evening, 25) -> Trader
-      change Evening by GridBalancer from ReserveOrdered { price: ReserveOrdered.price; }
+      change Evening by GridBalancer from ReserveOrdered { price; }
       Trader -> KeepReserve(Evening) -> Dispatcher
       new Availability AfterReserve by Dispatcher;
       Dispatcher -> ParkIsAvailable(AfterReserve) -> Trader
@@ -61,13 +61,14 @@ scenarios for "../battery-trading.pulse" {
     // The auction closes at 13:00. Sun and battery together; with the reserve, cable and battery are sold out.
     story Day1SellsEnergy at 12h + 30min {
       new Sale AuctionSale by Trader from AfterReserve {
+        price: [];
         market: DayAhead;
         power: [4, 4, 4, 4, 3, 3, 3, 3];
       }
       Trader -> OfferSale(AuctionSale) -> PowerExchange
       wait 90min;
       PowerExchange -> SaleMade(AuctionSale, [140, 150, 160, 170, 180, 180, 170, 160]) -> Trader
-      change AuctionSale by Trader from SaleMade { price: SaleMade.price; }
+      change AuctionSale by Trader from SaleMade { price; }
       Trader -> EnergyIsSold(AuctionSale.power) -> Dispatcher
       new Schedule FirstSchedule by Dispatcher;
       Dispatcher -> FollowSchedule(FirstSchedule) -> SiteController
@@ -78,7 +79,7 @@ scenarios for "../battery-trading.pulse" {
     story Day2Sun at 1d + 11h {
       Panels -> shine(4)
       Panels -> SunReading(ParkCable, Panels.power) -> SiteController
-      change ParkCable by SiteController from SunReading { sun: SunReading.sun; }
+      change ParkCable by SiteController from SunReading { sun; }
     }
     story Day2Charges at 1d + 11h {
       Dispatcher -> StoreSun(NoonSun) -> SiteController
@@ -89,8 +90,8 @@ scenarios for "../battery-trading.pulse" {
     story Day2ReadsCharge at 1d + 11h + 30min every 1h until 1d + 16h + 30min {
       SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
       change KnownBigBattery by Dispatcher from ChargeReading {
-        charge: ChargeReading.charge;
-        readAt: ChargeReading.readAt;
+        charge;
+        readAt;
       }
     }
 
@@ -101,12 +102,13 @@ scenarios for "../battery-trading.pulse" {
       new Availability WithMoreSun by Dispatcher;
       Dispatcher -> ParkIsAvailable(WithMoreSun) -> Trader
       new Sale ExtraSun by Trader from WithMoreSun {
+        price: [];
         market: Intraday;
         power: [0, 0, 0, 0, 1, 1, 1, 1];
       }
       Trader -> OfferSale(ExtraSun) -> PowerExchange
       PowerExchange -> SaleMade(ExtraSun, [120, 125, 130, 135, 150, 150, 140, 130]) -> Trader
-      change ExtraSun by Trader from SaleMade { price: SaleMade.price; }
+      change ExtraSun by Trader from SaleMade { price; }
       Trader -> EnergyIsSold(ExtraSun.power) -> Dispatcher
       new Schedule WithExtraSun by Dispatcher;
       Dispatcher -> FollowSchedule(WithExtraSun) -> SiteController
@@ -115,7 +117,7 @@ scenarios for "../battery-trading.pulse" {
     story Day2EveningSun at 1d + 16h + 50min {
       Panels -> shine(3)
       Panels -> SunReading(ParkCable, Panels.power) -> SiteController
-      change ParkCable by SiteController from SunReading { sun: SunReading.sun; }
+      change ParkCable by SiteController from SunReading { sun; }
     }
     story TheMeterStarts at 1d + 17h {
       CableMeter -> start()
@@ -123,7 +125,7 @@ scenarios for "../battery-trading.pulse" {
     story Day2LessSun at 1d + 18h + 1min {
       Panels -> shine(2)
       Panels -> SunReading(ParkCable, Panels.power) -> SiteController
-      change ParkCable by SiteController from SunReading { sun: SunReading.sun; }
+      change ParkCable by SiteController from SunReading { sun; }
       SiteController -> run(ParkCable.fromBattery) -> BigBattery
     }
 
@@ -136,8 +138,8 @@ scenarios for "../battery-trading.pulse" {
       SiteController -> run(ParkCable.fromBattery) -> BigBattery
       SiteController -> ChargeReading(BigBattery, BigBattery.charge, now()) -> Dispatcher
       change KnownBigBattery by Dispatcher from ChargeReading {
-        charge: ChargeReading.charge;
-        readAt: ChargeReading.readAt;
+        charge;
+        readAt;
       }
     }
     story TheEveningEnds at 1d + 19h {
@@ -148,12 +150,12 @@ scenarios for "../battery-trading.pulse" {
     story ACloudPasses at 1d + 17h + 3min {
       Panels -> shine(2)
       Panels -> SunReading(ParkCable, Panels.power) -> SiteController
-      change ParkCable by SiteController from SunReading { sun: SunReading.sun; }
+      change ParkCable by SiteController from SunReading { sun; }
       SiteController -> run(ParkCable.fromBattery) -> BigBattery
       wait 5min;
       Panels -> shine(3)
       Panels -> SunReading(ParkCable, Panels.power) -> SiteController
-      change ParkCable by SiteController from SunReading { sun: SunReading.sun; }
+      change ParkCable by SiteController from SunReading { sun; }
       SiteController -> run(ParkCable.fromBattery) -> BigBattery
     }
 
@@ -172,12 +174,12 @@ scenarios for "../battery-trading.pulse" {
     story APartBreaks at 1d + 18h + 10min {
       BigBattery -> breakPart(2)
       SiteController -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
-      change KnownBigBattery by Dispatcher from PowerIsLimited { canGive: PowerIsLimited.canGive; }
+      change KnownBigBattery by Dispatcher from PowerIsLimited { canGive; }
       // The balancer calls somebody else for the rest of the evening.
       Dispatcher -> ReserveUnavailable(Evening, 1, 1d + 18h + 15min) -> GridBalancer
       change Evening by GridBalancer from ReserveUnavailable {
-        lost: ReserveUnavailable.lost;
-        lostFrom: ReserveUnavailable.lostFrom;
+        lost;
+        lostFrom;
       }
       new Availability AfterTheBreak by Dispatcher;
       Dispatcher -> ParkIsAvailable(AfterTheBreak) -> Trader

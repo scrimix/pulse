@@ -55,7 +55,7 @@ system BatteryTrading {
       solar: SolarPark;
       limit: MW;
       // What the panels last said they give.
-      sun: MW replica of solar.power;
+      sun: MW? replica of solar.power;
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, last(map(s in Schedule: s.output))) - sun;
     }
@@ -70,8 +70,8 @@ system BatteryTrading {
     // What the dispatcher knows of the battery, from the last reading.
     entity KnownBattery {
       battery: id Battery;
-      charge: MWh;
-      readAt: Time;
+      charge: MWh?;
+      readAt: Time?;
       canGive: MW replica of battery.canGive;
       // At the end of each delivery period, if the sun is as forecast and all reserve is called.
       chargeLeft: list of MWh = map(
@@ -160,10 +160,10 @@ system BatteryTrading {
       end: Time;
       power: MW;
       // For keeping it ready, called or not.
-      price: EUR / MW / h;
+      price: EUR / MW / h?;
       // What is taken back, and from when.
-      lost: MW;
-      lostFrom: Time;
+      lost: MW?;
+      lostFrom: Time?;
       status: lifecycle;
     }
     lifecycle Reserve { Offered -> Ordered on ReserveOrdered; }

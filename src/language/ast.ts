@@ -100,7 +100,7 @@ export interface Instance {
   name: string;
   /** `Payment DanPayment by Payments`: who makes it, in a story. */
   by?: string;
-  /** `from AddProduct`: the messages that caused it. Without, it is the maker's own decision. `{ ...AddProduct; }` in `fields` (name `...`) copies the fields of the same names. */
+  /** `from AddProduct`: the messages that caused it. Without, it is the maker's own decision. `{ price; }` is read as `price: AddProduct.price`. */
   from?: string[];
   at?: Expr;
   in?: Expr;

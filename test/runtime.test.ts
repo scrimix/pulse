@@ -165,7 +165,7 @@ describe('furniture line: what else can go wrong', () => {
   });
 
   test('two parts go into one slot', () => {
-    expect(violated(shipped((s) => s.replace('TopStored by Warehouse from PartIn { ...PartIn; slot: R1S1; }', 'TopStored by Warehouse from PartIn { ...PartIn; slot: R1S2; }')))).toContain('OnePartPerSlot/R1S2');
+    expect(violated(shipped((s) => s.replace('TopStored by Warehouse from PartIn { part; slot: R1S1; }', 'TopStored by Warehouse from PartIn { part; slot: R1S2; }')))).toContain('OnePartPerSlot/R1S2');
   });
 });
 

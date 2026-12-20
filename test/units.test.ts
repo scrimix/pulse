@@ -27,7 +27,7 @@ const battery = ({ fields = '', more = '', given = '', lines = '' } = {}) => {
   };
   return compile({ scenarioFile: 's.pulse', files });
 };
-const findings = (parts: Parameters<typeof battery>[0]) => battery(parts).findings.map((f) => f.detail);
+const findings = (parts: Parameters<typeof battery>[0]) => battery(parts).findings.map((f) => f.detail).filter((f) => !f.startsWith('Big has no')); // the fields a test adds are left out
 /** What a calculated field of the battery comes to, as the report shows it. */
 const worksOut = (type: string, formula: string) => {
   const model = battery({ fields: `x: ${type} = ${formula};`, lines: 'A -> Reading(Big, 1, now()) -> B', more: 'constraint Never { kind: quality; formula { forall b in Battery: b.x != b.x } }' });
@@ -159,11 +159,16 @@ describe('units', () => {
     expect(() => battery({ lines: 'A -> Sold(lamp: Desk, 10) -> B' })).toThrow('after a named value (lamp: …), every value is named');
   });
 
-  test('a spread copies the fields of the same name, never one because its type fits', () => {
+  test('a name alone takes the field of that name, never one because its type fits', () => {
     const given = (line: string) => battery({ fields: 'left: MWh;', lines: `A -> Reading(Big, 1, now()) -> A\n change Big by A from Reading { ${line} }` });
-    expect(given('...Reading;').findings.map((f) => f.detail)).toEqual(['...Reading gives Big nothing: Battery has no field of the same name']);
+    const told = (line: string) => given(line).findings.filter((f) => f.subject !== 'Big').map((f) => f.detail);
+    expect(told('left;')).toEqual(['Reading has no left; it carries battery, charge, at']);
+    expect(told('charge;')).toEqual(['Battery has no charge']);
+    expect(() => given('...Reading;')).toThrow('name what is taken: { price; description; }');
+    expect(() => battery({ lines: 'change Big by A { left; }' })).toThrow('give left a value: left: …, or say what it is taken from');
+    expect(() => battery({ lines: 'change Big by A from Reading, Sold { left; }' })).toThrow('say which one it is taken from: left: Reading.left');
     const written = given('left: Reading.charge;');
-    expect(written.findings).toEqual([]);
+    expect(told('left: Reading.charge;')).toEqual([]);
     expect(simulate(written).views.at(-1)!.state.get('Big')!.fields.left).toBe(1 * 3600);
   });
 

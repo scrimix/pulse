@@ -13,9 +13,9 @@ scenarios for "../shop.pulse" {
 
     story Supply at 0s {
             Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
+      new Product Lamp by Catalog from AddProduct { price; description; }
 
-      new Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; supplied: []; }
       Mia -> SupplyDelivered(Lamp, 1) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
@@ -24,7 +24,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ann
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ann
 
-      new Cart AnnCart { customer: Ann; }
+      new Cart AnnCart { customer: Ann; items: []; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
       change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
@@ -36,7 +36,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      new Payment AnnPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment AnnPayment by Payments from AskForPayment { order; amount; }
       Payments -> HoldMoney(AnnOrder, AnnPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(AnnOrder) -> Payments
       Payments -> PaymentSecured(AnnOrder) -> Checkout
@@ -49,7 +49,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      new Cart BenCart { customer: Ben; }
+      new Cart BenCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
@@ -76,7 +76,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      new Cart BenNewCart { customer: Ben; }
+      new Cart BenNewCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
       change BenNewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       Ben -> PlaceOrder(BenNewCart, "Ben's home") -> Checkout
@@ -87,7 +87,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(BenNewOrder) -> Checkout
       Checkout -> AskForPayment(BenNewOrder, BenNewOrder.total) -> Payments
 
-      new Payment BenNewPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment BenNewPayment by Payments from AskForPayment { order; amount; }
       Payments -> HoldMoney(BenNewOrder, BenNewPayment.amount) -> PaymentProvider
       PaymentProvider -> MoneyHeld(BenNewOrder) -> Payments
       Payments -> PaymentSecured(BenNewOrder) -> Checkout
@@ -108,9 +108,9 @@ scenarios for "../shop.pulse" {
 
     story Supply at 0s {
             Mia -> AddProduct(Lamp, 80, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
+      new Product Lamp by Catalog from AddProduct { price; description; }
 
-      new Stock LampStock { product: Lamp; }
+      new Stock LampStock { product: Lamp; supplied: []; }
       Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
     }
@@ -119,7 +119,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
-      new Cart BenCart { customer: Ben; }
+      new Cart BenCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
       change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
       wait 1min;
@@ -131,7 +131,7 @@ scenarios for "../shop.pulse" {
       Warehouse -> ItemsReserved(BenOrder) -> Checkout
       Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
 
-      new Payment BenPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment BenPayment by Payments from AskForPayment { order; amount; }
       Payments -> HoldMoney(BenOrder, BenPayment.amount) -> PaymentProvider
       PaymentProvider -> HoldRefused(BenOrder, "not enough money") -> Payments
       Payments -> PaymentFailed(BenOrder) -> Ben

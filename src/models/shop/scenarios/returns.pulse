@@ -21,7 +21,7 @@ scenarios for "../shop.pulse" {
     story SendBack at 10h {
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk
 
-      new Return AnnReturn by ReturnsDesk from ReturnItem { ...ReturnItem; }
+      new Return AnnReturn by ReturnsDesk from ReturnItem { order; }
       ReturnsDesk -> ReturnExpected(AnnOrder) -> Warehouse
       Warehouse -> BookReturn(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
       wait 3d;

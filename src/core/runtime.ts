@@ -596,7 +596,7 @@ class Runtime {
       // What it is made of is as it is now.
       this.calculate();
       this.takeFrom(telling, name, by, from, 'makes');
-      const fields = this.spread(instance.fields, kind);
+      const fields = instance.fields;
       const ctx = this.contextOf(by);
       this.create({ ...instance, fields }, ctx);
       if (by !== undefined) this.makers.set(name, by);
@@ -609,6 +609,7 @@ class Runtime {
         if (field.init && !isCalculated(field) && !fields.some((f) => f.name === field.name)) this.checkFormula(name, field.name);
       }
       const made = this.state.get(name)!.fields;
+      this.checkNothing(by ?? name, rule, kind, name, fields.map((field) => [field, made[field.name] ?? null]));
       this.checkStale(by ?? name, rule, fields.map((field) => made[field.name] ?? null), name);
       this.doneHearing(rule);
     });
@@ -643,21 +644,11 @@ class Runtime {
     return kind?.tag === 'entity' ? { module: party, reads: [] } : undefined;
   }
 
-  /** `{ ...AddProduct; price: 95; }`: the fields of the same names, except those the line gives itself. */
-  private spread(given: { name: string; value: Expr }[], kind: string): { name: string; value: Expr }[] {
-    const fields = this.model.kinds.get(kind)?.fields ?? [];
-    const out: { name: string; value: Expr }[] = [];
-    for (const part of given) {
-      if (part.name !== '...') { out.push(part); continue; }
-      const source = this.workOut(part.value);
-      const names = isCopy(source) ? Object.keys(source.copy) : isRef(source) ? Object.keys(this.state.get(source.ref)?.fields ?? {}) : isObject(source) ? Object.keys(source) : [];
-      for (const field of fields) {
-        if (!names.includes(field.name) || field.lifecycle || isCalculated(field)) continue;
-        if (given.some((g) => g.name === field.name) || out.some((g) => g.name === field.name)) continue;
-        out.push({ name: field.name, value: { k: 'member', target: part.value, field: field.name, src: `${part.value.src}.${field.name}` } });
-      }
-    }
-    return out;
+  /** A value that turned out to be nothing, for a field that cannot be without (`address: PlaceOrder.address`, when none was said). */
+  private checkNothing(module: string, rule: string, kind: string, name: string, given: (readonly [{ name: string; value: Expr }, Value])[]): void {
+    const problems = given.filter(([field, value]) => value === null && this.model.kinds.get(kind)?.fields.some((f) => f.name === field.name && f.type.t !== 'optional' && !isCalculated(f)))
+      .map(([field]) => `gives ${name} no ${field.name}: ${field.value.src} is none`);
+    if (problems.length) this.knowledgeViolations.push({ module, rule, time: this.now, event: this.current!.index, problems });
   }
 
   /** What the party heard or said in this story, the last of each message: a line can use it (`PlaceOrder.cart`). */
@@ -717,13 +708,14 @@ class Runtime {
         if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
       }
       const before = this.state.get(name)!.fields;
-      const fields = this.spread(change.fields, kind);
+      const fields = change.fields;
       const ctx = this.contextOf(by);
       // All values are worked out from how things were before the change; its own fields by their names.
       const given = fields.map((field) => [field, this.copyOf(this.workOut(field.value, name, ctx), fieldType(this.model, kind, field.name))] as const);
       for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name));
       this.sayChanged(name, from, before, fields);
       if (ctx) this.checkKnowledge(rule, ctx, []);
+      this.checkNothing(by, rule, kind, name, given);
       this.checkStale(by, rule, given.map(([, value]) => value), name);
       this.doneHearing(rule);
     });
@@ -911,6 +903,10 @@ class Runtime {
         for (const read of quoted.reads) for (const id of this.things({ value: read.value })) known.add(id);
         this.heard.set(from, known);
       }
+      if (!said && !def?.actor) line.values.forEach((value, k) => {
+        const field = def?.fields[k];
+        if (field && field.type.t !== 'optional' && value.k !== 'none' && value.k !== 'name' && (payload[field.name] ?? null) === null) problems.push(`says ${type} without ${field.name}: ${value.src} is none`);
+      });
       // What a device reports, and what somebody does with their own hands, needs no telling.
       const told = new Set([...this.changesFrom(telling.story, line), ...[...this.makesFrom(telling.story, line)].flatMap((kind) => [...this.state.values()].filter((e) => e.kind === kind).map((e) => e.id))]);
       this.judgeTelling(from, to, type, payload, ctx, said || alone ? [] : problems, told);

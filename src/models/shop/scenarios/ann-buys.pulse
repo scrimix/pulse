@@ -11,18 +11,18 @@ scenarios for "../shop.pulse" {
 
     story Supply at 8h {
       Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
-      new Product Lamp by Catalog from AddProduct { ...AddProduct; }
+      new Product Lamp by Catalog from AddProduct { price; description; }
       Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       new Stock LampStock by Warehouse from SupplyDelivered {
-        product: SupplyDelivered.product;
+        product;
         supplied: [SupplyDelivered.quantity];
       }
 
       Mia -> AddProduct(100 EUR, "a wooden chair") -> Catalog
-      new Product Chair by Catalog from AddProduct { ...AddProduct; }
+      new Product Chair by Catalog from AddProduct { price; description; }
       Mia -> SupplyDelivered(Chair, 3) -> Warehouse
       new Stock ChairStock by Warehouse from SupplyDelivered {
-        product: SupplyDelivered.product;
+        product;
         supplied: [SupplyDelivered.quantity];
       }
     }
@@ -38,15 +38,15 @@ scenarios for "../shop.pulse" {
       wait 1min;
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
-      new Order AnnOrder by Checkout from PlaceOrder { ...PlaceOrder; }
+      new Order AnnOrder by Checkout from PlaceOrder { cart; address; }
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
-      new StockShare AnnStockShare by Warehouse from ReserveItems { ...ReserveItems; }
+      new StockShare AnnStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout
       Checkout -> AskForPayment(AnnOrder, AnnOrder.total) -> Payments
 
-      new Payment AnnPayment by Payments from AskForPayment { ...AskForPayment; }
+      new Payment AnnPayment by Payments from AskForPayment { total; }
       new OrderPayment AnnOrderPayment by Payments from AskForPayment {
-        ...AskForPayment;
+        order;
         payment: AnnPayment;
       }
       Payments -> HoldMoney(AnnPayment, AnnPayment.total) -> PaymentProvider

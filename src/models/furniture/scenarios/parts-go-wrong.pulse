@@ -173,11 +173,12 @@ scenarios for "../furniture-line.pulse" {
         articles: [CAB600T];
         side: upper;
         pattern: columns;
+        skipped: [];
       }
       Palletization -> CargoSplit(CabinetCargo, TopCargo, [CAB600T]) -> Machining
       Palletization -> CargoStacked(CabinetCargo) -> Shipping
       Palletization -> ShipCargo(TopCargo, zone2) -> Shipping
-      new Shipment TopShipment by Shipping from ShipCargo { ...ShipCargo; stack: Stack02; }
+      new Shipment TopShipment by Shipping from ShipCargo { cargo; zone; stack: Stack02; }
     }
 
     // The chariot brings the new shield before it takes the first stack out.

@@ -359,7 +359,7 @@ class Parser {
     const type = this.type();
     const init = this.optP('=') ? this.expr() : undefined;
     if (this.isW('until')) this.fail(`a calculated value is not fixed with until: whoever needs it as it was holds a copy`);
-    if (this.isW('from')) this.fail(`a field does not say where its value comes from: the new or change line says it (\`new … from ${this.peek()?.text ?? 'Message'} { ...${this.peek()?.text ?? 'Message'}; }\`)`);
+    if (this.isW('from')) this.fail(`a field does not say where its value comes from: the new or change line says it (\`new … from ${this.peek()?.text ?? 'Message'} { field; }\`)`);
     const replicaOf = this.optW('replica') ? (this.word('of'), this.expr()) : undefined;
     this.punct(';');
     return { name, type, state, key, init, replicaOf, at };
@@ -547,7 +547,7 @@ class Parser {
     if (this.optW('at')) instance.at = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
     if (this.optP(';')) return instance;
-    instance.fields = this.recordFields();
+    instance.fields = this.recordFields(instance.from);
     return instance;
   }
 
@@ -564,24 +564,27 @@ class Parser {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;
     }
-    change.fields = this.recordFields();
+    change.fields = this.recordFields(change.from);
     return change;
   }
 
-  private recordFields(): { name: string; value: Expr }[] {
+  /** `from`: what a `new` or `change` line is made from; a name alone takes the field of that name from it. */
+  private recordFields(from?: string[]): { name: string; value: Expr }[] {
     this.punct('{');
     const fields: { name: string; value: Expr }[] = [];
     while (!this.isP('}')) {
-      // `...AddProduct`: the fields of the same names.
-      if (this.optP('...')) {
-        const value = this.expr();
-        fields.push({ name: '...', value });
-        if (!this.optP(';')) break;
-        continue;
-      }
+      if (this.isP('...')) this.fail('name what is taken: { price; description; }');
+      const start = this.i;
       const name = this.ident();
-      this.punct(':');
-      fields.push({ name, value: this.expr() });
+      // `price;` is `price: AddProduct.price;`: taken as it is from what the line is made from.
+      if (this.isP(';') || this.isP('}')) {
+        if (from?.length !== 1) this.fail(from ? `say which one it is taken from: ${name}: ${from[0]}.${name}` : `give ${name} a value: ${name}: …, or say what it is taken from: from a message or a thing`);
+        const target = { k: 'name', name: from[0], src: from[0] } as Expr;
+        fields.push({ name, value: { ...this.node(start, { k: 'member', target, field: name }), src: `${from[0]}.${name}` } as Expr });
+      } else {
+        this.punct(':');
+        fields.push({ name, value: this.expr() });
+      }
       if (!this.optP(';')) break;
     }
     this.punct('}');

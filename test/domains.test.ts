@@ -159,7 +159,7 @@ $&`);
     // the site controller reads the battery instead of being told by it.
     expect(notOwn(evening()).sort()).toEqual([
       'Day1SellsReserve, line 55: Evening is Trader\'s: only Trader changes it, not GridBalancer',
-      'APartBreaks, line 178: Evening is Trader\'s: only Trader changes it, not GridBalancer',
+      'APartBreaks, line 180: Evening is Trader\'s: only Trader changes it, not GridBalancer',
       'SiteController: reads BigBattery.charge = 1 MWh, which is the world: a device tells it',
       'Dispatcher: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
       'Dispatcher: reads P1700.sold = 0 MW, which is Trader\'s: it is sent a copy, or asks',
@@ -338,7 +338,7 @@ describe('online shop', () => {
   };
   const ann = (patch: (text: string) => string) => runFile('shop/scenarios/ann-buys.pulse', undefined, patch);
   const problems = (r: Run) => [...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`)];
-  const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price} EUR, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { ...ChangeProduct; }\n`;
+  const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price} EUR, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { price; description; }\n`;
 
   test('Ann buys a lamp and a chair, and everything goes right', () => {
     const { status } = play('ann-buys');
@@ -404,7 +404,7 @@ describe('online shop', () => {
   });
 
   test('a copy keeps no calculated values: they are worked out over it, and cannot be given', () => {
-    expect(problems(ann((s) => s.replace('{ ...PlaceOrder; }', '{ ...PlaceOrder; total: 5; }')))).toEqual(['AnnOrder.total: is calculated (cart.total); it cannot be given']);
+    expect(problems(ann((s) => s.replace('{ cart; address; }', '{ cart; address; total: 5; }')))).toEqual(['AnnOrder.total: is calculated (cart.total); it cannot be given']);
   });
 
   test('an id says only which one: nothing is worked out from what is behind it', () => {
@@ -418,8 +418,12 @@ describe('online shop', () => {
     expect(found('AnnStockShare.order.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));
   });
 
-  test('a spread copies the fields of the same name, and says so when there are none', () => {
-    expect(problems(ann((s) => s.replace('new Parcel AnnParcel by Warehouse;', 'new Parcel AnnParcel by Warehouse from ShipOrder { ...ShipOrder; }')))).toEqual(['Ship, line 69: ...ShipOrder gives AnnParcel nothing: Parcel has no field of the same name']);
+  test('a new thing has a value for each of its fields, or it is said that it can be without', () => {
+    const order = '{ cart; address; }';
+    expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 41: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
+    const unknown = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s) => s.replace(order, '{ cart; }').replace(from, to));
+    // Can be without: then it is for whoever says the address to have one.
+    expect(problems(unknown('address: Text;\n      total', 'address: Text?;\n      total')).filter((p) => p.includes('is none'))).toContain('Warehouse: says BookDelivery without address: AnnStockShare.order.address is none');
   });
 
   test('a line uses only what its maker heard or said in this story', () => {

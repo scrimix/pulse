@@ -505,7 +505,7 @@ function needsSpace(previous: Tok, next: Tok): boolean {
   const p = previous.kind === 'punct' ? previous.text : '';
   const n = next.kind === 'punct' ? next.text : '';
   if ([',', ';', ':', ')', ']', '.', '?'].includes(n)) return false;
-  if (['(', '[', '.', '$', '...'].includes(p)) return false;
+  if (['(', '[', '.', '$'].includes(p)) return false;
   if ((n === '(' || n === '[') && !keywords.has(previous.text)
     && (previous.kind === 'name' || p === ')' || p === ']')) return false;
   if (previous.kind === 'number' && ['ms', 's', 'min', 'h', 'd'].some((unit) => isName(next, unit))) return false;
