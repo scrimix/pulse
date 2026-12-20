@@ -3,7 +3,7 @@
 
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, itemFor, moduleItems, refersTo, type Model,
+  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, moduleItems, refersTo, type Model,
 } from './model.ts';
 import {
   type Copy, deepEqual, distance, isCopy, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -42,8 +42,11 @@ export interface TraceEvent {
   changed?: { name: string; kind: string; from?: string[]; fields: { name: string; text: string; was: string }[] };
 }
 
-/** `module`: who read it. */
-export interface EventRead { item?: string; fact: string; outside: boolean; module: string }
+/** `module`: who read it. `issue`: the known issue that silenced it, when it is somebody else's. */
+export interface EventRead { item?: string; fact: string; outside: boolean; module: string; issue?: string }
+
+/** A read of somebody else's that a known issue silenced: who read whose `fact` (`Bid.amount`), on which line. */
+export interface Silenced { issue: string; module: string; fact: string; whose: string; rule: string; time: number; event: number }
 
 export interface MessageRecord {
   id: number;
@@ -80,8 +83,8 @@ const which = (v: Value): Value => (Array.isArray(v) ? v.map(which) : isCopy(v) 
 
 export interface KnowledgeViolation {
   module: string;
-  /** `holds`: reads what is somebody else's, live. `owner`: changes what somebody else made. Both are errors; the rest are findings to judge. */
-  kind?: 'holds' | 'owner';
+  /** `reads`: reads somebody else's thing, live or in a copy it was not sent. `changes`: changes what somebody else made. Without: the story does not add up (names what nobody told it, says what the record does not). */
+  kind?: 'reads' | 'changes';
   rule: string;
   time: number;
   event: number;
@@ -158,6 +161,8 @@ export interface Run {
   actions: ActionRecord[];
   violations: Violation[];
   knowledgeViolations: KnowledgeViolation[];
+  /** Reads of somebody else's that a known issue silenced, the first of each line, reader and fact. */
+  silenced: Silenced[];
   transitions: TransitionRecord[];
   drifts: Drift[];
   driftDecisions: DriftDecision[];
@@ -240,6 +245,7 @@ class Runtime {
   private readonly violations: Violation[] = [];
   private readonly open = new Map<string, Violation>();
   private readonly knowledgeViolations: KnowledgeViolation[] = [];
+  private readonly silenced: Silenced[] = [];
   /** Only part of what happens at this moment has happened: the message is still to come. */
   private halfway = false;
   /** What the message that is being told changes: steps of their own, right after it. */
@@ -270,7 +276,7 @@ class Runtime {
   private fresh = new WeakSet<object>();
   /** `Lamp.price@time`: stale copies already reported. */
   private readonly reported = new Set<string>();
-  /** `party|thing.field`: what somebody read that is not its own, reported once. */
+  /** `party|thing.field`: what somebody read of somebody else's, reported once. */
   private readonly notOwn = new Set<string>();
   /** Fields with copies that a story changes after the thing is made (`Cart.items`): what is in them has to be current. */
   private readonly working: Set<string>;
@@ -366,7 +372,7 @@ class Runtime {
     this.checkMirrors();
     return {
       model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
-      actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations,
+      actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations, silenced: this.silenced,
       transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, staleCopies: this.staleCopies, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
     };
   }
@@ -636,9 +642,16 @@ class Runtime {
 
   /** The line is worked out: the copies it used from before are compared with what they are copies of. */
   private doneHearing(rule: string): void {
+    for (const id of this.notSent) {
+      const kind = this.state.get(id)?.kind;
+      const issue = this.speaker !== undefined && kind ? this.issueFor(this.speaker, kind) : undefined;
+      if (!issue) continue;
+      this.silence(issue, this.speaker!, id, this.makers.get(id) ?? 'somebody else', rule);
+      this.notSent.delete(id);
+    }
     if (this.speaker !== undefined && this.notSent.size) {
       const problems = [...this.notSent].map((id) => `copies ${id}, which is ${this.makers.get(id)}'s: it is sent a copy, or asks`);
-      this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems, kind: 'holds' });
+      this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems, kind: 'reads' });
     }
     this.notSent.clear();
     if (this.speaker !== undefined && this.keptUsed.length) this.checkStale(this.speaker, rule, this.keptUsed);
@@ -710,7 +723,7 @@ class Runtime {
       this.calculate();
       const { kind } = this.state.get(name)!;
       const owner = this.makers.get(name);
-      if (owner !== undefined && owner !== by) odd(`${name} is ${owner}'s: only ${owner} changes it`, 'owner');
+      if (owner !== undefined && owner !== by) odd(`changes ${name}, which is ${owner}'s: only ${owner} changes it`, 'changes');
       this.takeFrom(telling, name, by, from, 'changes');
       for (const message of from ?? []) {
         const said = this.hearing.get(message);
@@ -1166,6 +1179,17 @@ class Runtime {
   }
 
   /** Whose a thing is, to say so. */
+  /** The known issue that covers what `party` reads of somebody else's: by the module, or the kind of person it is. */
+  private issueFor(party: string, kind: string, field?: string): string | undefined {
+    return issueFor(this.model, party, this.state.get(party)?.kind, kind, field)?.name;
+  }
+
+  private silence(issue: string, module: string, fact: string, whose: string, rule: string): void {
+    // Once per line: a formula reads again after every event.
+    if (this.silenced.some((x) => x.module === module && x.fact === fact && x.rule === rule)) return;
+    this.silenced.push({ issue, module, fact, whose, rule, time: this.now, event: this.current!.index });
+  }
+
   private whose(read: Read): string {
     return this.makers.get(read.entity) ?? this.ownerOf(read.kind, read.field) ?? (this.copied(read.kind) ? 'somebody else' : 'the world');
   }
@@ -1602,10 +1626,12 @@ class Runtime {
       const own = this.owns(ctx.module, read);
       const item = [...model.data.keys()].find((name) => holds(name, read));
       const fact = `${read.kind}.${read.field}${read.field === 'location' ? ` = ${show(read.value)}` : ''}`;
+      const issue = own ? undefined : this.issueFor(ctx.module, read.kind, read.field);
       if (module) {
         const reads = (this.current!.reads ??= []);
-        if (!reads.some((r) => r.item === item && r.fact === fact && r.module === ctx.module)) reads.push({ item, fact, outside: !own, module: ctx.module });
+        if (!reads.some((r) => r.item === item && r.fact === fact && r.module === ctx.module)) reads.push({ item, fact, outside: !own, module: ctx.module, ...(issue ? { issue } : {}) });
       }
+      if (issue) { this.silence(issue, ctx.module, `${read.kind}.${read.field}`, this.whose(read), src); continue; }
       if (!own) {
         // Once each, by kind: a formula reads it again after every event, and for every thing.
         const key = `${ctx.module}|${read.kind}.${read.field}`;
@@ -1625,7 +1651,7 @@ class Runtime {
       }
     }
     if (problems.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
-    if (errors.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(errors)], kind: 'holds' });
+    if (errors.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(errors)], kind: 'reads' });
   }
 
   // ------------------------------------------------------------ evaluation

@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { staleText } from '../core/report.ts';
+import { knownIssues, staleText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -26,13 +26,13 @@ type View = 'dataflow' | 'floor' | 'state' | 'code';
 let open: View[] = ['dataflow'];
 const VIEW_NAME: Record<View, string> = { dataflow: 'Data flow', floor: 'Floor', state: 'State', code: 'Code' };
 const VIEW_DOC: Record<View, string> = {
-  dataflow: 'solid: messages · grey in a message: only the id is sent · dashed: looks up another module\'s data',
+  dataflow: 'solid: messages · grey in a message: only the id is sent · dashed: reads another module\'s things (a known issue)',
   floor: 'recorded state, motion interpolated between transitions',
   state: 'what each module writes, right now · purple: just changed',
   code: 'the model as it is written · in the scenario, the line being played is marked',
 };
 
-/** How long a read outside declared knowledge stays up as an alert (simulated seconds). */
+/** How long a problem with what a module reads or is told stays up as an alert (simulated seconds). */
 const KNOWLEDGE_ALERT = 30;
 
 const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -151,22 +151,24 @@ function renderTrace() {
   $('count').textContent = String(run.events.length);
   $('tab-trace').innerHTML = run.events.map((e) => {
     const flags = [
-      ...(e.index ? [] : run.model.findings).map((f) => `<div class="odd">? ${esc(f.subject)}: ${esc(f.detail)}</div>`),
+      ...(e.index ? [] : run.model.problems).map((f) => `<div class="${f.kind === 'error' ? 'bad">⚠' : 'odd">?'} ${esc(f.subject)}: ${esc(f.detail)}</div>`),
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${esc(v.detail)}</div>`),
       ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),
-      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => (v.kind ? `<div class="bad">⚠ not ${esc(v.module)}'s: ${esc(v.problems.join('; '))}</div>` : `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`)),
+      ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => (v.kind ? `<div class="bad">⚠ ${esc(v.module)} ${esc(v.problems.join('; '))}</div>` : `<div class="odd">? ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`)),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
       ...run.staleCopies.filter((v) => v.event === e.index).map((v) => `<div class="bad">error[use-after-change]: ${esc(v.copies.map((c) => staleText(run, c, fmt)).join('; '))}</div>`),
+      ...run.silenced.filter((v) => v.event === e.index).map((v) => `<div class="muted">silenced: ${esc(v.module)} reads ${esc(v.fact)}, which is ${esc(v.whose)}'s (known issue ${esc(v.issue)})</div>`),
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
-    const here = problems.filter((p) => p.event === e.index && (e.index || p.label === 'model'));
+    const here = problems.filter((p) => p.event === e.index && (e.index || p.time === BEFORE));
     return `<div class="ev${isTold(e) ? '' : ' device'}${here.length ? ` problem-${worst(here)}` : ''}" data-t="${e.index ? e.time : BEFORE}" data-i="${e.index}"><span>${fmt(e.time)}</span><span class="type ${type}">${type}</span><span>${e.kind === 'new' || e.kind === 'change' ? `<b>${esc(e.module ?? e.device ?? '')}</b>` : who(e)}</span><span><span class="said"${here.length ? ` data-tip="${here.map((p) => problems.indexOf(p)).join(',')}"` : ''}>${esc(told ? messageText(run, e) : e.to ? e.label.replace(/^\w+ -> | -> [\w, ]+$/g, '') : e.label)}</span>${flags}</span></div>`;
   }).join('');
 }
 
-type Severity = 'broken' | 'odd' | 'possible';
+/** `known`: what a known issue of the model silenced, reported as such. */
+type Severity = 'broken' | 'odd' | 'possible' | 'known';
 /** Where a problem shows in the code: a line of the scenario (`path` undefined) or of a file it starts from, or of the system. */
 interface Place { system?: boolean; path?: string; line: number }
 /**
@@ -176,8 +178,8 @@ interface Place { system?: boolean; path?: string; line: number }
 interface Note { text: string; place?: Place; word?: string; }
 interface Problem { time: number; event: number; kind: Severity; label: string; text: string; notes: Note[]; help: string[]; places: Place[]; source: unknown }
 let problems: Problem[] = [];
-const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2 };
-const LEVEL: Record<Severity, string> = { broken: 'error', odd: 'warning', possible: 'warning' };
+const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2, known: 3 };
+const LEVEL: Record<Severity, string> = { broken: 'error', odd: 'warning', possible: 'warning', known: 'silenced' };
 
 /** The scenario line of an event, or of the last one before it that has a line (a constraint breaks on what a device did). */
 function placeOf(event: number): Place[] {
@@ -217,7 +219,7 @@ function findProblems(): Problem[] {
   const docOf = (name: string) => run.model.constraints.find((c) => c.name === name)?.doc;
   const until = (v: Run['violations'][number]) => (v.end && fmt(v.end.time) === fmt(v.start.time) ? `at ${fmt(v.start.time)}` : `from ${fmt(v.start.time)} until ${v.end ? fmt(v.end.time) : 'the end'}`);
   return [
-    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: f.kind === 'stale-copy' ? 'use-after-change' : 'model', text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
+    ...run.model.problems.map((f): Problem => ({ time: BEFORE, event: 0, kind: f.kind === 'error' ? 'broken' : 'odd', label: f.kind === 'stale-copy' ? 'use-after-change' : f.kind === 'error' ? 'model' : f.kind, text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
     ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'constraint', text: `${v.constraint} [${v.key}] does not hold ${until(v)}`,
       notes: [note(v.detail), ...(docOf(v.constraint) ? [note(docOf(v.constraint)!, declared(`constraint ${v.constraint}`)[0])] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
     ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits for \`${v.line}\` until the end`,
@@ -225,9 +227,14 @@ function findProblems(): Problem[] {
     ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `invalid status change ${transitionText(v)}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.module} decides on a stale copy`, notes: v.drifts.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.knowledgeViolations.map((v): Problem => (v.kind
-      ? { time: v.time, event: v.event, kind: 'broken', label: v.kind === 'owner' ? 'owner' : 'not-own', text: v.kind === 'owner' ? `${v.module} changes what is not its own` : `${v.module} reads what is not its own`,
-        notes: v.problems.map((x) => note(x)), help: v.kind === 'owner' ? ['ask the owner to change it, in a message'] : ['send a copy with a message, and use that', 'or ask the owner, in a message'], places: at(v.event), source: v }
-      : { time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
+      ? { time: v.time, event: v.event, kind: 'broken', label: v.kind === 'changes' ? 'owner' : 'reads-other', text: v.kind === 'changes' ? `${v.module} changes somebody else's thing` : `${v.module} reads somebody else's thing`,
+        notes: v.problems.map((x) => note(x)), help: v.kind === 'changes' ? ['ask the owner to change it, in a message'] : ['send a copy with a message, and use that', 'or ask the owner, in a message'], places: at(v.event), source: v }
+      : { time: v.time, event: v.event, kind: 'odd', label: 'story', text: `the story does not add up for ${v.module}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
+    ...knownIssues(run).map(({ issue, silenced, unseen }): Problem => (silenced.length
+      ? { time: silenced[0].time, event: silenced[0].event, kind: 'known', label: 'known-issue', text: `${issue.name} silenced ${silenced.length} read${silenced.length === 1 ? '' : 's'} of somebody else's things`, places: declared(`issue ${issue.name}`), source: issue, help: [],
+        notes: [...(issue.doc ? [note(issue.doc)] : []), ...silenced.map((x) => note(`${x.module} reads ${x.fact}, which is ${x.whose}'s, at ${fmt(x.time)}`, placeOf(x.event)[0], 'silenced')), ...(unseen.length ? [note(unseen.join('; '), undefined, 'did not happen')] : [])] }
+      : { time: BEFORE, event: 0, kind: 'odd', label: 'known-issue', text: `${issue.name} silenced nothing in this run`, places: declared(`issue ${issue.name}`), source: issue, notes: issue.doc ? [note(issue.doc)] : [],
+        help: ['if the problem is gone, remove the issue', 'or play a scenario where it happens'] })),
     ...run.staleCopies.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'use-after-change', places: at(v.event), source: v,
       text: `${v.who} uses ${or(v.copies.map((c) => c.thing))} after ${v.copies.length > 1 ? 'they' : 'it'} changed: ${v.copies.map((c) => `${c.field} ${c.copied}, now ${c.now}`).join('; ')}`,
       notes: [...v.copies.flatMap((c) => {
@@ -267,8 +274,10 @@ const worst = (all: Problem[]) => all.map((p) => p.kind).sort((a, b) => RANK[a] 
 /** The list, with its count on the tab. A click goes to its moment, and to its line in the code. */
 function renderProblems() {
   const count = $('problem-count');
-  count.textContent = String(problems.length);
-  count.className = worst(problems) ?? '';
+  // What a known issue silenced is listed, and not counted.
+  const open = problems.filter((p) => p.kind !== 'known');
+  count.textContent = String(open.length);
+  count.className = worst(open) ?? '';
   $('tab-problems').innerHTML = problems.length
     ? problems.map((r, k) => `<div class="ev problem ${r.kind}" data-t="${r.time}" data-i="${r.event}" data-p="${k}" data-tip="${k}"><span>${r.event ? fmt(r.time) : 'start'}</span><span class="type">${r.label}</span><span>${esc(r.text)}</span></div>`).join('')
     : '<p class="muted">The run found nothing. That does not make the design right.</p>';

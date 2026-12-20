@@ -658,6 +658,7 @@ Each element makes you answer a question about the real system. An answer you do
 | `new`, `change` | Something comes into being, or becomes different: who does it, because of which message, and which values it sets. | Who does this really, and what told them to? | `change Lamp by Catalog from ChangeProduct { price; }` |
 | `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
+| `issue` | A problem the design is known to have: who reads whose things. What it covers is silenced, and the run lists it under the issue. Its comment says what is wrong. | Is it still true? What would fixing it take? | `issue OrderDeskLooksUpOrders { by: OrderDesk; reads: Order; }` |
 | `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (`extends SetUp from "set-up.pulse"`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
@@ -672,7 +673,7 @@ A `knowledge` block says in the same way which others it `knows`: see [Knowledge
 
 A **model** is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.
 
-- Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.
+- Hold every problem a run shows against reality. If it can really happen, it is about the design. If not, the model is wrong.
 - Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.
 - Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.
 
@@ -713,16 +714,18 @@ Read the comments in `x.pulse` first, then one scenario from top to bottom. Or w
 
 ## What to look at in a run
 
-A run does not judge the design. It shows where to start asking:
+Before it plays anything, Pulse reports **errors**: the model is wrong as written (a name that is not there, a value of the wrong type). Fix them first. Everything else is a **problem** of the design. A run does not judge the design. It shows where to start asking:
 
 - **A broken constraint**: in this scenario the design allows something that must not happen.
-- **Outside declared knowledge**: a module or a person used something nobody told them. Either a message is missing, or the knowledge is in the wrong place.
+- **Somebody else's thing**: a module read or changed what another made. Who should send it, or be asked?
+- **A story that does not add up**: a module or a person named or said something nobody told them. Either a message is missing, or the knowledge is in the wrong place.
 - **A knowledge block that uses another without saying so**: the two are tied together where nobody decided it.
 - **Drift**: a module's own copy of some data no longer matched the original.
 - **Possible**: it did not go wrong in this run, but it could have. Somebody agreed to a value that is looked up again later.
 - **Still waiting**: somebody waits for an answer that never comes.
+- **Known issues**: problems the model declares with `issue`, often in a model of a system as it runs today. What one covers is silenced and listed under it, and a new problem stays visible. An issue that silences nothing is reported: is the problem gone?
 
-These are questions for the people who design the system, not always mistakes. Some scenarios break a constraint on purpose to show what happens. And a run without findings does not prove the design right: it only played the scenarios somebody wrote down.
+These are questions for the people who design the system, not always mistakes. Some scenarios break a constraint on purpose to show what happens. And a run without problems does not prove the design right: it only played the scenarios somebody wrote down.
 
 ## Watch it in the browser
 

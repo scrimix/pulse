@@ -1,6 +1,6 @@
 # Mistakes an LLM makes in a model
 
-A clean run does not mean the model is right. A run only marks what does not fit inside the model; a made-up system can be perfectly consistent. Nearly all of these were made in real models, and most ran without a finding. People who knew the domain saw them in seconds.
+A clean run does not mean the model is right. A run only marks what does not fit inside the model; a made-up system can be perfectly consistent. Nearly all of these were made in real models, and most ran without a problem. People who knew the domain saw them in seconds.
 
 ## Making things up
 
@@ -10,13 +10,13 @@ A clean run does not mean the model is right. A run only marks what does not fit
 
 **An actor or a delay added to produce a failure.** **Ask:** would this role exist if the failure were not wanted? Real failures are in the contracts and instructions.
 
-**A model built around one finding.** It shows the point and nothing of how the business works. **Ask:** would somebody who does this for a living recognise their day?
+**A model built around one problem.** It shows the point and nothing of how the business works. **Ask:** would somebody who does this for a living recognise their day?
 
 **A guess that is not marked as one.** Merging two systems, the order of two steps, a number. **Do:** list it as an assumption, also when it seems obvious.
 
 **A gap in the model taken for a fact about the world.** "It cannot get there", because no connection was written down. **Ask:** is it impossible, or only slow, or only missing here?
 
-## Silencing findings instead of answering them
+## Silencing problems instead of answering them
 
 **Adding a receiver** because the run says nobody told X:
 
@@ -27,11 +27,13 @@ Clerk -> RecordApproval(AnnRequest) -> Register                            // th
 
 **Ask:** how does X really find out?
 
-**Deleting what the run calls unused.** A seller who never looks at what is available is a hole in the decision, not a declaration too many. **Ask:** should it have been used here?
+**Declaring an `issue` to make a run clean.** An issue writes down a problem that is the point of the model, such as how a system works today. **Ask:** did the designer decide that this one is known, and does its comment say what is wrong?
 
-**A second message for the same fact**, with the same fields, to get around a finding. **Ask:** does anybody act differently on the two? A comment that defends a design is a sign the design is wrong.
+**Deleting what the run calls unused.** A seller who never looks at what is available is a gap in the decision, not a declaration too many. **Ask:** should it have been used here?
 
-**Explaining a finding away.** If the tool seems wrong, find out why; it may be pointing at a value that came from nowhere.
+**A second message for the same fact**, with the same fields, to get around a problem the run showed. **Ask:** does anybody act differently on the two? A comment that defends a design is a sign the design is wrong.
+
+**Explaining a problem away.** If the tool seems wrong, find out why; it may be pointing at a value that came from nowhere.
 
 **Working out a decision from its limits**, so that it can never break them. The run turns clean because nothing is checked any more.
 

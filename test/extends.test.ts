@@ -22,7 +22,7 @@ const said = (run: ReturnType<typeof simulate>) => run.messages.map((m) => m.typ
 describe('extends … from another file', () => {
   test('its things, stories and horizon are there, and one can follow its stories', () => {
     const { run } = play(`scenario Leave extends SetUp from "set-up.pulse" { ${part} }`);
-    expect(run.model.findings).toEqual([]);
+    expect(run.model.problems).toEqual([]);
     expect(said(run)).toEqual(['Hello', 'Bye']);
     expect(run.until).toBe(3600);
   });
@@ -48,7 +48,7 @@ describe('extends … from another file', () => {
 
   test('a line says which file it is in', () => {
     const { run, sources } = play(`scenario Leave extends SetUp from "set-up.pulse" { ${part} }`, { 'set-up.pulse': setUp.replace('Hello(Ann)', 'Hello()') });
-    expect(run.model.findings.map((f) => f.subject)).toContain('Greet, set-up.pulse line 3');
+    expect(run.model.problems.map((f) => f.subject)).toContain('Greet, set-up.pulse line 3');
     expect(run.events.filter((e) => e.kind === 'message').map((e) => [e.file, e.line])).toEqual([['set-up.pulse', 3], [undefined, 2]]);
     expect(codeFiles(sources).map((f) => [f.what, f.path])).toEqual([['system', '../x.pulse'], ['scenarios', 's.pulse'], ['start', 'set-up.pulse']]);
   });

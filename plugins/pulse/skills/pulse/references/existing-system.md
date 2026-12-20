@@ -20,9 +20,9 @@ Then pick one flow that crosses several parts (an order from placing to refund) 
 | Look for | Where it usually shows | In the model |
 |---|---|---|
 | Things and their states | tables, types, status enums, the code that changes a status | `entity`, `lifecycle` |
-| Who writes a fact | every place that saves it, jobs, scripts and admin screens too | `writes`; several writers are a finding |
+| Who writes a fact | every place that saves it, jobs, scripts and admin screens too | `writes`; several writers are a problem |
 | Who removes it | delete handlers, cascading deletes in the database, clean-up jobs | `writes` in another's data, easy to miss because no code calls it |
-| Who looks at it | queries, calls to other parts, joins into others' tables | a question to the owner and its answer; a join into another's table is a finding |
+| Who looks at it | queries, calls to other parts, joins into others' tables | a question to the owner and its answer; a join into another's table is a problem |
 | Copies | caches, duplicated columns, synced tables, search indexes | a thing held whole (`cart: Cart`), or `replica of` for facts about the world |
 | The data flow | calls, events, queues, webhooks, emails | story lines |
 | Decisions | conditions on business values, not on technical ones | the module's comment |
@@ -54,12 +54,14 @@ Cut the modules by what has to be taken care of and known ([design.md](design.md
 
 ## 5. Show where today's design fails, if they want that
 
-Here, do model what the code does, also where it looks wrong: the problem you quietly fix is the finding. Where reading does not settle something, mark it as an assumption. In `history.md`, list the files that the important rules and surprising messages come from, so that people can check them.
+Here, do model what the code does, also where it looks wrong: the problem you quietly fix is the one they need to see. Where reading does not settle something, mark it as an assumption. In `history.md`, list the files that the important rules and surprising messages come from, so that people can check them.
 
-Play one normal case, then failures at the places where parts meet: a message lost or late, two at once, a partner who says no. Each finding is one of these:
+Play one normal case, then failures at the places where parts meet: a message lost or late, two at once, a partner who says no. Each problem is one of these:
 - **a gap in the model**: the code handles it and you missed it. Go back to the code and look before reporting anything;
 - **a real problem**: show the story lines that lead to it and the files involved. The run shows that the design allows it, not that it has happened. A test in the code can prove it;
 - **accepted**: they know and live with it. Write down why.
+
+Once the designer has confirmed a real or accepted problem, it can be declared as an `issue`, with what is wrong in its comment. The run then lists it under the issue in every scenario, so new problems stand out, and it says when the issue no longer happens. Keep today's design in its own model: a fix belongs in the new one, not in this.
 
 ## 6. Compare, if there are two
 

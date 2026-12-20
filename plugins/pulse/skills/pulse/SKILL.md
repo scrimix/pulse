@@ -148,18 +148,18 @@ To find more, take each message and ask: what if it doesn't come, comes twice, c
 1. **Modules are defined from the outside, never implemented.** For each module, write down what it takes care of (in words: what it decides, keeps or handles for the others), the part of the domain it knows, and the data it writes. Decisions are *played* in scenarios, as stories made of messages. If you find yourself writing an algorithm (slot picking, scheduling, matching), stop: write the example line with its values instead.
 2. **Every decision is checked twice.** Constraints check whether the result is valid. The knowledge checks ask whether the module could have made that decision with what it knows.
 3. **Constraints are checked, never enforced.** The runtime does not repair state. Devices do what they are told: a robot told to reach too far reaches too far, and the constraint reports it.
-4. **Whoever makes a thing owns it, and only the owner changes it.** Others are sent a copy, or only which one it is (`id`), and ask the owner when they need to know more. The world owns physical facts; a module's own record of one is a `replica of` it, and the run measures its drift. A finding about this is a question for the designer: who should tell them, or is the data in the wrong place?
-5. **State assumptions and mark holes.** Do not invent domain policy silently. Write it in a comment as an assumption or a hole, and say it in your answer.
+4. **Whoever makes a thing owns it, and only the owner changes it.** Others are sent a copy, or only which one it is (`id`), and ask the owner when they need to know more. The world owns physical facts; a module's own record of one is a `replica of` it, and the run measures its drift. A problem the run shows about this is a question for the designer: who should tell them, or is the data in the wrong place?
+5. **State assumptions and open questions.** Do not invent domain policy silently. Write it in a comment as an assumption, or as an open question when nobody has decided it, and say it in your answer.
 6. **Problems come from interactions.** Look for locally reasonable decisions, made on partial or stale knowledge and contending for shared resources, that add up to a broken constraint. That is what scenarios should provoke.
 
 ## Process
 
-1. **Find out how it really works.** Look up what can be looked up: the user's code and documents, and how real systems of this kind work. If the system already exists in code, the code is a source, not the design to copy: follow [references/existing-system.md](references/existing-system.md). Then **ask the designer** what no source says: a few questions about their domain and business rules that would change the design, each with your best guess. Start with the decision they are least sure about. Agree on the boundary, the modules and the few constraints that matter, and sketch as soon as one normal case can be told; findings and assumptions raise the next questions. A full interview ([references/grilling.md](references/grilling.md)) is for when they ask for one, or agree to your offer because the rules are unclear and costly to get wrong. If they would rather have you decide, assume, mark it, and go on.
+1. **Find out how it really works.** Look up what can be looked up: the user's code and documents, and how real systems of this kind work. If the system already exists in code, the code is a source, not the design to copy: follow [references/existing-system.md](references/existing-system.md). Then **ask the designer** what no source says: a few questions about their domain and business rules that would change the design, each with your best guess. Start with the decision they are least sure about. Agree on the boundary, the modules and the few constraints that matter, and sketch as soon as one normal case can be told; problems and assumptions raise the next questions. A full interview ([references/grilling.md](references/grilling.md)) is for when they ask for one, or agree to your offer because the rules are unclear and costly to get wrong. If they would rather have you decide, assume, mark it, and go on.
 2. **Sketch the system file.** What there is to know (`knowledge`: things, states, messages), modules with `knows` and `writes` (and `receives` and `sends`, once the stories have shown which messages there are), constraints, and devices only if something acts over time. Keep it small. One short comment above each module says what it takes care of.
 3. **Start with one or two common scenarios.** Each is a whole situation that somebody in this business would recognise, from how it begins to how it ends, with the things that usually go wrong in it: a card is refused, somebody never pays, somebody cancels too late. List the rarer cases in `history.md` as not modelled yet.
-4. **Check, run, talk it through and revise.** Show the designer the lines of the story and ask about them, also when the run is clean: most real corrections come from that, not from a finding. For each finding, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising findings visible**: do not tune them away.
+4. **Check, run, talk it through and revise.** Show the designer the lines of the story and ask about them, also when the run is clean: most real corrections come from that, not from the run. For each problem, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising problems visible**: do not tune them away. In a model of a system as it runs today, a problem that is what the model is there to show can be declared as an `issue`, with what is wrong in its comment: the run then lists it under the issue, and new problems stand out. Ask the designer first; never use one to make a new design look clean.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
-6. **Report** what ran and what it showed, the design question each finding raises with options and their price, and the assumptions and holes. Lead with what the user has to decide. Show lines of the model rather than describing them.
+6. **Report** what ran and what it showed, the design question each problem raises with options and their price, the known issues, and the assumptions and open questions. Lead with what the user has to decide. Show lines of the model rather than describing them.
 7. **Then extend, a scenario at a time.** Once the designer has gone through what is there and it is corrected, suggest which case to add next and why: one that puts a decision under pressure, or that has really happened. Edge cases belong in the model; they come when the common ones are understood.
 8. **Save the edits that shaped the design, not only the final version** (see below).
 
@@ -174,7 +174,7 @@ Write down an edit when it is fundamental (it moved a decision, an owner or a bo
 An entry says:
 - what was there, with the wrong lines as they were;
 - what was assumed, and why it seemed right;
-- what broke it: a finding of a run, or the designer's own words;
+- what broke it: a problem a run showed, or the designer's own words;
 - what it became, and what was rejected.
 
 Corrections by the designer are often the ones to keep, since no run would have found them. So are wrong versions that ran clean, and your own mistakes. When a settled decision is overturned later, say so instead of quietly replacing it: that an assumption broke is the point. List the important guesses nobody has confirmed yet. The current design is in the `.pulse` files and is not described here.
@@ -237,7 +237,7 @@ done
 Then, with that path for `PULSE`:
 
 ```sh
-node PULSE/scripts/parse-pulse.mjs  design/x/scenarios/y.pulse                 # static findings
+node PULSE/scripts/parse-pulse.mjs  design/x/scenarios/y.pulse                 # errors, and problems seen before the run
 node PULSE/scripts/run-scenario.mjs design/x/scenarios/y.pulse --all --brief   # or the name of one scenario
 node PULSE/scripts/format-pulse.mjs design/x/*.pulse design/x/scenarios/*.pulse   # always name the files
 ```
@@ -270,9 +270,11 @@ Per scenario (`--brief` shortens the trace):
 - **Trace**: messages, device actions, alerts and drifts in time order. The last event is the horizon (`end`).
 - **Stories still waiting at the end**: a story waited for something a device never said. Ask who in the real system would notice.
 - **Constraint violations**: `Constraint (kind) [key] start–end: detail`. An open end means it never recovered.
-- **Static findings**, before the run: `indirect` means that a knowledge block uses another that it does not say it knows. Judge the border before adding `knows`.
-- **Not its own**: somebody read or changed what is somebody else's. Who should send it, or be asked?
-- **Outside declared knowledge**: a sender named or said something it was not told, or a message does not fit the record. The message was still sent. Judge it: a missing message, or knowledge in the wrong module.
+- **Errors**, before the run: the model is wrong as written (an unknown name, a value of the wrong type). Fix them first.
+- **Problems seen before the run**: the design, read without playing it. `indirect` means that a knowledge block uses another that it does not say it knows. Judge the border before adding `knows`.
+- **Somebody else's things, read or changed**: `OrderDesk reads AnnOrder.payment, which is Checkout's`. Who should send it, or be asked?
+- **Known issues**: what each `issue` silenced, with the lines; what it names that did not happen; and an issue that silenced nothing. Is the problem gone, or did no scenario play it?
+- **Stories that do not add up**: a sender named or said something it was not told, or a message does not fit the record. The message was still sent. Judge it: a missing message, or knowledge in the wrong module.
 - **Status changes that do not fit**: a message reached a thing in a state it does not move.
 - **Drift**: a module's copy disagreed with the modelled world. **Wrong copies used** are where it actually mattered.
 - **Used after change**: a copy of another's thing was used after the original had changed, with who changed it and when. It can be expected, when the design refuses what is out of date; say which it is.
@@ -294,6 +296,6 @@ Per scenario (`--brief` shortens the trace):
 
 ## When the language falls short
 
-Model how the system really works first: how the people and systems in that industry actually behave, where checks happen, what crosses each interface. Never time or shape a scenario around a language limitation; a model bent that way produces findings about the language, not the system.
+Model how the system really works first: how the people and systems in that industry actually behave, where checks happen, what crosses each interface. Never time or shape a scenario around a language limitation; a model bent that way shows problems of the language, not of the system.
 
-If the domain needs something Pulse cannot say (module roles with many instances, entity supertypes, waiting for whichever comes first, tolerances on copies), do not bend the model into something misleading. Model the smallest honest version, list the gap as a finding, and, if you are in the Pulse repository itself, add it to the generalization backlog in `docs/design.md`. Prefer general primitives over domain keywords, and add one only when an example needs it.
+If the domain needs something Pulse cannot say (module roles with many instances, entity supertypes, waiting for whichever comes first, tolerances on copies), do not bend the model into something misleading. Model the smallest honest version, say what is missing as an open question, and, if you are in the Pulse repository itself, add it to the generalization backlog in `docs/design.md`. Prefer general primitives over domain keywords, and add one only when an example needs it.

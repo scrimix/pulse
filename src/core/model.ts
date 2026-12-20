@@ -59,10 +59,17 @@ export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] 
 /** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; file?: string; story: string }
 export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
+/** `issue Name { by: …; reads: …; }`: a known problem. What `by` reads of somebody else's (`Bid`, `Bid.amount`) is silenced, and reported as silenced. */
+export interface IssueDef { name: string; doc: string; by: string[]; reads: string[] }
 
-export interface Finding {
-  /** `indirect`: a knowledge block uses another one without saying that it knows it. */
-  kind: 'must-know' | 'model' | 'stale-copy' | 'indirect';
+/**
+ * What the static checks report. `error`: the model is wrong as written (an unknown name, a wrong type): fix it
+ * before the run means anything. The rest are problems of the design: `owner`, a thing written or changed by
+ * another than its maker; `unheard`, a story uses a message the party has not heard; `indirect`, a knowledge block
+ * uses another one without saying that it knows it.
+ */
+export interface Problem {
+  kind: 'error' | 'owner' | 'unheard' | 'must-know' | 'stale-copy' | 'indirect';
   subject: string;
   detail: string;
 }
@@ -82,6 +89,7 @@ export interface Model {
   messages: Map<string, MessageDef>;
   flows: FlowDef[];
   constraints: ConstraintDef[];
+  issues: IssueDef[];
   /** Keyed by `Kind.field`. */
   lifecycles: Map<string, LifecycleDef>;
   /** Fields marked `key` in record types: reports show such a record by its key. */
@@ -99,7 +107,7 @@ export interface Model {
   scenario: Scenario;
   /** `Cart.items`: the fields with copies that a story of any of the system's scenarios changes after the thing is made. */
   worked: Set<string>;
-  findings: Finding[];
+  problems: Problem[];
 }
 
 export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Time', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
@@ -119,6 +127,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     messages: new Map(),
     flows: [],
     constraints: [],
+    issues: [],
     lifecycles: new Map(),
     keyFields: new Set(),
     created: new Map(),
@@ -128,7 +137,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     places: new Map(layout.places.map((p) => [p.name, p.at])),
     scenario,
     worked: new Set(),
-    findings: [],
+    problems: [],
   };
   for (const decl of system.decls) if (decl.d === 'domain') {
     const names = (of: string[]) => new Set(decl.body.filter((inner) => of.includes(inner.d)).map((inner) => inner.name));
@@ -150,12 +159,13 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
       case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, mayRead: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
+      case 'issue': model.issues.push({ name: decl.name, doc: decl.doc, by: decl.by, reads: decl.reads }); break;
     }
   }
   // A device is told what to do like anyone else: each of its actions is a message to it.
   for (const decl of system.decls) if (decl.d === 'domain') for (const device of decl.body) if (device.d === 'device') for (const action of device.actions) {
     const other = model.messages.get(action.name);
-    if (other) { model.findings.push({ kind: 'model', subject: `${device.name}.${action.name}`, detail: `${action.name} is already ${other.actor ? `an action of ${other.actor}` : 'a message'}` }); continue; }
+    if (other) { model.problems.push({ kind: 'error', subject: `${device.name}.${action.name}`, detail: `${action.name} is already ${other.actor ? `an action of ${other.actor}` : 'a message'}` }); continue; }
     model.messages.set(action.name, { name: action.name, actor: device.name, fields: action.params.map((param) => ({ ...param, state: false, at: device.at })) });
     model.domains.get(decl.name)!.messages.add(action.name);
   }
@@ -163,12 +173,12 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) if (decl.d === 'lifecycle') {
     const states = [...new Set(decl.transitions.flatMap((t) => [t.from, t.to]))];
     const status = model.kinds.get(decl.name)?.fields.find((f) => f.lifecycle);
-    if (!status) { model.findings.push({ kind: 'model', subject: `lifecycle ${decl.name}`, detail: `${decl.name} has no \`status: lifecycle;\`` }); continue; }
+    if (!status) { model.problems.push({ kind: 'error', subject: `lifecycle ${decl.name}`, detail: `${decl.name} has no \`status: lifecycle;\`` }); continue; }
     status.init = { k: 'name', name: states[0], src: states[0] };
     model.lifecycles.set(`${decl.name}.status`, { kind: decl.name, field: 'status', states, transitions: decl.transitions });
   }
   for (const kind of model.kinds.values()) if (kind.fields.some((f) => f.lifecycle) && !model.lifecycles.has(`${kind.name}.status`)) {
-    model.findings.push({ kind: 'model', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
+    model.problems.push({ kind: 'error', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
   }
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
   // `writes: Order, Parcel.status;`: each is an item of data, owned by the writer.
@@ -182,7 +192,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     if (model.data.has(name)) second.set(name, [...(second.get(name) ?? []), module.name]);
     else item(name, module.name);
   }
-  for (const [name, writers] of second) for (const writer of writers) model.findings.push({ kind: 'model', subject: writer, detail: `writes ${name}, but ${model.data.get(name)!.owner} already does` });
+  for (const [name, writers] of second) for (const writer of writers) model.problems.push({ kind: 'owner', subject: writer, detail: `writes ${name}, but ${model.data.get(name)!.owner} already does` });
   // What a device does is the world's: `reads: Battery` sees it live.
   for (const module of model.modules.values()) for (const name of module.reads.filter(there)) {
     const [kind, field] = name.split('.');
@@ -195,7 +205,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   }))];
   placeValues(model);
   playedFlows(model);
-  checkUnits(model, (subject, detail) => model.findings.push({ kind: 'model', subject, detail }));
+  checkUnits(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   check(model);
   checkBoundaries(model, system);
   return model;
@@ -210,7 +220,7 @@ function placeValues(model: Model): void {
     const fields = model.messages.get(line.message)?.fields;
     if (!fields) continue;
     const where = lineOf(story, line.at);
-    const say = (detail: string) => model.findings.push({ kind: 'model', subject: where, detail });
+    const say = (detail: string) => model.problems.push({ kind: 'error', subject: where, detail });
     const values: (Expr | undefined)[] = line.given.filter((g) => g.name === undefined).map((g) => g.value);
     for (const { name, value } of line.given) if (name !== undefined) {
       const k = fields.findIndex((f) => f.name === name);
@@ -397,7 +407,7 @@ function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
   return Boolean(to && kind) && (isSubtype(model, kind, to) || (kind === 'Node' && to === 'Location'));
 }
 
-/** Where a story line is, for findings: in which file too, when it is not the one that is played. */
+/** Where a story line is, for problems: in which file too, when it is not the one that is played. */
 export const lineOf = (story: Story, at: SourceLocation = story.at): string => `${story.name}, ${story.file ? `${story.file} ` : ''}line ${at.line}`;
 
 /** Opens the scenario file that `from` names, seen from the file `by`, and says what it is called seen from the one that is played. */
@@ -520,62 +530,80 @@ export function moduleItems(model: Model, module: string): string[] {
 // ------------------------------------------------------------------ static checks
 
 function check(model: Model): void {
-  const finding = (kind: Finding['kind'], subject: string, detail: string) => model.findings.push({ kind, subject, detail });
+  const report = (kind: Problem['kind'], subject: string, detail: string) => model.problems.push({ kind, subject, detail });
   for (const module of model.modules.values()) for (const [verb, items] of [['writes', module.writes], ['reads', module.reads]] as const) for (const item of items) {
     const [kind, field] = item.split('.');
-    if (!model.kinds.has(kind)) finding('model', module.name, `${verb} ${item}, which is not described`);
-    else if (field && !fieldType(model, kind, field)) finding('model', module.name, `${verb} ${item}; ${kind} has no ${field}`);
-    else if (verb === 'reads' && !model.data.has(item)) finding('model', module.name, `reads ${item}, which no module writes`);
+    if (!model.kinds.has(kind)) report('error', module.name, `${verb} ${item}, which is not described`);
+    else if (field && !fieldType(model, kind, field)) report('error', module.name, `${verb} ${item}; ${kind} has no ${field}`);
+    else if (verb === 'reads' && !model.data.has(item)) report('error', module.name, `reads ${item}, which no module writes`);
   }
   for (const [name, kind] of model.created) {
-    if (!model.kinds.has(kind)) finding('model', name, `created as unknown kind ${kind}`);
-    if (model.instances.some((instance) => instance.name === name)) finding('model', name, 'comes into being in a story but is also there from the start');
+    if (!model.kinds.has(kind)) report('error', name, `created as unknown kind ${kind}`);
+    if (model.instances.some((instance) => instance.name === name)) report('error', name, 'comes into being in a story but is also there from the start');
   }
   if (model.places.size) {
-    for (const name of model.places.keys()) if (!model.modules.has(name) && !model.kinds.has(name) && !instanceKind(model, name)) finding('model', name, 'has a place in the diagram but does not exist');
-    for (const name of model.modules.keys()) if (!model.places.has(name)) finding('model', name, 'has no place in the diagram');
+    for (const name of model.places.keys()) if (!model.modules.has(name) && !model.kinds.has(name) && !instanceKind(model, name)) report('error', name, 'has a place in the diagram but does not exist');
+    for (const name of model.modules.keys()) if (!model.places.has(name)) report('error', name, 'has no place in the diagram');
   }
   // The layout's map is the logical view: every node instance is declared in it, nothing else is.
   for (const instance of model.instances) {
     const tag = model.kinds.get(instance.kind)?.tag;
-    if (tag === 'node' && !instance.inMap) finding('model', instance.name, `node ${instance.kind} ${instance.name} is declared outside the layout's map`);
-    if (tag && tag !== 'node' && instance.inMap) finding('model', instance.name, `${instance.kind} ${instance.name} is not a node; declare it outside the map`);
+    if (tag === 'node' && !instance.inMap) report('error', instance.name, `node ${instance.kind} ${instance.name} is declared outside the layout's map`);
+    if (tag && tag !== 'node' && instance.inMap) report('error', instance.name, `${instance.kind} ${instance.name} is not a node; declare it outside the map`);
   }
   for (const [name, lifecycle] of model.lifecycles) {
-    if (!model.kinds.has(lifecycle.kind)) finding('model', name, `unknown kind ${lifecycle.kind}`);
+    if (!model.kinds.has(lifecycle.kind)) report('error', name, `unknown kind ${lifecycle.kind}`);
     for (const t of lifecycle.transitions) {
-      if (!model.messages.has(t.on)) finding('model', name, `${t.src}: unknown message ${t.on}`);
+      if (!model.messages.has(t.on)) report('error', name, `${t.src}: unknown message ${t.on}`);
     }
   }
-  checkCalculated(model, (subject, detail) => finding('model', subject, detail));
-  checkGiven(model, (subject, detail) => finding('model', subject, detail));
-  checkMakers(model, (subject, detail) => finding('model', subject, detail));
-  checkStaleCopies(model, (subject, detail) => finding('stale-copy', subject, detail));
-  checkFlows(model, (subject, detail) => finding('model', subject, detail));
+  checkCalculated(model, (subject, detail) => report('error', subject, detail));
+  checkGiven(model, (subject, detail) => report('error', subject, detail));
+  checkMakers(model, report);
+  checkStaleCopies(model, (subject, detail) => report('stale-copy', subject, detail));
+  checkFlows(model, (subject, detail) => report('error', subject, detail));
+  for (const issue of model.issues) {
+    const subject = `issue ${issue.name}`;
+    if (!issue.doc) report('error', subject, 'has no comment: say in it what is wrong');
+    for (const who of issue.by) if (!model.modules.has(who) && model.kinds.get(who)?.tag !== 'entity') report('error', subject, `${who} is not a module or a kind of people`);
+    for (const item of issue.reads) {
+      const [kind, field] = item.split('.');
+      if (!model.kinds.has(kind)) report('error', subject, `reads ${item}, which is not described`);
+      else if (field && !fieldType(model, kind, field)) report('error', subject, `reads ${item}; ${kind} has no ${field}`);
+    }
+  }
+}
+
+/** The issue that silences this read of somebody else's: by the reader, or the kind of person it is, and of the thing or its field. */
+export function issueFor(model: Model, reader: string, readerKind: string | undefined, kind: string, field?: string): IssueDef | undefined {
+  return model.issues.find((issue) => issue.by.some((who) => who === reader || who === readerKind) && issue.reads.some((item) => {
+    const [of, only] = item.split('.');
+    return isSubtype(model, kind, of) && (!only || only === field);
+  }));
 }
 
 /** A calculated field is worked out; nobody gives it a value. */
-function checkCalculated(model: Model, finding: (subject: string, detail: string) => void): void {
+function checkCalculated(model: Model, report: (subject: string, detail: string) => void): void {
   const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
-    if (field && isCalculated(field)) finding(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
+    if (field && isCalculated(field)) report(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);
     else if (field?.lifecycle) {
       const states = model.lifecycles.get(`${instance.kind}.status`)?.states;
-      if (states && given.value.k === 'name' && !states.includes(given.value.name)) finding(`${instance.name}.status`, `is ${states.join(', ')}; given ${given.value.name}`);
-    } else if (field) for (const detail of strayWords(model, instance.kind, field.type, given.value)) finding(`${instance.name}.${given.name}`, detail);
+      if (states && given.value.k === 'name' && !states.includes(given.value.name)) report(`${instance.name}.status`, `is ${states.join(', ')}; given ${given.value.name}`);
+    } else if (field) for (const detail of strayWords(model, instance.kind, field.type, given.value)) report(`${instance.name}.${given.name}`, detail);
   }
 }
 
 /** A thing has a value for each of its fields from the start; what can be missing is said in the entity (`price: EUR?`). */
 export const mustBeGiven = (field: FieldDecl): boolean => field.type.t !== 'optional' && !field.lifecycle && !field.init;
 
-function checkGiven(model: Model, finding: (subject: string, detail: string) => void): void {
+function checkGiven(model: Model, report: (subject: string, detail: string) => void): void {
   const check = (where: string, { kind, name, fields }: Instance) => {
     const def = model.kinds.get(kind);
     if (def?.tag !== 'entity') return;
     for (const field of def.fields) if (mustBeGiven(field) && !fields.some((f) => f.name === field.name)) {
-      finding(where, `${name} has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
+      report(where, `${name} has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
     }
   };
   for (const instance of model.instances) check(instance.name, instance);
@@ -657,58 +685,58 @@ function makes(model: Model, module: string): [string, string][] {
  * `new Payment DanPayment by Payments`, `change Lamp by Catalog`: somebody who exists; only the maker changes a
  * thing; a module gives values only to what it writes, and makes what it writes.
  */
-function checkMakers(model: Model, finding: (subject: string, detail: string) => void): void {
+function checkMakers(model: Model, report: (kind: Problem['kind'], subject: string, detail: string) => void): void {
   const makers = new Map<string, string>();
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.instance.by) makers.set(line.instance.name, line.instance.by);
   for (const story of model.scenario.stories) for (const line of story.lines) {
     if (line.l === 'message') {
       const before = story.lines.slice(0, story.lines.indexOf(line));
       for (const message of new Set(line.values.flatMap((value) => messagesIn(model, value)))) {
-        if (!heardBefore(before, message, line.from)) finding(lineOf(story, line.at), `${line.from} uses ${message}, which it has not heard or said in this story`);
+        if (!heardBefore(before, message, line.from)) report('unheard', lineOf(story, line.at), `${line.from} uses ${message}, which it has not heard or said in this story`);
       }
     }
     const thing = givenIn(model, line);
     for (const value of line.l === 'message' ? line.values : (thing?.fields ?? []).map((f) => f.value)) {
-      for (const odd of notCarried(model, value)) finding(lineOf(story, line.l === 'message' ? line.at : thing!.loc), odd);
+      for (const odd of notCarried(model, value)) report('error', lineOf(story, line.l === 'message' ? line.at : thing!.loc), odd);
     }
     if (!thing?.by) continue;
     const { by, from = [], kind, name, fields, loc } = thing;
     const changes = line.l === 'change';
-    if (!kind) { finding(lineOf(story, loc), `${name} is changed, but no such thing is there or comes into being`); continue; }
+    if (!kind) { report('error', lineOf(story, loc), `${name} is changed, but no such thing is there or comes into being`); continue; }
     const before = story.lines.slice(0, story.lines.indexOf(line));
     for (const source of from) {
       if (!model.messages.has(source)) {
-        if (!instanceKind(model, source)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${source}, which is not a message or a thing`);
-      } else if (!heardBefore(before, source, by)) finding(lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
+        if (!instanceKind(model, source)) report('error', lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${source}, which is not a message or a thing`);
+      } else if (!heardBefore(before, source, by)) report('unheard', lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
     }
     for (const message of new Set(fields.flatMap((part) => messagesIn(model, part.value)))) {
-      if (!from.includes(message) && !heardBefore(before, message, by)) finding(lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
+      if (!from.includes(message) && !heardBefore(before, message, by)) report('unheard', lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
     }
     const given = fields.map((field) => field.name);
     for (const { name: field } of fields) {
-      if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) finding(lineOf(story, loc), `${kind} has no ${field}`);
+      if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) report('error', lineOf(story, loc), `${kind} has no ${field}`);
     }
     if (changes) {
       // `AddProduct` does not say which product: it can only make a new one.
       for (const source of from) {
         const message = model.messages.get(source);
-        if (message && !isAbout(model, message, kind)) finding(lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: it can only make a new one`);
+        if (message && !isAbout(model, message, kind)) report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: it can only make a new one`);
       }
-      if (!fields.length) finding(lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
-      for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) finding(lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
+      if (!fields.length) report('error', lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
+      for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) report('error', lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
       const maker = makers.get(name);
-      if (maker !== undefined && maker !== by) finding(lineOf(story, loc), `${name} is ${maker}'s: only ${maker} changes it, not ${by}`);
+      if (maker !== undefined && maker !== by) report('owner', lineOf(story, loc), `${by} changes ${name}, which is ${maker}'s: only ${maker} changes it`);
     }
     if (!model.modules.has(by)) {
-      if (!instanceKind(model, by)) finding(lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
+      if (!instanceKind(model, by)) report('error', lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
       else if (!changes) for (const writer of new Set([...model.data.values()].filter((d) => d.fact.kind === kind && !d.fact.field).map((d) => d.owner))) {
-        finding(writer, `writes ${kind}, but ${by} makes ${name}: a thing is its maker's`);
+        report('owner', writer, `writes ${kind}, but ${by} makes ${name}: a thing is its maker's`);
       }
       continue;
     }
     for (const field of given) {
       const owner = itemFor(model, kind, field)?.owner;
-      if (owner !== by) finding(by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
+      if (owner !== by) report('owner', by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
     }
   }
 }
@@ -756,7 +784,7 @@ export function workedOn(model: Model, stories = model.scenario.stories, kindOf 
 }
 
 /** A field that is worked on, holding copies of a kind that is changed too, keeps each as it was when it was put in. */
-function checkStaleCopies(model: Model, finding: (subject: string, detail: string) => void): void {
+function checkStaleCopies(model: Model, report: (subject: string, detail: string) => void): void {
   const changed = new Map<string, Set<string>>();
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
     const kind = instanceKind(model, line.change.name);
@@ -767,53 +795,53 @@ function checkStaleCopies(model: Model, finding: (subject: string, detail: strin
     const kind = name.split('.')[0];
     const of = whole(fieldType(model, kind, name.split('.')[1])!);
     if (!of || !changed.has(of)) continue;
-    finding(name, `holds copies of ${of}, and each stays as it was when it was put in. ${of} is changed (${[...changed.get(of)!][0]}), and so is a ${kind} after it is made (${[...where][0]}): it is used as if all were current`);
+    report(name, `holds copies of ${of}, and each stays as it was when it was put in. ${of} is changed (${[...changed.get(of)!][0]}), and so is a ${kind} after it is made (${[...where][0]}): it is used as if all were current`);
   }
 }
 
 /** Stories: who takes part, and whether the owner of a fact takes part in the messages that change it. */
-function checkFlows(model: Model, finding: (subject: string, detail: string) => void): void {
+function checkFlows(model: Model, report: (subject: string, detail: string) => void): void {
   for (const flow of model.flows) for (const end of [flow.from, ...flow.to]) {
-    if (!model.modules.has(end) && !model.kinds.has(end)) finding(`${flow.story}, ${flow.file ? `${flow.file} ` : ''}line ${flow.line}`, `${end} is not a module or a person`);
+    if (!model.modules.has(end) && !model.kinds.has(end)) report(`${flow.story}, ${flow.file ? `${flow.file} ` : ''}line ${flow.line}`, `${end} is not a module or a person`);
   }
   for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new') {
-    finding(lineOf(story, line.instance.loc), `${line.instance.name} would come into being again each time the story repeats`);
+    report(lineOf(story, line.instance.loc), `${line.instance.name} would come into being again each time the story repeats`);
   }
   for (const story of model.scenario.stories) for (const other of story.after) {
-    if (!model.scenario.stories.some((s) => s.name === other)) finding(lineOf(story), `starts after ${other}, which is not a story`);
+    if (!model.scenario.stories.some((s) => s.name === other)) report(lineOf(story), `starts after ${other}, which is not a story`);
   }
   // What devices and nodes say by themselves.
-  for (const kind of model.kinds.values()) for (const message of says(kind)) if (!model.messages.has(message)) finding(kind.name, `emits ${message}, which is not defined`);
+  for (const kind of model.kinds.values()) for (const message of says(kind)) if (!model.messages.has(message)) report(kind.name, `emits ${message}, which is not defined`);
   // The lines against the message types.
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     const where = lineOf(story, line.at);
     const fields = model.messages.get(line.message)?.fields;
-    if (!fields) { finding(where, `message ${line.message} is not defined`); continue; }
+    if (!fields) { report(where, `message ${line.message} is not defined`); continue; }
     const { actor } = model.messages.get(line.message)!;
-    if (!actor && !line.to.length) finding(where, `nobody is told ${line.message}`);
-    if (actor) for (const who of line.to.length ? line.to : [line.from]) if (partyOf(model, who) !== actor) finding(where, `${line.message} is an action of ${actor}; ${who} is not one`);
+    if (!actor && !line.to.length) report(where, `nobody is told ${line.message}`);
+    if (actor) for (const who of line.to.length ? line.to : [line.from]) if (partyOf(model, who) !== actor) report(where, `${line.message} is an action of ${actor}; ${who} is not one`);
     // A device that reports things is waited for, so a report it never makes is a mistake.
     const sender = model.kinds.get(partyOf(model, line.from));
-    if (!actor && sender?.tag === 'device' && says(sender).size && !says(sender).has(line.message)) finding(where, `${sender.name} never says ${line.message}; it says ${[...says(sender)].join(', ')}`);
+    if (!actor && sender?.tag === 'device' && says(sender).size && !says(sender).has(line.message)) report(where, `${sender.name} never says ${line.message}; it says ${[...says(sender)].join(', ')}`);
     // What is optional at the end can be left out.
     const enough = line.values.length <= fields.length && fields.slice(line.values.length).every((field) => field.type.t === 'optional');
-    if (!enough) finding(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
+    if (!enough) report(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
     else fields.slice(0, line.values.length).forEach((field, k) => {
       const label = (type: TypeRef) => (type.t === 'word' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : refersTo(type));
       const check = (type: TypeRef, value: Expr) => {
         if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value); return; }
-        if (value.k === 'none') { finding(where, `${line.message}.${field.name} is ${label(type)}; given none`); return; }
+        if (value.k === 'none') { report(where, `${line.message}.${field.name} is ${label(type)}; given none`); return; }
         // A list that is written out (`[lower, upper]`) is checked one by one.
         if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
         if (choices?.d === 'enum' && value.k === 'name') {
-          if (!choices.values.includes(value.name)) finding(where, `${line.message}.${field.name} is ${choices.values.join(', ')}; given ${value.name}`);
+          if (!choices.values.includes(value.name)) report(where, `${line.message}.${field.name} is ${choices.values.join(', ')}; given ${value.name}`);
           return;
         }
         const given = valueType(model, value);
         // Whether it is the right number is checked with the units.
         if (measureKey(model, type) !== undefined && measureKey(model, given) !== undefined) return;
-        if (!fits(model, type, given)) finding(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
+        if (!fits(model, type, given)) report(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
       };
       if (!skipped.has(line.values[k])) check(field.type, line.values[k]);
     });
@@ -821,13 +849,13 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
   // A module that lists its messages lists all of them.
   for (const module of model.modules.values()) for (const verb of ['receives', 'sends'] as const) {
     const listed = module.declared[verb];
-    for (const name of listed) if (!model.messages.has(name)) finding(module.name, `${verb} ${name}, which is not defined`);
-    if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) finding(module.name, `${verb} ${name}, which its definition does not list`);
+    for (const name of listed) if (!model.messages.has(name)) report(module.name, `${verb} ${name}, which is not defined`);
+    if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) report(module.name, `${verb} ${name}, which its definition does not list`);
   }
   for (const module of model.modules.values()) {
-    for (const name of module.knows) if (!isKnowable(model, name)) finding(module.name, `knows ${name}, which is not described`);
+    for (const name of module.knows) if (!isKnowable(model, name)) report(module.name, `knows ${name}, which is not described`);
     for (const [domain, why] of mustKnow(model, module.name)) {
-      if (!module.knows.includes(domain)) model.findings.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
+      if (!module.knows.includes(domain)) model.problems.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
     }
   }
   // A message moves a status, so the status's owner must send or hear it.
@@ -835,13 +863,13 @@ function checkFlows(model: Model, finding: (subject: string, detail: string) => 
     const def = model.messages.get(message);
     const flows = model.flows.filter((flow) => flow.message === message);
     if (!def || !flows.length) return; // this scenario does not play it
-    if (!isAbout(model, def, kind)) finding(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
+    if (!isAbout(model, def, kind)) report(`${kind}.${field}`, `${message} does not say which ${kind} it is about`);
     const owner = itemFor(model, kind, field)?.owner;
     if (!owner) return; // a person's or a device's: theirs
     const heard = flows.map((flow) => flow.from === owner || flow.to.includes(owner));
     // Many devices say the same thing to different modules: the owner hears its own.
     const fine = flows.every((flow) => model.kinds.get(flow.from)?.tag === 'device') ? heard.some(Boolean) : heard.every(Boolean);
-    if (!fine) finding(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
+    if (!fine) report(`${kind}.${field}`, `${owner} writes it but does not send or hear ${message}`);
   };
   for (const lifecycle of model.lifecycles.values()) {
     for (const message of new Set(lifecycle.transitions.map((t) => t.on))) keeps(lifecycle.kind, lifecycle.field, message);

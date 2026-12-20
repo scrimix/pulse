@@ -9,7 +9,7 @@ const orders = (knows = 'knows: Products;') => `knowledge Orders { ${knows} enti
 const found = (...blocks: string[]) => compile({
   scenarioFile: 's.pulse',
   files: { 'x.pulse': `system X { ${blocks.join('\n')} }`, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 1s; } }' },
-}).findings.map((f) => `${f.kind} ${f.subject}: ${f.detail}`);
+}).problems.map((f) => `${f.kind} ${f.subject}: ${f.detail}`);
 
 describe('a knowledge block says what it knows of others', () => {
   test('a whole thing of another block', () => {
@@ -41,8 +41,8 @@ describe('a knowledge block says what it knows of others', () => {
   });
 
   test('it knows what is there, and not itself', () => {
-    expect(found(products, orders('knows: Products, Prices;'))).toEqual(['model Orders: knows Prices, which is not described']);
-    expect(found(products, orders('knows: Products, Orders;'))).toEqual(['model Orders: says that it knows itself']);
+    expect(found(products, orders('knows: Products, Prices;'))).toEqual(['error Orders: knows Prices, which is not described']);
+    expect(found(products, orders('knows: Products, Orders;'))).toEqual(['error Orders: says that it knows itself']);
   });
 });
 
@@ -50,7 +50,7 @@ test('the models use nothing without saying so', () => {
   const open = (path: string) => {
     const folder = `../src/models/${path.slice(0, path.lastIndexOf('/') + 1)}`;
     const files = besides(modelFiles, folder);
-    return compile({ scenarioFile: path.slice(path.lastIndexOf('/') + 1), files }).findings.filter((f) => f.kind === 'indirect').map((f) => `${f.subject}: ${f.detail.match(/^does not know (.*), but/)![1]}`);
+    return compile({ scenarioFile: path.slice(path.lastIndexOf('/') + 1), files }).problems.filter((f) => f.kind === 'indirect').map((f) => `${f.subject}: ${f.detail.match(/^does not know (.*), but/)![1]}`);
   };
   expect(open('shop/scenarios/last-lamp.pulse')).toEqual([]);
   expect(open('furniture/scenarios/cabinet-is-shipped.pulse')).toEqual([]);

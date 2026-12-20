@@ -36,5 +36,5 @@ test('for: so without a break, judged at each event', () => {
 test('for: a let name is what it was then, and how long is a length of time', () => {
   const direct = broken('forall l in Lamp: not (l.price > 90 for 19min)');
   expect(broken('forall l in Lamp: let price = l.price in let high = price > 90 in not (high for 19min)')).toEqual(direct);
-  expect(run('forall l in Lamp: not (l.price > 90 for now())').model.findings.map((f) => f.detail)).toEqual([expect.stringContaining('is no length of time')]);
+  expect(run('forall l in Lamp: not (l.price > 90 for now())').model.problems.map((f) => f.detail)).toEqual([expect.stringContaining('is no length of time')]);
 });

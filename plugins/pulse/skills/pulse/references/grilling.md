@@ -39,17 +39,17 @@ Do not finish the questions before showing anything. Talk stays vague; lines of 
 
 1. Ask until one normal case can be told from beginning to end, often a handful of questions.
 2. Sketch it, show the story lines, and ask what is wrong with them. People correct a wrong line faster than they describe a right one.
-3. Run it. Every finding, hole and assumption is a candidate for the next question: "nobody tells the warehouse about this; how do they find out?"
+3. Run it. Every problem, open question and assumption is a candidate for the next question: "nobody tells the warehouse about this; how do they find out?"
 4. Put each answer into the model, and play the case that would prove it wrong.
 
 ## Keep track
 
 - A rule the designer gave goes into the model as a constraint, a status, a story line or a module's comment.
-- What you assumed stays marked as an assumption until they confirm it, and what nobody knows as a hole.
+- What you assumed stays marked as an assumption until they confirm it, and what nobody knows as an open question.
 - An answer that overturned an assumption and shaped the design goes into `history.md`, in their words.
 
 ## When to stop
 
 Stop when the next answers would no longer change a module, an owner, a rule or an important scenario. Then list what was decided, what is assumed and what is open.
 
-Stop earlier when they want to: "I don't know" is a hole (and worth asking who does know), and "you decide" or "just build it" means choose, mark it for review and go on. Do not ask the same thing again in other words.
+Stop earlier when they want to: "I don't know" is an open question (and worth asking who does know), and "you decide" or "just build it" means choose, mark it for review and go on. Do not ask the same thing again in other words.

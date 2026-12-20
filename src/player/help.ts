@@ -416,6 +416,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <tr><th><i>new</i>, <i>change</i></th><td>Something comes into being, or becomes different: who does it, because of which message, and which values it sets. <em>Who does this really, and what told them to?</em><code>change Lamp by Catalog from ChangeProduct { price; }</code></td></tr>
 <tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th><i>constraint</i></th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
+<tr><th><i>issue</i></th><td>A problem the design is known to have: who reads whose things. What it covers is silenced, and the run lists it under the issue. Its comment says what is wrong. <em>Is it still true? What would fixing it take?</em><code>issue OrderDeskLooksUpOrders { by: OrderDesk; reads: Order; }</code></td></tr>
 <tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
 <tr><th><i>scenario</i></th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
@@ -424,7 +425,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <p>A <i>knowledge</i> block says in the same way which others it <i>knows</i>: see <b>Knowledge organization</b>.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
-<ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,
+<ul><li>Hold every problem a run shows against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,
   },
   {
     title: 'Runtime',
@@ -434,6 +435,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <p><b>What it checks on the way</b></p>
 <ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or is it its own?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Has the original changed since somebody got the copy they use?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
-<p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>`,
+<p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>
+<p><b>Errors and problems.</b> An error means the model is wrong as written: fix it first. A problem is the design doing something wrong, for you to judge. What a known <i>issue</i> covers is silenced and listed under it; an issue that silences nothing is a problem.</p>`,
   },
 ];

@@ -89,11 +89,11 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
 export function checkBoundaries(model: Model, system: SystemFile): void {
   for (const block of system.decls) if (block.d === 'domain') {
     for (const name of block.knows) {
-      if (!isKnowable(model, name)) model.findings.push({ kind: 'model', subject: block.name, detail: `knows ${name}, which is not described` });
-      else if (name === block.name) model.findings.push({ kind: 'model', subject: block.name, detail: 'says that it knows itself' });
+      if (!isKnowable(model, name)) model.problems.push({ kind: 'error', subject: block.name, detail: `knows ${name}, which is not described` });
+      else if (name === block.name) model.problems.push({ kind: 'error', subject: block.name, detail: 'says that it knows itself' });
     }
     for (const [what, where] of unsaid(model, block)) {
-      model.findings.push({ kind: 'indirect', subject: block.name, detail: `does not know ${what}, but uses it: ${[...where].join(', ')}` });
+      model.problems.push({ kind: 'indirect', subject: block.name, detail: `does not know ${what}, but uses it: ${[...where].join(', ')}` });
     }
   }
 }

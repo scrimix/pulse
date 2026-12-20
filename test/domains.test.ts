@@ -8,16 +8,16 @@ import { runModel as runFile, unsent, violated, without } from './helpers';
  * What the rules of copies and ids found in a model that was made before them (a thing is its maker's, nobody reads
  * what is another's live, nobody names what it was not told about), kept for its redesign: pinned in a test of its own.
  */
-const redesign = (problem: string) => /, which is \w+'s: it is sent a copy, or asks$|, which is the world: a device tells it$|^\w+ is \w+'s: only \w+ changes it|, which nobody told \w+ about$/.test(problem);
+const redesign = (problem: string) => /, which is \w+'s: it is sent a copy, or asks$|, which is the world: a device tells it$|, which is \w+'s: only \w+ changes it|, which nobody told \w+ about$/.test(problem);
 const knowledge = (r: Run) => r.knowledgeViolations.flatMap((v) => v.problems).filter((p) => !redesign(p));
-const findings = (r: Run) => r.model.findings.filter((f) => !redesign(f.detail));
+const staticProblems = (r: Run) => r.model.problems.filter((f) => !redesign(f.detail));
 /** Everything the rules of copies and ids find, by who: `Module: problem`. */
-const notOwn = (r: Run) => [...new Set([...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.flatMap((v) => v.problems.map((p) => `${v.module}: ${p}`))].filter((p) => redesign(p.slice(p.indexOf(': ') + 2))))];
+const notOwn = (r: Run) => [...new Set([...r.model.problems.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.flatMap((v) => v.problems.map((p) => `${v.module}: ${p}`))].filter((p) => redesign(p.slice(p.indexOf(': ') + 2))))];
 
 /** Runs a scenario that must be well told (nothing undefined, nothing said or read without knowing it); returns the run. */
 const told = (file: string, scenario: string, patch?: (text: string) => string) => {
   const r = runFile(file, scenario, patch);
-  expect(findings(r)).toEqual([]);
+  expect(staticProblems(r)).toEqual([]);
   expect(knowledge(r)).toEqual([]);
   expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
   return r;
@@ -137,7 +137,7 @@ $&`);
   });
 
   test('a thing is made out of others: whoever makes it knows them, and looks at what is in them', () => {
-    const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...findings(r).map((f) => f.detail), ...knowledge(r)]; };
+    const odd = (patch: (text: string) => string) => { const r = runFile(file, undefined, patch); return [...staticProblems(r).map((f) => f.detail), ...knowledge(r)]; };
     const sale = (from: string) => (text: string) => text.replace('AuctionSale by Trader from AfterReserve', `AuctionSale by Trader from ${from}`);
     expect(odd(String)).toEqual([]);
     expect(odd(sale('AfterReserve, Evening'))).toEqual([]); // several
@@ -150,7 +150,7 @@ $&`);
   });
 
   test('what is another\'s is read only in the copy that was sent: the trader offers what the dispatcher says is available', () => {
-    const trader = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.filter((v) => v.module === 'Trader' && v.kind === 'holds').flatMap((v) => v.problems);
+    const trader = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.filter((v) => v.module === 'Trader' && v.kind === 'reads').flatMap((v) => v.problems);
     const offersWhatIsLeft = offers('WithMoreSun.power');
     expect([...evening().usage.used.get('Trader')!.get('Availability')!]).toEqual(['Availability.power', 'Availability.energy']);
     // Sent in a message, it is a copy of its own; not sent, it is the dispatcher's.
@@ -236,7 +236,7 @@ $&`));
   }
 }`) : text));
     // Full after an hour, an hour before it was told to stop.
-    expect(findings(r)).toEqual([]);
+    expect(staticProblems(r)).toEqual([]);
     expect(r.views.find((v) => v.state.get('BigBattery')!.fields.charge === 6 * MWh)!.time).toBe(h(12) + 1);
   });
 });
@@ -319,7 +319,7 @@ describe('family doctor: one case, told by two national registers and an employe
 describe('online shop', () => {
   const play = (file: string, found: string[] = []) => {
     const r = runFile(`shop/scenarios/${file}.pulse`);
-    expect(r.model.findings.map((f) => f.kind)).toEqual(found);
+    expect(r.model.problems.map((f) => f.kind)).toEqual(found);
     expect(knowledge(r)).toEqual([]);
     expect(r.staleCopies).toEqual([]);
     expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
@@ -328,7 +328,7 @@ describe('online shop', () => {
     return { r, end, status: (...things: string[]) => things.map((thing) => end.get(thing)!.fields.status).join(' ') };
   };
   const ann = (patch: (text: string) => string) => runFile('shop/scenarios/ann-buys.pulse', undefined, patch);
-  const problems = (r: Run) => [...r.model.findings.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`)];
+  const problems = (r: Run) => [...r.model.problems.map((f) => `${f.subject}: ${f.detail}`), ...r.knowledgeViolations.map((v) => `${v.module}: ${v.problems.join('; ')}`)];
   const lampCosts = (price: number) => `      Mia -> ChangeProduct(Lamp, ${price} EUR, "a desk lamp") -> Catalog\n      change Lamp by Catalog from ChangeProduct { price; description; }\n`;
 
   test('Ann buys a lamp and a chair, and everything goes right', () => {
@@ -492,23 +492,23 @@ $&`)
     const later = ann((s) => s.replace('    story Ship at 14h {', `    story PriceGoesUp at 12h {\n${lampCosts(95)}    }\n    story Ship at 14h {`));
     expect(later.staleCopies).toEqual([]);
     // Statically, both are the same: a Cart is changed after it is made, and holds products that change.
-    expect([inTheCart, later].map((r) => r.model.findings.map((f) => f.kind))).toEqual([['stale-copy'], ['stale-copy']]);
+    expect([inTheCart, later].map((r) => r.model.problems.map((f) => f.kind))).toEqual([['stale-copy'], ['stale-copy']]);
   });
 
   test('an order that is told its payment later is still a record: the cart in it is as it was ordered', () => {
     const r = ann(String);
     expect(r.events.filter((e) => e.changed?.name === 'AnnOrder' && e.kind === 'change').length).toBe(3); // packing, payment, accepted
-    expect([r.model.findings, r.staleCopies]).toEqual([[], []]); // Ann empties her cart in between
+    expect([r.model.problems, r.staleCopies]).toEqual([[], []]); // Ann empties her cart in between
     // Changing the cart in it would make it something that is worked on.
     const worked = ann((s) => s.replace('from PaymentSecured { payment; }', 'from PaymentSecured { payment; cart: PlaceOrder.cart; }'));
-    expect(worked.model.findings.map((f) => `${f.kind} ${f.subject}`)).toEqual(['stale-copy Order.cart']);
+    expect(worked.model.problems.map((f) => `${f.kind} ${f.subject}`)).toEqual(['stale-copy Order.cart']);
   });
 
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 55: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Order, line 55: Checkout changes AnnCart, which is Ann\'s: only Ann changes it',
       'Checkout: changes AnnCart and gives it items, which no module writes',
-      'Checkout: AnnCart is Ann\'s: only Ann changes it',
+      'Checkout: changes AnnCart, which is Ann\'s: only Ann changes it',
     ]);
   });
 
@@ -524,7 +524,7 @@ $&`)
   });
 
   test('an id says only which one: nothing is worked out from what is behind it', () => {
-    const found = (from: string, to: string) => ann((s) => s.replace(from, to)).model.findings.map((f) => `${f.subject} ${f.detail}`);
+    const found = (from: string, to: string) => ann((s) => s.replace(from, to)).model.problems.map((f) => `${f.subject} ${f.detail}`);
     expect(found('items: list of Product;', 'items: list of id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',

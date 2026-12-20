@@ -119,7 +119,7 @@ export function knowledgeTable(run: Run): string {
           ...[...calculated].map(([from, names]) => `<span class="calculated" title="${esc(names.map((f) => `${f} = ${formulas.get(f)!.src}${until(f)}`).join('\n'))}">calculates: ${fields(names)}${from ? ` <small>from ${esc(from)}</small>` : ''}</span>`),
           moving && owned.includes(moving) ? `<span class="writes">status: ${esc(paths.get(kind)?.join(' / ') ?? 'not moved here')}</span>` : '',
           allowed.length ? `<span class="reads">reads: ${fields(allowed)}</span>` : '',
-          outside.length ? `<span class="outside">reads, not its own: ${fields(outside)}</span>` : '',
+          outside.length ? `<span class="outside">reads, somebody else's: ${fields(outside)}</span>` : '',
           may && !looked.length ? '<span class="unused">may read, not here</span>' : '',
         ].filter(Boolean);
         return `<td class="${knows(m) ? 'knows' : ''}">${parts.join('<br>')}</td>`;

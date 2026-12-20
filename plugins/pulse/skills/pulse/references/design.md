@@ -32,7 +32,7 @@ A run only compares the model with itself. The constructs help with the rest, be
 | `story` | Would somebody who does this every day tell it like this? |
 
 Take the answer from a source or from the designer, and mark it as an assumption when you have neither. Then:
-- Hold every finding against reality. If it can really happen, it is about the design. If it cannot, the model is wrong: find out how it really works before changing a line.
+- Hold every problem a run shows against reality. If it can really happen, it is about the design. If it cannot, the model is wrong: find out how it really works before changing a line.
 - Replay something that really went wrong, with its real values. If the model does not show the problem, something is missing from it. This is the strongest check there is, so ask the designer for such a case.
 - Let somebody who does the work read the stories. They see in seconds what no run finds.
 

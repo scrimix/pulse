@@ -88,6 +88,8 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'lifecycle'; transitions: Transition[] }
   | { d: 'message'; fields: FieldDecl[] }
   | { d: 'constraint'; kind: string; formula: Expr }
+  /** A known problem of the design: what `by` reads of somebody else's (`reads`) is silenced, and reported as silenced. Its comment says what is wrong. */
+  | { d: 'issue'; by: string[]; reads: string[] }
 );
 
 export interface SystemFile { name: string; decls: Decl[] }

@@ -10,7 +10,7 @@ import { furniture } from './helpers';
 
 const model = furniture('cabinet-is-shipped').model;
 /** What the static checks say after changing the furniture line. */
-const findings = (from: string | RegExp, to: string) => furniture('cabinet-is-shipped', undefined, (s) => s.replace(from, to)).model.findings.map((f) => f.detail);
+const staticProblems = (from: string | RegExp, to: string) => furniture('cabinet-is-shipped', undefined, (s) => s.replace(from, to)).model.problems.map((f) => f.detail);
 
 describe('Pulse language', () => {
   test('parses the furniture line: system, layout and scenarios', () => {
@@ -18,7 +18,7 @@ describe('Pulse language', () => {
     expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Plant', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
     expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Plant', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
     expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'Arrived', 'TransferDone', 'Ready', 'Deliver']);
-    expect(model.findings).toEqual([]);
+    expect(model.problems).toEqual([]);
   });
 
   test('expression precedence: implication, for, is, exists where', () => {
@@ -59,7 +59,7 @@ describe('Pulse language', () => {
 
   test('an unknown scenario, and a story that follows an unknown one', () => {
     expect(() => furniture('cabinet-is-shipped', 'Nope')).toThrow(/unknown scenario Nope/);
-    expect(findings('story Ship after StackTop', 'story Ship after StakTop')).toEqual(['starts after StakTop, which is not a story']);
+    expect(staticProblems('story Ship after StackTop', 'story Ship after StakTop')).toEqual(['starts after StakTop, which is not a story']);
   });
 
   test('`status: lifecycle;` and `lifecycle E` belong together', () => {
@@ -68,9 +68,9 @@ describe('Pulse language', () => {
     expect(system('entity E { mood: lifecycle; }')).toThrow(/only `status` is a lifecycle, not mood/);
     expect(system('lifecycle E { }')).toThrow(/lifecycle E needs transitions/);
     expect(model.lifecycles.get('Shipment.status')).toMatchObject({ states: ['Planned', 'ShieldLaid', 'Stacked', 'OnChariot'], transitions: [{ on: 'Shifted' }, { on: 'CargoStacked' }, { on: 'Shifted' }] });
-    expect(findings(/(zone: id PalletizationZone;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
-    expect(findings(/lifecycle Shipment \{[^}]*\}/, '')).toContain('there is no `lifecycle Shipment { … }`');
-    expect(findings('ShieldLaid -> Stacked on CargoStacked;', 'ShieldLaid -> Stacked on CargoStaked;')).toContain('ShieldLaid -> Stacked on CargoStaked: unknown message CargoStaked');
+    expect(staticProblems(/(zone: id PalletizationZone;\n {6})status: lifecycle;/, '$1')).toContain('Shipment has no `status: lifecycle;`');
+    expect(staticProblems(/lifecycle Shipment \{[^}]*\}/, '')).toContain('there is no `lifecycle Shipment { … }`');
+    expect(staticProblems('ShieldLaid -> Stacked on CargoStacked;', 'ShieldLaid -> Stacked on CargoStaked;')).toContain('ShieldLaid -> Stacked on CargoStaked: unknown message CargoStaked');
   });
 
   test('entities have traits: located things move, carriers carry, nodes hold; a carrier is not a node', () => {
@@ -89,7 +89,7 @@ describe('Pulse language', () => {
     expect(nodes.length).toBe(24);
     expect(nodes.every((i) => i.inMap)).toBe(true);
     const outside = (s: string) => s.replace('    RailStop output at (792, 1300);\n', '').replace('layout FurnitureLine {', 'layout FurnitureLine {\n  RailStop output at (792, 1300);');
-    expect(furniture('cabinet-is-shipped', undefined, outside).model.findings).toEqual([{ kind: 'model', subject: 'output', detail: "node RailStop output is declared outside the layout's map" }]);
+    expect(furniture('cabinet-is-shipped', undefined, outside).model.problems).toEqual([{ kind: 'error', subject: 'output', detail: "node RailStop output is declared outside the layout's map" }]);
     expect(model.edges[0]).toMatchObject({ from: [{ k: 'name', name: 'mll' }], to: [{ k: 'member', field: 'entry' }], by: { name: 'MllRobot' } });
     expect(model.nodeGroups[0]).toMatchObject({ name: 'rack1', members: [{ name: 'R1S1' }, { name: 'R1S2' }] });
   });
@@ -102,25 +102,25 @@ describe('Pulse language', () => {
   });
 
   test('writes name data that exists; a module does not read what is not its own', () => {
-    expect(findings('writes: StoredPart;', 'writes: StoredPart, Shelf;')).toEqual(['writes Shelf, which is not described']);
-    expect(findings('writes: StoredPart;', 'writes: StoredPart, Part.colour;')).toContain('writes Part.colour; Part has no colour');
-    expect(() => findings('writes: StoredPart;', 'writes: StoredPart;\n    reads: Part;')).toThrow('a module does not read what is not its own: it asks the owner in a message, or is sent a copy');
+    expect(staticProblems('writes: StoredPart;', 'writes: StoredPart, Shelf;')).toEqual(['writes Shelf, which is not described']);
+    expect(staticProblems('writes: StoredPart;', 'writes: StoredPart, Part.colour;')).toContain('writes Part.colour; Part has no colour');
+    expect(() => staticProblems('writes: StoredPart;', 'writes: StoredPart;\n    reads: Part;')).toThrow('a module does not read what is not its own: it asks the owner in a message, or is sent a copy');
   });
 
   test('a value must fit: any node or carrier is a Location, a word is not', () => {
-    expect(findings('Shipping -> drive(output)', 'Shipping -> drive(zone1)')).toEqual(['drive.to is RailStop; given PalletizationZone']);
-    expect(findings('CabinetCargo.articles, upper)', '[CAB600L, Stack01], upper)')).toEqual(['MillParts.articles is Article; given Stack']);
-    expect(findings('[upper, upper, upper]', '[upper, middle, upper]')).toEqual(['PartsAreIn.sides is upper, lower; given middle']);
-    expect(findings('Deliver(Left01, upperFeed.entry)', 'Deliver(Left01, upperFeed.entri)')).toEqual(['Deliver.to is Location; given a word']);
+    expect(staticProblems('Shipping -> drive(output)', 'Shipping -> drive(zone1)')).toEqual(['drive.to is RailStop; given PalletizationZone']);
+    expect(staticProblems('CabinetCargo.articles, upper)', '[CAB600L, Stack01], upper)')).toEqual(['MillParts.articles is Article; given Stack']);
+    expect(staticProblems('[upper, upper, upper]', '[upper, middle, upper]')).toEqual(['PartsAreIn.sides is upper, lower; given middle']);
+    expect(staticProblems('Deliver(Left01, upperFeed.entry)', 'Deliver(Left01, upperFeed.entri)')).toEqual(['Deliver.to is Location; given a word']);
   });
 
   test('what a module is told it must understand', () => {
     // The warehouse would learn about the cargo a part is for.
-    expect(findings('message Deliver { part: id Part;', 'message Deliver { cargo: Cargo; part: id Part;')).toContainEqual(expect.stringMatching(/^must know Packing: .*Deliver carries Cargo/));
+    expect(staticProblems('message Deliver { part: id Part;', 'message Deliver { cargo: Cargo; part: id Part;')).toContainEqual(expect.stringMatching(/^must know Packing: .*Deliver carries Cargo/));
   });
 
   test('what a device says is a message like any other', () => {
-    expect(findings('emit StoppedAt(stop: to);', 'emit Stopped(stop: to);')).toContain('emits Stopped, which is not defined');
+    expect(staticProblems('emit StoppedAt(stop: to);', 'emit Stopped(stop: to);')).toContain('emits Stopped, which is not defined');
   });
 });
 
@@ -129,7 +129,7 @@ describe('the skill\'s language reference', () => {
 
   test('its complete model runs without a finding', () => {
     const model = compile({ scenarioFile: 'ann-buys.pulse', files: { '../shop.pulse': blocks[0], 'ann-buys.pulse': blocks[1] } });
-    expect(model.findings).toEqual([]);
+    expect(model.problems).toEqual([]);
     const run = simulate(model);
     expect([run.violations, run.knowledgeViolations, run.staleCopies]).toEqual([[], [], []]);
     expect(run.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Accepted');
@@ -153,7 +153,7 @@ test('a formula can name an item and its place in the list', () => {
   const at = (formula: string) => {
     const system = `system S { knowledge K { entity E { a: list of Number; b: list of Number; x: list of Number = ${formula}; } } constraint Small { kind: quality; formula { forall x, i in first(map(e in E: e.a)): x < 3 } } }`;
     const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 1s; E One { a: [1, 2, 3]; b: [10, 20, 30]; } } }' } }));
-    expect(run.model.findings).toEqual([]);
+    expect(run.model.problems).toEqual([]);
     return { x: run.views.at(-1)!.state.get('One')!.fields.x, violated: run.violations.map((v) => v.key) };
   };
   expect(at('map(x, i in a: x + b[i])')).toEqual({ x: [11, 22, 33], violated: ['2'] });

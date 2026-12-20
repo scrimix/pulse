@@ -1,7 +1,7 @@
 // Data flow: people, devices and modules, a line between those who talk, and
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
-import { madeFrom, partyOf, type Model } from '../core/model.ts';
+import { madeFrom, partyOf, type IssueDef, type Model } from '../core/model.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
 import { known, knownField, showAs, type Known } from '../core/units.ts';
 import { deepEqual, isRef, type Value } from '../core/values.ts';
@@ -40,7 +40,7 @@ function lookups(run: Run, event: TraceEvent): { reader: string; keeper: string;
   const { model } = run;
   return (event.reads ?? []).flatMap((read) => {
     const keeper = read.item === undefined ? undefined : model.data.get(read.item)?.owner;
-    if (!keeper || keeper === read.module || !model.modules.has(keeper) || !model.modules.get(read.module)?.reads.includes(read.item!)) return [];
+    if (!keeper || keeper === read.module || !model.modules.has(keeper) || !read.issue) return [];
     const [kind, ...field] = read.fact.split('.');
     return [{ reader: read.module, keeper, kind, field: field.join('.') }];
   });
@@ -146,16 +146,17 @@ function linksOf(run: Run): [string, string][] {
   return [...pairs.values()];
 }
 
-/** Who looks things up in whose data (`reads`), each pair once, with what it reads. */
-function lookupsOf(model: Model): { reader: string; keeper: string; items: string[] }[] {
-  return [...model.modules.values()].flatMap((module) => {
-    const by = new Map<string, string[]>();
-    for (const item of module.reads) {
-      const keeper = model.data.get(item)?.owner;
-      if (keeper && keeper !== module.name && model.modules.has(keeper)) by.set(keeper, [...(by.get(keeper) ?? []), item]);
-    }
-    return [...by].map(([keeper, items]) => ({ reader: module.name, keeper, items }));
-  });
+/** What known issues say modules read of other modules' things: each pair once per issue, with what it reads. */
+function lookupsOf(model: Model): { reader: string; keeper: string; items: string[]; issue: IssueDef }[] {
+  const lines = new Map<string, { reader: string; keeper: string; items: string[]; issue: IssueDef }>();
+  for (const issue of model.issues) for (const reader of issue.by) if (model.modules.has(reader)) for (const item of issue.reads) {
+    const keeper = (model.data.get(item) ?? model.data.get(item.split('.')[0]))?.owner;
+    if (!keeper || keeper === reader || !model.modules.has(keeper)) continue;
+    const key = `${reader}|${keeper}|${issue.name}`;
+    if (!lines.has(key)) lines.set(key, { reader, keeper, items: [], issue });
+    lines.get(key)!.items.push(item);
+  }
+  return [...lines.values()];
 }
 
 /**
@@ -225,16 +226,16 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
     out.push(`<path d="M${s[0]},${s[1]} L${e[0]},${e[1]}" stroke="${mine ? '#8b95a1' : '#3a4048'}" stroke-width="${mine ? 2 : 1.4}"${focus.length && !mine ? ' class="dim"' : ''}><title>${esc(tip)}</title></path>`);
   }
 
-  // Who looks things up where: dashed, and lit when this message used it. No arrow, since nothing is sent: the
-  // message box says what was read. Where they also talk, the line is there already.
+  // What a known issue says a module reads of another's: dashed, and lit when this message used it. No
+  // arrow, since nothing is sent: the message box says what was read. Where they also talk, the line is there already.
   const lookedUp = event ? lookups(run, event) : [];
-  for (const { reader, keeper, items } of lookupsOf(run.model)) {
+  for (const { reader, keeper, items, issue } of lookupsOf(run.model)) {
     if (links.some((l) => l.includes(reader) && l.includes(keeper))) continue;
     const used = lookedUp.some((l) => l.reader === reader && l.keeper === keeper);
     const [from, to] = [boxes.get(keeper)!, boxes.get(reader)!];
     const [s, e] = [edge(from, center(to)), edge(to, center(from))];
     const mine = focus.includes(reader) || focus.includes(keeper);
-    const tip = `${reader} reads ${items.join(', ')} from ${keeper}`;
+    const tip = `${reader} reads ${items.join(', ')}, which ${keeper} owns: known issue ${issue.name}${issue.doc ? `\n${issue.doc}` : ''}`;
     out.push(`<path d="M${s[0]},${s[1]} L${e[0]},${e[1]}" class="read${focus.length && !mine ? ' dim' : ''}" stroke="${used ? '#f0b445' : mine ? '#8b95a1' : '#4a525c'}" stroke-width="${used ? 2.2 : 1.4}" stroke-dasharray="6 5"><title>${esc(tip)}</title></path>`);
   }
 

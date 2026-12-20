@@ -2,7 +2,7 @@
 
 import { parseLayout, parseScenarios, parseSystem } from '../language/parser.ts';
 import type { LayoutFile, ScenarioFile, SystemFile } from '../language/ast.ts';
-import { buildModel, workedOn, type Finding, type Model } from './model.ts';
+import { buildModel, workedOn, type Problem, type Model } from './model.ts';
 
 /** A system with no floor: no equipment and no map. */
 const emptyLayout: LayoutFile = { name: '', instances: [], edges: [], groups: [], places: [] };
@@ -69,7 +69,7 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
       return file.scenarios.flatMap((scenario) => [...workedOn(model, scenario.stories, (name) => here.get(name) ?? created.get(name)).keys()]);
     }),
   ]);
-  model.findings.push(...neverPlayed(system, model, all, broken));
+  model.problems.push(...neverPlayed(system, model, all, broken));
   return model;
 }
 
@@ -92,10 +92,10 @@ function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenari
 }
 
 /** Messages a module lists that no scenario of the system plays: when does this happen? */
-function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], broken?: string): Finding[] {
+function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], broken?: string): Problem[] {
   const listing = system.decls.flatMap((decl) => (decl.d === 'module' && decl.receives.length + decl.sends.length ? [decl] : []));
   if (!listing.length) return [];
-  if (broken !== undefined) return [{ kind: 'model', subject: broken, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
+  if (broken !== undefined) return [{ kind: 'error', subject: broken, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
   const played = { sends: new Set<string>(), receives: new Set<string>() };
   for (const file of all) for (const scenario of file.scenarios) for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     played.sends.add(`${line.from} ${line.message}`);
@@ -103,7 +103,7 @@ function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], brok
   }
   return listing.flatMap((module) => (['receives', 'sends'] as const).flatMap((verb) => module[verb]
     .filter((message) => model.messages.has(message) && !played[verb].has(`${module.name} ${message}`))
-    .map((message): Finding => ({ kind: 'model', subject: module.name, detail: `${verb} ${message}, which no scenario plays` }))));
+    .map((message): Problem => ({ kind: 'error', subject: module.name, detail: `${verb} ${message}, which no scenario plays` }))));
 }
 
 export function scenarioNames({ files, scenarioFile }: Sources): string[] {

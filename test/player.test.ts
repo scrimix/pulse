@@ -196,10 +196,10 @@ describe('views for any model', () => {
         expect(html).not.toContain('class="outside"');
       });
 
-      test('what a module reads that is not its own, or must know without knowing it, is red', () => {
+      test("what a module reads of somebody else's, or must know without knowing it, is red", () => {
         // Sent only which order, OrderDesk puts Checkout's order on the invoice.
         const reads = broken('message OrderConfirmed { order: Order; }', 'message OrderConfirmed { order: id Order; }');
-        expect(cell(reads, 'Order', 'OrderDesk')).toContain('<span class="outside">reads, not its own: cart, address, items, total</span>');
+        expect(cell(reads, 'Order', 'OrderDesk')).toContain("<span class=\"outside\">reads, somebody else's: cart, address, items, total</span>");
         const knows = broken('knows: Products, Orders, Warehousing, Delivery;', 'knows: Orders, Warehousing;');
         expect(cell(knows, 'Delivery', 'Warehouse')).toMatch(/class="outside".*must know/);
         expect(cell(knows, 'Product', 'Warehouse')).toMatch(/class="outside".*must know id Product/);
@@ -301,18 +301,18 @@ test('the simple examples in the help run as it says, and the README has the sam
     simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scenario} }` } }));
   const [cafe, latte, restaurant, window, locker, parcel] = code;
 
-  expect(play(cafe, latte).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
+  expect(play(cafe, latte).model.problems.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Barista must know Sales: OrderPaid']);
   const better = play(cafe.replace('message OrderPaid { order: Order; }', '').replaceAll('OrderPaid', 'MakeDrink').replace('message DrinkReady', 'message MakeDrink { drink: Drink; } message DrinkReady'), latte.replace('OrderPaid(AnnOrder)', 'MakeDrink(AnnOrder.drink)'));
-  expect(better.model.findings).toEqual([]);
+  expect(better.model.problems).toEqual([]);
 
   expect(violated(play(restaurant, window))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
   expect(violated(play(restaurant, window.replaceAll('22h', '23h').replaceAll('20h', '21h')))).toEqual([]);
   // Two bookings through the same module clash too.
   expect(violated(play(restaurant, window.replaceAll('FrontDesk', 'Website')))).toEqual(['NotBookedTwice/AnnBooking', 'NotBookedTwice/BenBooking']);
-  expect(play(restaurant, window).model.findings.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Website writes Booking, but FrontDesk already does']);
+  expect(play(restaurant, window).model.problems.map((f) => `${f.subject} ${f.detail}`)).toEqual(['Website writes Booking, but FrontDesk already does']);
 
   expect(violated(play(locker, parcel))).toEqual(['PickedUpIsGone/AnnDelivery']);
-  expect(play(locker, parcel).model.findings).toEqual([]);
+  expect(play(locker, parcel).model.problems).toEqual([]);
   // The service never looks into a box: that is the point of the example.
   expect(play(locker, parcel).knowledgeViolations).toEqual([]);
   expect(violated(play(locker, parcel.replace('Ann -> openTooHard() -> Box7', 'Ann -> open() -> Box7\n    Ann -> takeOut() -> Box7\n    Ann -> close() -> Box7')))).toEqual([]);

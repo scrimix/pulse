@@ -1,9 +1,9 @@
 import { compile } from '../src/core/compile';
-import type { Finding } from '../src/core/model';
+import type { Problem } from '../src/core/model';
 import { simulate, type Run } from '../src/core/runtime';
 import { besides } from '../src/player/models';
 /** The old shop in test/models is from before knowledge blocks said what they know of others; that is not what its tests are about. */
-export const settled = (findings: Finding[]) => findings.filter((f) => f.kind !== 'indirect');
+export const settled = (staticProblems: Problem[]) => staticProblems.filter((f) => f.kind !== 'indirect');
 
 /** `Constraint/key` for every violation, in order of appearance. */
 export const violated = (r: Run) => r.violations.map((v) => `${v.constraint}/${v.key}`);
@@ -25,8 +25,8 @@ export function runModel(scenarioPath: string, scenario?: string, patch?: (sourc
   const scenarioFile = path.slice(folder.length);
   const files = Object.fromEntries(Object.entries(besides(allFiles, folder)).map(([name, source]) => [name, patch ? patch(source) : source]));
   const model = compile({ scenarioFile, files }, scenario);
-  if (scenarioPath.startsWith('shop-cases/')) model.findings = settled(model.findings);
-  if (patch) model.findings = model.findings.filter((f) => !f.detail.endsWith('which no scenario plays'));
+  if (scenarioPath.startsWith('shop-cases/')) model.problems = settled(model.problems);
+  if (patch) model.problems = model.problems.filter((f) => !f.detail.endsWith('which no scenario plays'));
   return simulate(model);
 }
 

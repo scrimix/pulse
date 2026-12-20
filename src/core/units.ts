@@ -85,7 +85,7 @@ function times(a: Quantity, b: Quantity, sign: 1 | -1): Quantity {
   return { powers, form, size: kept?.size ?? 1, label: kept?.label, written: a.written && b.written };
 }
 
-/** The units of a model, those of time included. `undefined`: it cannot be worked out, and a finding says so. */
+/** The units of a model, those of time included. `undefined`: it cannot be worked out, and the check says so. */
 function unitOf(model: Model, name: string, seen: string[] = []): Quantity | undefined {
   if (Object.hasOwn(timeUnits, name)) return { ...duration, size: timeUnits[name], label: name };
   if (Object.hasOwn(builtin, name) && name !== 'Time') return builtin[name];
@@ -204,8 +204,8 @@ interface Scope { vars: Map<string, Known>; self?: string }
  * Follows every formula of the model and the scenario: finds what does not fit, turns written numbers into base
  * units, and keeps what each expression measures (`model.measures`), for showing it.
  */
-export function checkUnits(model: Model, finding: (subject: string, detail: string) => void): void {
-  new UnitCheck(model, finding).all();
+export function checkUnits(model: Model, report: (subject: string, detail: string) => void): void {
+  new UnitCheck(model, report).all();
 }
 
 class UnitCheck {
@@ -215,14 +215,14 @@ class UnitCheck {
   /** In the system's formulas every name has to mean something; what stories give is checked against its field (`model.ts`). */
   private naming = true;
   private readonly model: Model;
-  private readonly finding: (subject: string, detail: string) => void;
+  private readonly report: (subject: string, detail: string) => void;
 
-  constructor(model: Model, finding: (subject: string, detail: string) => void) {
+  constructor(model: Model, report: (subject: string, detail: string) => void) {
     this.model = model;
-    this.finding = finding;
+    this.report = report;
   }
 
-  private say(detail: string): void { this.finding(this.where, detail); }
+  private say(detail: string): void { this.report(this.where, detail); }
 
   all(): void {
     const { model } = this;

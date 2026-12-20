@@ -74,6 +74,7 @@ svg { width: 100%; height: auto; display: block; }
 .ev.problem.broken { color: var(--red); }
 .ev.problem.odd { color: var(--orange); }
 .ev.problem.possible { color: var(--warn); }
+.ev.problem.known { color: var(--muted); }
 /* Problems in the code and the trace, the way a linter marks them: red for errors, yellow for warnings. */
 :root { --warn: #e5b93a; --orange: #ff9f43; }
 .code .line.problem .text, .ev[class*="problem-"] .said { text-decoration: underline wavy; text-decoration-skip-ink: none; text-underline-offset: 3px; text-decoration-thickness: 1px; }
@@ -82,6 +83,8 @@ svg { width: 100%; height: auto; display: block; }
 .code .line.problem::before { font-weight: 700; }
 .code .line.problem.broken::before { color: var(--red); }
 .code .line.problem.odd::before, .code .line.problem.possible::before { color: var(--warn); }
+/* What a known issue silenced: there, and quiet. */
+.code .line.problem.known .text, .ev.problem-known .said { text-decoration: underline dotted; text-decoration-color: var(--muted); }
 .code .line.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: #5a4a1c; } }
 #tip { position: fixed; z-index: 50; max-width: 620px; max-height: calc(100vh - 16px); background: #1f2126; border: 1px solid #3a3d45; border-radius: 8px; box-shadow: 0 8px 28px #000b; color: var(--text); font: 12px/1.5 ui-monospace, monospace; user-select: text; cursor: auto; overflow: auto; }
@@ -91,6 +94,7 @@ svg { width: 100%; height: auto; display: block; }
 #tip .head { color: var(--text); font-weight: 600; }
 #tip .head b.broken { color: var(--red); }
 #tip .head b.odd, #tip .head b.possible { color: var(--warn); }
+#tip .head b.known { color: var(--muted); }
 #tip .where { padding-left: 2ch; }
 #tip a.loc { color: #6fa8dc; cursor: pointer; text-decoration: underline dotted; }
 #tip a.loc:hover { color: #9cc9f0; text-decoration: underline; }

@@ -98,4 +98,4 @@ change AnnOrder by Checkout from PaymentSecured { payment; }
 | No `Payments` module: it had nothing to remember, and only passed messages on | Three modules knew how card payments work | `Payments` alone knows it; the others ask for money and keep the payment's id |
 | "Shipped within two days" | An invented deadline nobody needs | Gone |
 
-Each row came from a run or from the designer reading the model, and most of the wrong versions ran without a finding. That is why the process has both.
+Each row came from a run or from the designer reading the model, and most of the wrong versions ran without a problem. That is why the process has both.

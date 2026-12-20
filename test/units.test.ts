@@ -27,11 +27,11 @@ const battery = ({ fields = '', more = '', given = '', lines = '' } = {}) => {
   };
   return compile({ scenarioFile: 's.pulse', files });
 };
-const findings = (parts: Parameters<typeof battery>[0]) => battery(parts).findings.map((f) => f.detail).filter((f) => !f.startsWith('Big has no')); // the fields a test adds are left out
+const staticProblems = (parts: Parameters<typeof battery>[0]) => battery(parts).problems.map((f) => f.detail).filter((f) => !f.startsWith('Big has no')); // the fields a test adds are left out
 /** What a calculated field of the battery comes to, as the report shows it. */
 const worksOut = (type: string, formula: string) => {
   const model = battery({ fields: `x: ${type} = ${formula};`, lines: 'A -> Reading(Big, 1, now()) -> B', more: 'constraint Never { kind: quality; formula { forall b in Battery: b.x != b.x } }' });
-  expect(model.findings).toEqual([]);
+  expect(model.problems).toEqual([]);
   const run = simulate(model);
   return /b\.x != b\.x: (.*) != /.exec(run.violations.map((v) => v.detail).join())![1];
 };
@@ -57,20 +57,20 @@ describe('units', () => {
   });
 
   test('what does not fit is found', () => {
-    expect(findings({ fields: 'x: MWh = capacity + power;' })).toEqual(['capacity + power: adds MWh and MW']);
-    expect(findings({ fields: 'x: MWh = power;' })).toEqual(['is MWh; given MW (power)']);
-    expect(findings({ fields: 'x: Bool = capacity > 5;' })).toEqual(['capacity > 5: the number has no unit; the other is MWh']);
-    expect(findings({ fields: 'x: Bool = capacity > 0;' })).toEqual([]);
-    expect(findings({ fields: 'x: MWh = sum(b in Battery: b.power);' })).toEqual(['is MWh; given MW (sum(b in Battery: b.power))']);
-    expect(findings({ lines: 'A -> Reading(Big, Big.power, now()) -> B' })).toEqual(['Reading.charge is MWh; given MW']);
-    expect(findings({ lines: 'A -> Reading(Big, 5 MW, now()) -> B' })).toEqual(['Reading.charge is MWh; given MW']);
-    expect(findings({ fields: 'x: Number = floor(capacity);' })).toEqual(['floor(capacity): whole what? Divide MWh by a unit first']);
+    expect(staticProblems({ fields: 'x: MWh = capacity + power;' })).toEqual(['capacity + power: adds MWh and MW']);
+    expect(staticProblems({ fields: 'x: MWh = power;' })).toEqual(['is MWh; given MW (power)']);
+    expect(staticProblems({ fields: 'x: Bool = capacity > 5;' })).toEqual(['capacity > 5: the number has no unit; the other is MWh']);
+    expect(staticProblems({ fields: 'x: Bool = capacity > 0;' })).toEqual([]);
+    expect(staticProblems({ fields: 'x: MWh = sum(b in Battery: b.power);' })).toEqual(['is MWh; given MW (sum(b in Battery: b.power))']);
+    expect(staticProblems({ lines: 'A -> Reading(Big, Big.power, now()) -> B' })).toEqual(['Reading.charge is MWh; given MW']);
+    expect(staticProblems({ lines: 'A -> Reading(Big, 5 MW, now()) -> B' })).toEqual(['Reading.charge is MWh; given MW']);
+    expect(staticProblems({ fields: 'x: Number = floor(capacity);' })).toEqual(['floor(capacity): whole what? Divide MWh by a unit first']);
   });
 
   test('a unit can be a number of others', () => {
     const of = (type: string, formula: string) => {
       const model = battery({ more: 'unit kW = 0.001 MW; unit kWh = kW * h; unit GWh = 1000 MWh; unit cent = 0.01 EUR; constraint Never { kind: quality; formula { forall b in Battery: b.x != b.x } }', fields: `x: ${type} = ${formula};`, lines: 'A -> Reading(Big, 500 kWh, now()) -> B' });
-      expect(model.findings).toEqual([]);
+      expect(model.problems).toEqual([]);
       return /b\.x != b\.x: (.*) != /.exec(simulate(model).violations.map((v) => v.detail).join())![1];
     };
     expect(of('kWh', 'capacity')).toBe('6000 kWh');
@@ -78,11 +78,11 @@ describe('units', () => {
     expect(of('GWh', '500 MWh')).toBe('0.5 GWh');
     expect(of('cent / kWh', 'price')).toBe('10 cent/kWh');
     expect(of('EUR', '40 kWh * 10 cent / kWh')).toBe('4 EUR');
-    expect(findings({ more: 'unit kW = 0.001 MW;', fields: 'x: MWh = 5 kW;' })).toEqual(['is MWh; given kW (5 kW)']);
+    expect(staticProblems({ more: 'unit kW = 0.001 MW;', fields: 'x: MWh = 5 kW;' })).toEqual(['is MWh; given kW (5 kW)']);
   });
 
   test('a price for energy is not a price for power kept ready', () => {
-    const reserve = (fields: string) => findings({ fields: `ready: EUR / MW / h; ${fields}` });
+    const reserve = (fields: string) => staticProblems({ fields: `ready: EUR / MW / h; ${fields}` });
     expect(reserve('x: EUR / MWh = ready;')).toEqual(['is EUR/MWh; given EUR/MW/h (ready)']);
     expect(reserve('x: Bool = ready > price;')).toEqual(['ready > price: compares EUR/MW/h and EUR/MWh']);
     expect(reserve('x: EUR = capacity * ready;')).toEqual(['capacity * ready: MWh does not go with EUR/MW/h']);
@@ -97,71 +97,71 @@ describe('units', () => {
   });
 
   test('energy is not power per hour', () => {
-    expect(findings({ fields: 'ramp: MW / h; x: MWh = ramp;' })).toEqual(['is MWh; given MW/h (ramp)']);
-    expect(findings({ fields: 'ramp: MW / h; x: MW = ramp * 15min;' })).toEqual([]);
+    expect(staticProblems({ fields: 'ramp: MW / h; x: MWh = ramp;' })).toEqual(['is MWh; given MW/h (ramp)']);
+    expect(staticProblems({ fields: 'ramp: MW / h; x: MW = ramp * 15min;' })).toEqual([]);
   });
 
   test('a moment is not a length of time', () => {
-    expect(findings({ fields: 'x: Duration = now() - readAt;' })).toEqual([]);
-    expect(findings({ fields: 'x: Time = now() + readAt;' })).toEqual(['now() + readAt: adds two moments']);
-    expect(findings({ fields: 'x: Duration = readAt;' })).toEqual(['is Duration; given Time (readAt)']);
-    expect(findings({ fields: 'x: Bool = now() > capacity / power;' })).toEqual(['now() > capacity / power: compares Time and Duration']);
+    expect(staticProblems({ fields: 'x: Duration = now() - readAt;' })).toEqual([]);
+    expect(staticProblems({ fields: 'x: Time = now() + readAt;' })).toEqual(['now() + readAt: adds two moments']);
+    expect(staticProblems({ fields: 'x: Duration = readAt;' })).toEqual(['is Duration; given Time (readAt)']);
+    expect(staticProblems({ fields: 'x: Bool = now() > capacity / power;' })).toEqual(['now() > capacity / power: compares Time and Duration']);
     // Written out it is a length of time, and in the place of a moment it counts from the start of the scenario.
-    expect(findings({ fields: 'x: Time = 1d + 2h;', lines: 'A -> Reading(Big, 1, 2h) -> B' })).toEqual([]);
-    expect(findings({ fields: 'x: Bool = now() > 1d + 2h;' })).toEqual(['now() > 1d + 2h: compares Time and Duration']);
-    expect(findings({ fields: 'x: Duration = 1d - readAt;' })).toEqual(['1d - readAt: takes a moment from a Duration']);
-    expect(findings({ fields: 'x: Number = readAt;' })).toEqual(['is Number; given Time (readAt)']);
+    expect(staticProblems({ fields: 'x: Time = 1d + 2h;', lines: 'A -> Reading(Big, 1, 2h) -> B' })).toEqual([]);
+    expect(staticProblems({ fields: 'x: Bool = now() > 1d + 2h;' })).toEqual(['now() > 1d + 2h: compares Time and Duration']);
+    expect(staticProblems({ fields: 'x: Duration = 1d - readAt;' })).toEqual(['1d - readAt: takes a moment from a Duration']);
+    expect(staticProblems({ fields: 'x: Number = readAt;' })).toEqual(['is Number; given Time (readAt)']);
   });
 
   test('a unit that does not exist, or goes round in a circle', () => {
-    expect(findings({ fields: 'x: MHw;' })).toEqual(['is MHw, which is not defined']);
-    expect(findings({ fields: 'x: EUR / MHw;' })).toEqual(['MHw is not a unit']);
-    expect(findings({ fields: 'x: MWh = 5 MHw;' })).toEqual(['5 MHw: MHw is not a unit']);
-    expect(findings({ more: 'unit A1 = B1 * h; unit B1 = A1 / h;' })).toEqual(['is made of something that is not a unit', 'is made of something that is not a unit']);
-    expect(findings({ more: 'unit h;' })).toEqual(['h is already a unit']);
+    expect(staticProblems({ fields: 'x: MHw;' })).toEqual(['is MHw, which is not defined']);
+    expect(staticProblems({ fields: 'x: EUR / MHw;' })).toEqual(['MHw is not a unit']);
+    expect(staticProblems({ fields: 'x: MWh = 5 MHw;' })).toEqual(['5 MHw: MHw is not a unit']);
+    expect(staticProblems({ more: 'unit A1 = B1 * h; unit B1 = A1 / h;' })).toEqual(['is made of something that is not a unit', 'is made of something that is not a unit']);
+    expect(staticProblems({ more: 'unit h;' })).toEqual(['h is already a unit']);
   });
 
   test('values fill the fields in their order, or by name; `10 Desk` is not two values', () => {
     const payload = (line: string) => {
       const model = battery({ lines: line });
-      expect(model.findings).toEqual([]);
+      expect(model.problems).toEqual([]);
       return simulate(model).messages[0].payload;
     };
     expect(payload('A -> Sold(Desk, 10) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
     expect(payload('A -> Sold(pieces: 10, lamp: Desk) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
     expect(payload('A -> Sold(Desk, pieces: 10) -> B')).toEqual({ lamp: { ref: 'Desk' }, pieces: 10 });
-    expect(findings({ lines: 'A -> Sold(10 Desk) -> B' })).toEqual(['10 Desk: Desk is not a unit', 'Sold carries lamp, pieces; given 1 value']);
+    expect(staticProblems({ lines: 'A -> Sold(10 Desk) -> B' })).toEqual(['10 Desk: Desk is not a unit', 'Sold carries lamp, pieces; given 1 value']);
   });
 
   test('a bare word is not a text, and a choice is one of its enum', () => {
-    const said = (given: string) => findings({ more: 'enum Place { North, South } type Maker { name: Text; place: Place; }', fields: 'note: Text?; place: Place?; maker: Maker?;', given });
+    const said = (given: string) => staticProblems({ more: 'enum Place { North, South } type Maker { name: Text; place: Place; }', fields: 'note: Text?; place: Place?; maker: Maker?;', given });
     expect(said('note: "old"; place: North; maker: { name: "Volt"; place: South; };')).toEqual([]);
     expect(said('note: old;')).toEqual(['is Text, written in quotes; given old']);
     expect(said('place: Nort;')).toEqual(['is North, South; given Nort']);
     expect(said('maker: { name: Volt; place: Sout; };')).toEqual(['is Text, written in quotes; given Volt', 'is North, South; given Sout']);
-    const told = (value: string) => findings({ more: 'enum Place { North, South } message Told { name: Text; place: Place?; }', lines: `A -> Told(${value}) -> B` });
+    const told = (value: string) => staticProblems({ more: 'enum Place { North, South } message Told { name: Text; place: Place?; }', lines: `A -> Told(${value}) -> B` });
     expect([told('"Volt", none'), told('"Volt", North'), told('"Volt"')]).toEqual([[], [], []]);
     expect(told('Volt, Nort')).toEqual(['Told.name is Text; given a word', 'Told.place is North, South; given Nort']);
     expect(told('none, North')).toEqual(['Told.name is Text; given none']);
-    expect(findings({ fields: 'note: symbol;' })).toEqual(['is symbol, which is not defined']);
+    expect(staticProblems({ fields: 'note: symbol;' })).toEqual(['is symbol, which is not defined']);
   });
 
   test('a list says `of` what it is', () => {
-    expect(findings({ fields: 'all: list of MWh;' })).toEqual([]);
+    expect(staticProblems({ fields: 'all: list of MWh;' })).toEqual([]);
     expect(() => battery({ fields: 'all: list MWh;' })).toThrow('a list says what is in it: "list of MWh"');
   });
 
   test('a named value names a field of the message, once, and leaves no field out', () => {
-    expect(findings({ lines: 'A -> Sold(lamp: Desk, count: 10) -> B' })).toContain('Sold has no count; it carries lamp, pieces');
-    expect(findings({ lines: 'A -> Sold(Desk, lamp: Desk, pieces: 1) -> B' })).toContain('Sold.lamp is given twice');
-    expect(findings({ lines: 'A -> Sold(pieces: 10) -> B' })).toEqual(['Sold.lamp is not given']);
-    expect(findings({ lines: 'A -> Sold(lamp: Desk) -> B' })).toEqual(['Sold carries lamp, pieces; given 1 value']);
+    expect(staticProblems({ lines: 'A -> Sold(lamp: Desk, count: 10) -> B' })).toContain('Sold has no count; it carries lamp, pieces');
+    expect(staticProblems({ lines: 'A -> Sold(Desk, lamp: Desk, pieces: 1) -> B' })).toContain('Sold.lamp is given twice');
+    expect(staticProblems({ lines: 'A -> Sold(pieces: 10) -> B' })).toEqual(['Sold.lamp is not given']);
+    expect(staticProblems({ lines: 'A -> Sold(lamp: Desk) -> B' })).toEqual(['Sold carries lamp, pieces; given 1 value']);
     expect(() => battery({ lines: 'A -> Sold(lamp: Desk, 10) -> B' })).toThrow('after a named value (lamp: …), every value is named');
   });
 
   test('a name alone takes the field of that name, never one because its type fits', () => {
     const given = (line: string) => battery({ fields: 'left: MWh;', lines: `A -> Reading(Big, 1, now()) -> A\n change Big by A from Reading { ${line} }` });
-    const told = (line: string) => given(line).findings.filter((f) => f.subject !== 'Big').map((f) => f.detail);
+    const told = (line: string) => given(line).problems.filter((f) => f.subject !== 'Big').map((f) => f.detail);
     expect(told('left;')).toEqual(['Reading has no left; it carries battery, charge, at']);
     expect(told('charge;')).toEqual(['Battery has no charge']);
     expect(() => given('...Reading;')).toThrow('name what is taken: { price; description; }');

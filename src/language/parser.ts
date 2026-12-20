@@ -209,6 +209,15 @@ class Parser {
         });
         return { ...base, d: 'module', ...module };
       }
+      case 'issue': {
+        const issue = { by: [] as string[], reads: [] as string[] };
+        this.entries({
+          by: () => { issue.by = this.names(); },
+          reads: () => { issue.reads = this.list(() => this.fact().src); },
+        });
+        if (!issue.by.length || !issue.reads.length) this.fail(`issue ${name} says who reads what: by: …; reads: …;`);
+        return { ...base, d: 'issue', ...issue };
+      }
       case 'message':
         return { ...base, d: 'message', fields: this.fieldBlock() };
       case 'lifecycle': {

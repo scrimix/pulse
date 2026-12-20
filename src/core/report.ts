@@ -1,7 +1,7 @@
 // Text reports of a run: trace, violations, and the module × knowledge matrix.
 
-import { itemFor, moduleItems, mustKnow } from './model.ts';
-import type { Run } from './runtime.ts';
+import { isSubtype, itemFor, moduleItems, mustKnow, type IssueDef } from './model.ts';
+import type { Run, Silenced } from './runtime.ts';
 import { showField } from './units.ts';
 import { show, type Value } from './values.ts';
 
@@ -93,6 +93,28 @@ export function sharedItems(run: Run): Map<string, string[]> {
   return new Map([...byItem].filter(([, modules]) => modules.length > 1));
 }
 
+export interface KnownIssue {
+  issue: IssueDef;
+  silenced: Silenced[];
+  /** `BidCheck reads Order`: what the issue names that nothing silenced in this run. */
+  unseen: string[];
+}
+
+/** What each known issue silenced in the run, and what it names that did not happen. */
+export function knownIssues(run: Run): KnownIssue[] {
+  const kindOf = (party: string) => run.views.at(-1)?.state.get(party)?.kind;
+  const factKind = (fact: string) => run.model.kinds.has(fact.split('.')[0]) ? fact.split('.')[0] : run.views.at(-1)?.state.get(fact)?.kind ?? '';
+  return run.model.issues.map((issue) => {
+    const silenced = run.silenced.filter((x) => x.issue === issue.name);
+    const unseen = issue.by.flatMap((who) => issue.reads.filter((item) => !silenced.some((x) => {
+      const [kind, field] = item.split('.');
+      const [, read] = x.fact.split('.');
+      return (x.module === who || kindOf(x.module) === who) && isSubtype(run.model, factKind(x.fact), kind) && (!field || field === read);
+    })).map((item) => `${who} reads ${item}`));
+    return { issue, silenced, unseen };
+  });
+}
+
 const time = (t: number) => `${t.toFixed(3)}s`;
 /** What a copy says and what is so, in the unit of the field. */
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
@@ -110,9 +132,15 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const { model } = run;
   out.push(`${model.name} · scenario ${model.scenario.name} · until ${run.until}s`);
   if (model.scenario.doc) out.push(model.scenario.doc);
-  if (model.findings.length) {
-    out.push('', 'Static findings');
-    for (const f of model.findings) out.push(`  ${f.kind} ${f.subject}: ${f.detail}`);
+  const errors = model.problems.filter((p) => p.kind === 'error');
+  const before = model.problems.filter((p) => p.kind !== 'error');
+  if (errors.length) {
+    out.push('', 'Errors (the model is wrong as written: fix these first)');
+    for (const p of errors) out.push(`  ${p.subject}: ${p.detail}`);
+  }
+  if (before.length) {
+    out.push('', 'Problems seen before the run');
+    for (const p of before) out.push(`  ${p.subject}: ${p.detail}`);
   }
   out.push('', 'Trace');
   for (const event of run.events) {
@@ -123,8 +151,9 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
       out.push(`  ${''.padStart(8)}  !! ${v.constraint} [${v.key}] ${v.detail}`);
     }
     for (const v of run.knowledgeViolations.filter((x) => x.event === event.index)) {
-      out.push(`  ${''.padStart(8)}  ${v.kind ? '!!' : '??'} ${v.kind ? 'not its own' : 'outside declared knowledge'}, ${v.module}: ${v.problems.join('; ')}`);
+      out.push(`  ${''.padStart(8)}  ${v.kind ? `!! ${v.module}` : `?? ${v.module}:`} ${v.problems.join('; ')}`);
     }
+    for (const x of run.silenced.filter((y) => y.event === event.index)) out.push(`  ${''.padStart(8)}  -- ${x.module} reads ${x.fact}, which is ${x.whose}'s (known issue ${x.issue})`);
     for (const d of run.drifts.filter((x) => x.start.moment === event.index)) {
       out.push(`  ${''.padStart(8)}  ~~ drift ${driftName(d)}: believed ${driftValue(run, d, d.believed)}, modelled world ${driftValue(run, d, d.actual)}`);
     }
@@ -147,13 +176,24 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     const span = v.end ? `${time(v.start.time)}–${time(v.end.time)}` : `${time(v.start.time)}–end`;
     out.push(`  ${v.constraint} (${v.kind}) [${v.key}] ${span}: ${v.detail}`);
   }
-  out.push('', 'Not its own (read or changed what is somebody else\'s)');
+  out.push('', 'Somebody else\'s things, read or changed');
   if (!run.knowledgeViolations.some((v) => v.kind)) out.push('  none');
   for (const v of run.knowledgeViolations.filter((x) => x.kind)) {
     out.push(`  ${time(v.time)} ${v.module}: ${v.rule}`);
     for (const problem of v.problems) out.push(`      ${problem}`);
   }
-  out.push('', 'Outside declared knowledge (for the designer to judge: a missing need, or knowledge in the wrong place)');
+  const issues = knownIssues(run);
+  if (issues.length) {
+    out.push('', 'Known issues (problems the model declares; what each silenced in this run)');
+    for (const { issue, silenced, unseen } of issues) {
+      out.push(`  ${issue.name}${issue.doc ? `: ${issue.doc}` : ''}`);
+      if (!silenced.length) out.push('    silenced nothing in this run');
+      else out.push(`    silenced ${silenced.length} read${silenced.length === 1 ? '' : 's'} of somebody else's things:`);
+      for (const x of silenced) out.push(`      ${time(x.time)} ${x.module} reads ${x.fact}, which is ${x.whose}'s: ${x.rule}`);
+      if (silenced.length && unseen.length) out.push(`    did not happen: ${unseen.join('; ')}`);
+    }
+  }
+  out.push('', 'Stories that do not add up (a party names, uses or says what it was not told)');
   if (!run.knowledgeViolations.some((v) => !v.kind)) out.push('  none');
   for (const v of run.knowledgeViolations.filter((x) => !x.kind)) {
     out.push(`  ${time(v.time)} ${v.rule}`);
