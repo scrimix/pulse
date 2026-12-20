@@ -261,9 +261,6 @@ Not modelled yet:
 - what happens to a returned item: sold again, repaired or thrown away
 - tax and discounts, and paying Mia
 
-Open:
-- What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
-
 ## Sketches 1 and 2: the stock feed
 
 The feed first resent every product's availability every 15 minutes: about 1150 identical messages in 12 days, burying everything else in the player. It now sends only sell-outs and restocks, 15 minutes late, so the storefront's copy is still stale for those 15 minutes.
