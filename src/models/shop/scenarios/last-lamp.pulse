@@ -29,6 +29,8 @@ scenarios for "../shop.pulse" {
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
       new Order BenOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts([Lamp]) -> Catalog
+      Catalog -> ShowProducts([Lamp]) -> Checkout
       Checkout -> ReserveItems(BenOrder) -> Warehouse
       // From now on the lamp is kept for Ben.
       new StockShare BenStockShare by Warehouse from ReserveItems { order; }
@@ -61,6 +63,8 @@ scenarios for "../shop.pulse" {
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts([Lamp]) -> Catalog
+      Catalog -> ShowProducts([Lamp]) -> Checkout
       Checkout -> ReserveItems(CaraOrder) -> Warehouse
       new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> SoldOut(CaraOrder) -> Checkout
@@ -74,6 +78,8 @@ scenarios for "../shop.pulse" {
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraNewOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts([Lamp]) -> Catalog
+      Catalog -> ShowProducts([Lamp]) -> Checkout
       Checkout -> ReserveItems(CaraNewOrder) -> Warehouse
       new StockShare CaraNewStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(CaraNewOrder) -> Checkout

@@ -1,6 +1,6 @@
 // A price changes while people are shopping.
 scenarios for "../shop.pulse" {
-  // The lamp goes from 80 to 95 euros. Dan has ordered and pays 80; Cara only has it in the cart, sees it again, and pays 95.
+  // The lamp goes from 80 to 95 euros. Dan has ordered and pays 80; Cara orders just after, at the old price, and is refused.
   scenario PriceGoesUp {
     run until 1d;
 
@@ -8,7 +8,7 @@ scenarios for "../shop.pulse" {
     Supplier Mia;
     // Has trouble with cards.
     Customer Dan;
-    // Changes their mind.
+    // Is a minute too late.
     Customer Cara;
 
     story Supply at 8h {
@@ -21,11 +21,6 @@ scenarios for "../shop.pulse" {
       }
     }
 
-    story CaraFillsTheCart at 9h {
-      Catalog -> ShowProducts([Lamp]) -> Cara
-      new Cart CaraCart by Cara { items: [Lamp]; }
-    }
-
     story DanOrders at 10h {
       Catalog -> ShowProducts([Lamp]) -> Dan
       new Cart DanCart by Dan { items: [Lamp]; }
@@ -33,6 +28,8 @@ scenarios for "../shop.pulse" {
       Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts([Lamp]) -> Catalog
+      Catalog -> ShowProducts([Lamp]) -> Checkout
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       new StockShare DanStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -53,33 +50,26 @@ scenarios for "../shop.pulse" {
       OrderDesk -> PackOrder(DanOrder) -> Warehouse
     }
 
-    story TheLampChanges at 10h + 5min {
-      Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
-      change Lamp by Catalog from ChangeProduct { price; description; }
-    }
-
-    // The cart shows each product as it is now, before Cara orders.
-    story CaraOrders at 11h {
+    // Cara has the cart open while the price changes, and orders at the old one.
+    story CaraOrdersTooLate at 10h + 4min {
       Catalog -> ShowProducts([Lamp]) -> Cara
-      change CaraCart by Cara { items: [Lamp]; }
+      new Cart CaraCart by Cara { items: [Lamp]; }
+      wait 2min;
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> ReserveItems(CaraOrder) -> Warehouse
-      new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
-      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
-      Checkout -> AskForPayment(CaraOrder, CaraOrder.total) -> Payments
+      Checkout -> AskForProducts([Lamp]) -> Catalog
+      Catalog -> ShowProducts([Lamp]) -> Checkout
+      Checkout -> OrderRefused(CaraOrder, "the lamp costs 95 euros now, not 80") -> Cara, OrderDesk
 
-      new Payment CaraPayment by Payments from AskForPayment { total; }
-      new OrderPayment CaraOrderPayment by Payments from AskForPayment {
-        order;
-        payment: CaraPayment;
-      }
-      Payments -> HoldMoney(CaraPayment, CaraPayment.total) -> PaymentProvider
-      PaymentProvider -> MoneyHeld(CaraPayment) -> Payments
-      Payments -> PaymentSecured(CaraOrder) -> Checkout
-      Checkout -> OrderConfirmed(CaraOrder) -> Cara, OrderDesk
-      OrderDesk -> PackOrder(CaraOrder) -> Warehouse
+      // Cara goes back to the cart and sees the new price.
+      Catalog -> ShowProducts([Lamp]) -> Cara
+      change CaraCart by Cara { items: [Lamp]; }
+    }
+
+    story TheLampChanges at 10h + 5min {
+      Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
+      change Lamp by Catalog from ChangeProduct { price; description; }
     }
   }
 }

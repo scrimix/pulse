@@ -129,7 +129,7 @@ export interface StaleCopy {
   /** The story line. */
   rule: string;
   /** `CaraCart.items`: where the copy is held, then the original and what differs. */
-  copies: { holder: string; thing: string; field: string; copied: string; now: string; at: number }[];
+  copies: { holder: string; thing: string; field: string; copied: string; now: string; at: number; /** The event it was copied in, and the one that changed the original since. */ copiedIn?: number; changedIn?: number }[];
   time: number;
   event: number;
 }
@@ -250,6 +250,7 @@ class Runtime {
   private readonly kept = new Map<string, Map<string, Copy>>();
   /** Copies kept from earlier that the line uses: they may be old. */
   private keptUsed: Copy[] = [];
+  private readonly copiedIn = new WeakMap<Copy, number>();
   /** Things of somebody else that the line copies, though its speaker was never sent them. */
   private notSent = new Set<string>();
   /** The state that constraints were last judged in. */
@@ -619,10 +620,14 @@ class Runtime {
 
   /**
    * The copy of a thing the party has: carried by a message it heard in this story (`ParkIsAvailable(FirstLook)`),
-   * or else the last one it was sent before, which may be old.
+   * or else the last one it was sent before, which may be old. The last one it heard counts. Who owns the thing
+   * needs no copy: what it said of it before does not stand in for how it is now.
    */
   private heardCopy(name: string, heard: Map<string, Value>, party = this.speaker): Copy | undefined {
-    for (const said of heard.values()) if (isObject(said) && !isRef(said)) {
+    const thing = this.state.get(name);
+    const owner = this.makers.get(name) ?? (thing && this.model.kinds.get(thing.kind)!.fields.map((f) => this.ownerOf(thing.kind, f.name)).find(Boolean));
+    if (owner !== undefined && owner === this.speaker) return undefined;
+    for (const said of [...heard.values()].reverse()) if (isObject(said) && !isRef(said)) {
       for (const value of Object.values(said)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && item.ref === name) return item;
     }
     const kept = party === undefined ? undefined : this.kept.get(party)?.get(name);
@@ -718,7 +723,7 @@ class Runtime {
       const fields = change.fields;
       const ctx = this.contextOf(by);
       // All values are worked out from how things were before the change; its own fields by their names.
-      const given = fields.map((field) => [field, this.copyOf(this.workOut(field.value, name, ctx), fieldType(this.model, kind, field.name))] as const);
+      const given = fields.map((field) => [field, this.givenTo(fieldType(this.model, kind, field.name), field.value, name, ctx)] as const);
       for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name));
       this.sayChanged(name, from, before, fields);
       if (ctx) this.checkKnowledge(rule, ctx, []);
@@ -800,6 +805,16 @@ class Runtime {
     return Boolean(def && def.tag === 'entity' && !def.located && !def.carries && kind !== 'Transit');
   }
 
+  /** A value for a field of this type. Naming a thing where only its id goes (`AskForProducts([Lamp])`) uses nothing of the copy one has of it. */
+  private givenTo(type: TypeRef | undefined, value: Expr, self?: string, ctx?: Ctx): Value {
+    const used = this.keptUsed.length;
+    const given = this.copyOf(this.workOut(value, self, ctx), type);
+    const onlyNames = (e: Expr): boolean => e.k === 'name' || (e.k === 'list' && e.items.every(onlyNames));
+    const onlyId = (t: TypeRef | undefined): boolean => t?.t === 'id' || ((t?.t === 'list' || t?.t === 'optional') && onlyId(t.of));
+    if (onlyId(type) && onlyNames(value)) this.keptUsed.length = used;
+    return given;
+  }
+
   /** A whole thing put into a field or a message becomes a copy, made now; a copy stays the copy it is. */
   private copyOf(value: Value, type: TypeRef | undefined): Value {
     if (!type || value === null) return value;
@@ -821,6 +836,7 @@ class Runtime {
     const kind = this.model.kinds.get(entity.kind)!;
     const copy = { ref: value.ref, copy: Object.fromEntries(Object.entries(entity.fields).filter(([name]) => !kind.fields.some((f) => f.name === name && isCalculated(f)))), at: this.now };
     this.fresh.add(copy);
+    this.copiedIn.set(copy, this.current!.index);
     return copy;
   }
 
@@ -847,7 +863,8 @@ class Runtime {
         const key = `${value.ref}.${field.name}@${value.at}`;
         if (same(then, now) || this.reported.has(key)) continue;
         this.reported.add(key);
-        copies.push({ holder, thing: value.ref, field: field.name, copied: this.showField(value.ref, field.name, then), now: this.showField(value.ref, field.name, now), at: value.at });
+        copies.push({ holder, thing: value.ref, field: field.name, copied: this.showField(value.ref, field.name, then), now: this.showField(value.ref, field.name, now), at: value.at,
+          copiedIn: this.copiedIn.get(value), changedIn: this.events.findLast((e) => e.time >= value.at && e.writes.some((w) => w.entity === value.ref && w.field === field.name && !same(w.before, w.after)))?.index });
       }
       if (this.working.has(original.kind)) for (const inside of Object.values(value.copy)) look(inside, value.ref, seen);
     };
@@ -882,7 +899,7 @@ class Runtime {
       this.hearing = this.heardIn(telling, from);
       this.speaker = from;
       this.fresh = new WeakSet();
-      if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.copyOf(this.workOut(value, undefined, quoted), def?.fields[k]?.type); });
+      if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.givenTo(def?.fields[k]?.type, value, undefined, quoted); });
       this.doneHearing(line.src);
       // Who hears it keeps the copies it carries.
       if (!alone) for (const receiver of to) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item)) {
@@ -895,7 +912,10 @@ class Runtime {
         if (value.k === 'member' && now !== value.src) this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${now}`);
       });
       for (const field of def?.fields.slice(said ? def.fields.length : line.values.length) ?? []) payload[field.name] = null;
-      for (const party of new Set([from, ...to])) telling.said.set(`${type}|${party}`, payload);
+      for (const party of new Set([from, ...to])) {
+        telling.said.delete(`${type}|${party}`); // said again: the last one
+        telling.said.set(`${type}|${party}`, payload);
+      }
       this.current!.message = this.messages.length;
       for (const receiver of to) {
         this.messages.push({ id: this.messages.length, from, to: receiver, type, payload, sent: this.current!.index, time: this.now });
@@ -1318,7 +1338,7 @@ class Runtime {
     const { name } = instance;
     const kind = this.model.kinds.get(instance.kind);
     if (!kind) throw new EvalError(`${name}: unknown kind ${instance.kind}`);
-    const values = instance.fields.map((f) => [f.name, this.copyOf(this.workOut(f.value, undefined, ctx), fieldType(this.model, kind.name, f.name))] as const);
+    const values = instance.fields.map((f) => [f.name, this.givenTo(fieldType(this.model, kind.name, f.name), f.value, undefined, ctx)] as const);
     const location = instance.in ? this.workOut(instance.in) : null;
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });

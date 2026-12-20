@@ -38,6 +38,8 @@ scenarios for "../shop.pulse" {
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
       new Order AnnOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> AskForProducts([Lamp, Chair]) -> Catalog
+      Catalog -> ShowProducts([Lamp, Chair]) -> Checkout
       Checkout -> ReserveItems(AnnOrder) -> Warehouse
       new StockShare AnnStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(AnnOrder) -> Checkout

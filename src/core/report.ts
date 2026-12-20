@@ -98,9 +98,12 @@ const time = (t: number) => `${t.toFixed(3)}s`;
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);
 const driftName = (d: Run['drifts'][number]) => `${d.entity}.${d.field}${d.key ? `[${d.key}]` : ''}`;
 
-/** `CaraCart's copy of Lamp: price 80 EUR (copied at 10:00), now 95 EUR`. */
-export const staleText = (c: Run['staleCopies'][number]['copies'][number], at: (t: number) => string = time) =>
-  `${c.holder ? `${c.holder}'s copy of ` : 'a copy of '}${c.thing}: ${c.field} ${c.copied} (copied at ${at(c.at)}), now ${c.now}`;
+/** Use after change: `CaraCart has Lamp.price 80 EUR, copied at 9:00; Catalog changed it to 95 EUR at 10:05`. */
+export const staleText = (run: Run, c: Run['staleCopies'][number]['copies'][number], at: (t: number) => string = time) => {
+  const change = c.changedIn === undefined ? undefined : run.events[c.changedIn];
+  const changed = change ? `${change.module ?? change.device ?? 'somebody'} changed it to ${c.now} at ${at(change.time)}` : `it is ${c.now} now`;
+  return `${c.holder ? `${c.holder} has ` : ''}${c.thing}.${c.field} ${c.copied}, copied at ${at(c.at)}; ${changed}`;
+};
 
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
@@ -128,7 +131,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     for (const d of run.driftDecisions.filter((x) => x.event === event.index)) {
       out.push(`  ${''.padStart(8)}  !! ${d.module} used a wrong copy: ${d.drifts.join('; ')}`);
     }
-    for (const c of run.staleCopies.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  !! stale copy used by ${c.who}: ${c.copies.map((x) => staleText(x)).join('; ')}`);
+    for (const c of run.staleCopies.filter((x) => x.event === event.index)) out.push(`  ${''.padStart(8)}  !! use after change by ${c.who}: ${c.copies.map((x) => staleText(run, x)).join('; ')}`);
     for (const t of run.transitions.filter((x) => x.event === event.index)) {
       const transition = `${t.entity}.${t.lifecycle.split('.')[1]}: ${show(t.from)} -> ${show(t.to)}`;
       out.push(`  ${''.padStart(8)}  ${t.problems.length ? '!!' : '::'} ${transition}${t.problems.length ? ` · ${t.problems.join('; ')}` : ''}`);
@@ -175,11 +178,11 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push(`  ${time(d.time)} ${d.module}: ${d.rule}`);
     for (const drift of d.drifts) out.push(`      ${drift}`);
   }
-  out.push('', 'Stale copies used (a working thing kept a copy that is out of date)');
+  out.push('', 'Used after change (a copy that was used after its original had changed)');
   if (!run.staleCopies.length) out.push('  none');
   for (const c of run.staleCopies) {
     out.push(`  ${time(c.time)} ${c.who}: ${c.rule}`);
-    for (const copy of c.copies) out.push(`      ${staleText(copy)}`);
+    for (const copy of c.copies) out.push(`      ${staleText(run, copy)}`);
   }
   out.push('', 'What each module has to know (from its messages and data in this run)');
   for (const { name, knows } of run.model.modules.values()) {

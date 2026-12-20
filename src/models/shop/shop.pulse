@@ -14,6 +14,8 @@ system Shop {
     message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
     message ShowProducts { products: list of Product; }
+    // How are these now? Answered with ShowProducts.
+    message AskForProducts { products: list of id Product; }
   }
 
   // What a customer picks and orders, and what the shop answers.
@@ -195,7 +197,7 @@ system Shop {
   module Catalog {
     knows: Products;
     writes: Product;
-    receives: AddProduct, ChangeProduct;
+    receives: AddProduct, ChangeProduct, AskForProducts;
     sends: ShowProducts;
   }
 
@@ -203,8 +205,8 @@ system Shop {
   module Checkout {
     knows: Products, Orders, Warehousing, Paying;
     writes: Order;
-    receives: PlaceOrder, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
-    sends: ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
+    receives: PlaceOrder, ShowProducts, ItemsReserved, PaymentSecured, SoldOut, ReservationExpired;
+    sends: AskForProducts, ReserveItems, AskForPayment, OrderConfirmed, OrderRefused, StopPayment;
   }
 
   // Gets an accepted order packed, paid and shipped, or cancels it.
@@ -279,6 +281,17 @@ system Shop {
       forall o in Order:
         became(o.status == Accepted)
         => exists p in OrderPayment where p.order == o: p.payment.status == Held
+    }
+  }
+
+  // Nothing is reserved for an order whose products have changed since the customer saw them.
+  constraint OrderedAsItIsNow {
+    kind: obligation;
+    formula {
+      forall s in StockShare:
+        became(s.status == Reserved)
+        => forall x in s.order.cart.items:
+            exists p in Product where p == x: p.price == x.price and p.description == x.description
     }
   }
 

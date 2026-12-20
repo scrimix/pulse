@@ -199,8 +199,8 @@ describe('stories', () => {
     const cart = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys').events.filter((e) => e.changed?.name === 'AnnCart').map((e) => e.label);
     expect(cart).toEqual(['AnnCart { items: items + [Chair] = [Lamp, Chair], was [Lamp] }', 'AnnCart { items: [], was [Lamp, Chair] } from OrderConfirmed']);
     // A status moves by its lifecycle: a step too, at the moment of the message, without a line.
-    const r = shop(), k = r.events.findIndex((e) => e.label.includes('OrderConfirmed(CaraOrder)'));
-    expect([r.events[k + 1].label, r.events[k + 1].time]).toEqual(['CaraOrder { status: Accepted, was Placed } from OrderConfirmed', r.events[k].time]);
+    const r = shop(), k = r.events.findIndex((e) => e.label.includes('OrderConfirmed(DanOrder)'));
+    expect([r.events[k + 1].label, r.events[k + 1].time]).toEqual(['DanOrder { status: Accepted, was Placed } from OrderConfirmed', r.events[k].time]);
   });
 
   test('two values of one type are never mixed up: a name alone takes only that field', () => {

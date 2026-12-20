@@ -126,7 +126,7 @@ function renderMarkers() {
     ...run.knowledgeViolations.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`knowledge: ${v.module} at ${fmt(v.time)}`)}"></i>`),
     ...badTransitions().map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`status: ${v.entity} at ${fmt(v.time)}`)}"></i>`),
     ...run.driftDecisions.map((v) => `<i class="knowledge" ${at(v.time, v.event)} title="${esc(`wrong copy: ${v.module} at ${fmt(v.time)}`)}"></i>`),
-    ...run.staleCopies.map((v) => `<i class="constraint" ${at(v.time, v.event)} title="${esc(`stale copy: ${v.who} at ${fmt(v.time)}`)}"></i>`),
+    ...run.staleCopies.map((v) => `<i class="constraint" ${at(v.time, v.event)} title="${esc(`use after change: ${v.who} at ${fmt(v.time)}`)}"></i>`),
     ...run.stuck.map((v) => `<i class="constraint" ${at(v.since, v.event)} title="${esc(`${v.story} waits from ${fmt(v.since)} to the end`)}"></i>`),
   ].join('');
 }
@@ -155,7 +155,7 @@ function renderTrace() {
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => (v.kind ? `<div class="bad">⚠ not ${esc(v.module)}'s: ${esc(v.problems.join('; '))}</div>` : `<div class="odd">? outside declared knowledge, ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`)),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
-      ...run.staleCopies.filter((v) => v.event === e.index).map((v) => `<div class="bad">error[stale-copy]: ${esc(v.copies.map((c) => staleText(c, fmt)).join('; '))}</div>`),
+      ...run.staleCopies.filter((v) => v.event === e.index).map((v) => `<div class="bad">error[use-after-change]: ${esc(v.copies.map((c) => staleText(run, c, fmt)).join('; '))}</div>`),
     ].join('');
     const told = e.to && e.message !== undefined;
     const type = told && run.model.messages.get(run.messages[e.message!].type)?.actor ? 'action' : e.kind;
@@ -171,7 +171,7 @@ interface Place { system?: boolean; path?: string; line: number }
  * A diagnostic, as a compiler gives it: `error[constraint]: …`, where, then notes and help.
  * `text`: one line, for the list. `source`: what the run reported.
  */
-interface Note { text: string; place?: Place }
+interface Note { text: string; place?: Place; word?: string; }
 interface Problem { time: number; event: number; kind: Severity; label: string; text: string; notes: Note[]; help: string[]; places: Place[]; source: unknown }
 let problems: Problem[] = [];
 const RANK: Record<Severity, number> = { broken: 0, odd: 1, possible: 2 };
@@ -207,7 +207,7 @@ function fieldPlace(kind: string, field: string): Place | undefined {
   }
   return undefined;
 }
-const note = (text: string, place?: Place): Note => ({ text, place });
+const note = (text: string, place?: Place, word?: string): Note => ({ text, place, word });
 
 /** Everything the run found, in order, so none of it waits to be played to be seen. */
 function findProblems(): Problem[] {
@@ -215,7 +215,7 @@ function findProblems(): Problem[] {
   const docOf = (name: string) => run.model.constraints.find((c) => c.name === name)?.doc;
   const until = (v: Run['violations'][number]) => (v.end && fmt(v.end.time) === fmt(v.start.time) ? `at ${fmt(v.start.time)}` : `from ${fmt(v.start.time)} until ${v.end ? fmt(v.end.time) : 'the end'}`);
   return [
-    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: 'model', text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
+    ...run.model.findings.map((f): Problem => ({ time: BEFORE, event: 0, kind: 'odd', label: f.kind === 'stale-copy' ? 'use-after-change' : 'model', text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
     ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'constraint', text: `${v.constraint} [${v.key}] does not hold ${until(v)}`,
       notes: [note(v.detail), ...(docOf(v.constraint) ? [note(docOf(v.constraint)!, declared(`constraint ${v.constraint}`)[0])] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
     ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits for \`${v.line}\` until the end`,
@@ -226,8 +226,15 @@ function findProblems(): Problem[] {
       ? { time: v.time, event: v.event, kind: 'broken', label: v.kind === 'owner' ? 'owner' : 'not-own', text: v.kind === 'owner' ? `${v.module} changes what is not its own` : `${v.module} reads what is not its own`,
         notes: v.problems.map((x) => note(x)), help: v.kind === 'owner' ? ['ask the owner to change it, in a message'] : ['send a copy with a message, and use that', 'or ask the owner, in a message'], places: at(v.event), source: v }
       : { time: v.time, event: v.event, kind: 'odd', label: 'knowledge', text: `${v.module} uses what its \`knows\` does not declare`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
-    ...run.staleCopies.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.who} uses a copy that is out of date`, places: at(v.event), source: v,
-      notes: v.copies.map((c) => note(staleText(c, fmt))),
+    ...run.staleCopies.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'use-after-change', places: at(v.event), source: v,
+      text: `${v.who} uses ${or(v.copies.map((c) => c.thing))} after ${v.copies.length > 1 ? 'they' : 'it'} changed: ${v.copies.map((c) => `${c.field} ${c.copied}, now ${c.now}`).join('; ')}`,
+      notes: [...v.copies.flatMap((c) => {
+        const change = c.changedIn === undefined ? undefined : run.events[c.changedIn];
+        return [
+          note(`${c.thing}, ${c.field} ${c.copied}, at ${fmt(c.at)}${c.holder ? `; it is in ${c.holder}` : ''}`, c.copiedIn === undefined ? undefined : placeOf(c.copiedIn)[0], 'copied'),
+          ...(change ? [note(`${c.field} ${c.now}, by ${change.module ?? change.device ?? 'somebody'}, at ${fmt(change.time)}`, placeOf(change.index)[0], 'changed')] : []),
+        ];
+      }), note(`by ${v.who}, at ${fmt(v.time)}`, placeOf(v.event)[0], 'used')],
       help: ['send a new copy before it is used', 'or check it against the owner, and refuse it when it differs'] })),
   ].sort((a, b) => a.event - b.event);
 }
@@ -242,7 +249,7 @@ function diagnostic(all: Problem[]): string {
   const link = (place: Place) => `<a class="loc" data-place="${place.system ? 's' : ''}|${esc(place.path ?? '')}|${place.line}">${esc(where(place))}</a>`;
   return `<div class="head"><b class="${p.kind}">${LEVEL[p.kind]}[${p.label}]</b>: ${tick(text)}</div>`
     + p.places.map((place) => `<div class="where">--&gt; ${link(place)}</div>`).join('')
-    + [...new Map(all.flatMap((x) => x.notes).map((n) => [n.text, n])).values()].map((n) => `<div class="note"><span>= because:</span> ${tick(n.text)}${n.place ? ` ${link(n.place)}` : ''}</div>`).join('')
+    + [...new Map(all.flatMap((x) => x.notes).map((n) => [n.text, n])).values()].map((n) => `<div class="note"><span>= ${n.word ?? 'because'}:</span> ${tick(n.text)}${n.place ? ` ${link(n.place)}` : ''}</div>`).join('')
     + p.help.map((h) => `<div class="help"><span>= fix:</span> ${tick(h)}</div>`).join('');
 }
 
@@ -313,7 +320,7 @@ function renderAlerts() {
     ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"${tipFor(...all)}><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
     ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
     ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...stale.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.who)}</b> uses a copy that is out of date<small>${esc(staleText(v.copies[0], fmt))}</small></div>`),
+    ...stale.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.who)}</b> uses it after it changed<small>${esc(staleText(run, v.copies[0], fmt))}</small></div>`),
     ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
   ].join('');
 }

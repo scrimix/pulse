@@ -197,7 +197,13 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 
 **OrderDesk asked Warehouse to stop an order that had left**, though the order itself says `Shipped`. The designer: it can refuse by itself. `AlreadyShipped` is gone.
 
-`AnnBuys`, the last lamp and the cancellations are gone over with the designer; `PriceGoesUp` and the returns are not yet.
+**What the shop does about a price that went up was left to luck** (2026-12-20): Cara paid the new one only because the story showed her the lamp again. Offered were refusing the order or selling at the old price. The designer: refuse it, and tell the customer that the product has changed; then the situation is acknowledged and designed for. Checkout now asks Catalog how the products are (`AskForProducts`), and refuses an order that is not up to date. `OrderedAsItIsNow` checks it. Booking.com's guide for partners and Duffel's error codes treat a changed price the same way. The run still says that Cara ordered with an old copy: she did, and the shop caught it.
+
+**Wrong:** the LLM let Cara order at 11:00 from a cart filled at 9:00, without looking at it. The designer: do real shops do this? They show today's price when the cart is opened. What is left is the race: the price changes while the cart is open. The designer asked whether that belongs in Pulse at all; rare is no reason to leave it out, and who checks a copied price, and when it is fixed, is a matter of data flow.
+
+**Fix:** Cara orders a minute after the change and is refused, with the reason in the refusal (the designer's wish), then goes back and sees the new price. The second order is gone, and so is a message that only repeated the reason.
+
+`AnnBuys`, the last lamp, the cancellations and the price are gone over with the designer; the returns are not yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
@@ -213,7 +219,6 @@ Not modelled yet:
 - tax and discounts, and paying Mia
 
 Open:
-- A price that changes between seeing the cart and placing the order, seconds later. commercetools can refuse such an order (`PriceChangedError`); here the customer pays the new price without having seen it.
 - What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
 
 ## Sketches 1 and 2: the stock feed

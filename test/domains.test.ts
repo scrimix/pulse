@@ -393,16 +393,38 @@ describe('online shop', () => {
     expect(end.get('LampStock')!.fields.left).toBe(1);
   });
 
-  test('the price goes up: Dan has ordered and pays the old one, Cara sees the lamp again and pays the new one', () => {
-    // The model cannot tell that Cara looks again: carts that hold products that change may be used stale.
-    const { end } = play('price-goes-up', ['stale-copy']);
-    expect(['DanPayment', 'CaraPayment'].map((x) => end.get(x)!.fields.total)).toEqual([80, 95]);
+  test('the price goes up: Dan has ordered and pays the old one; Cara is refused, told why, and sees the new one', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse');
+    const end = r.views.at(-1)!.state;
+    expect(end.get('DanPayment')!.fields.total).toBe(80);
+    expect(end.get('CaraOrder')!.fields.status).toBe('Refused');
+    expect(r.events.find((e) => e.label.includes('OrderRefused(CaraOrder'))!.label).toContain('the lamp costs 95 euros now, not 80');
+    expect(r.events.findLast((e) => e.changed?.name === 'CaraCart')!.label).toMatch(/95 EUR.*was.*80 EUR/);
+    // Catalog showed the lamp for 80 before in this story; asked again, it says how the lamp is now.
+    const told = r.messages.filter((m) => m.type === 'ShowProducts' && m.time > 36301).map((m) => [m.to, (m.payload.products as { copy: { price: number } }[])[0].copy.price]);
+    expect(told).toEqual([['Checkout', 95], ['Cara', 95]]);
+    expect([violated(r), knowledge(r)]).toEqual([[], []]);
+    // Cara did order with an old cart, and the run says so; Checkout only asks which lamp, which uses nothing old.
+    expect(r.staleCopies.map((c) => [c.who, ...c.copies.map((x) => `${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`)])).toEqual([['Cara', 'CaraCart Lamp.price 80 EUR -> 95 EUR']]);
   });
 
-  test('a cart holds each product as it was shown: Cara orders without looking again, and the run says her copy is old', () => {
-    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/( *story CaraOrders.*\n).*\n.*\n/, '$1'));
-    expect(r.views.at(-1)!.state.get('CaraPayment')!.fields.total).toBe(80);
-    expect(r.staleCopies.map((c) => [c.who, ...c.copies.map((x) => `${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`)])).toEqual([['Cara', 'CaraCart Lamp.price 80 EUR -> 95 EUR']]);
+  test('use after change: the run says where it was copied, where it changed and where it was used', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse');
+    const [{ event, copies: [c] }] = r.staleCopies;
+    expect([c.copiedIn!, c.changedIn!, event].map((k) => r.events[k].label)).toEqual([
+      'Catalog -> ShowProducts([Lamp]) -> Cara',
+      'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct',
+      'Cara -> PlaceOrder(CaraCart, "Cara\'s home") -> Checkout',
+    ]);
+  });
+
+  test('a shop that takes the order without looking sells at a price that is gone', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/ *Checkout -> OrderRefused\(CaraOrder.*\n/, `
+      Checkout -> ReserveItems(CaraOrder) -> Warehouse
+      new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
+      Warehouse -> ItemsReserved(CaraOrder) -> Checkout
+`));
+    expect(violated(r)).toContain('OrderedAsItIsNow/CaraStockShare');
   });
 
   test('a stale copy is one that is used: a price change after the order is placed touches nothing', () => {
@@ -416,7 +438,7 @@ describe('online shop', () => {
 
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 56: AnnCart is Ann\'s: only Ann changes it, not Checkout',
+      'Order, line 58: AnnCart is Ann\'s: only Ann changes it, not Checkout',
       'Checkout: changes AnnCart and gives it items, which no module writes',
       'Checkout: AnnCart is Ann\'s: only Ann changes it',
     ]);
@@ -453,8 +475,6 @@ describe('online shop', () => {
   });
 
   test('a line uses only what its maker heard or said in this story', () => {
-    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace(/( *story CaraOrders.*\n).*\n/, '$1'));
-    expect(r.staleCopies.map((c) => c.who)).toContain('Cara'); // not shown again: the copy she has is the old one
     // Never shown the lamp, nobody can put it in a cart.
     const never = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace('      Catalog -> ShowProducts([Lamp]) -> Cara\n', ''));
     expect(problems(never)).toContain('Cara: copies Lamp, which is Catalog\'s: it is sent a copy, or asks');
