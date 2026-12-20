@@ -359,6 +359,18 @@ describe('online shop', () => {
     expect(violated(r)).toEqual(['NoGoodsNoMoney/AnnOrderParcel']);
   });
 
+  test('an order is shipped when it has left, not when somebody asks for it; its delivery is the parcel\'s', () => {
+    const waits = ann((s) => s.replace('      Warehouse -> OrderShipped(AnnOrder) -> OrderDesk\n', ''));
+    expect(waits.views.at(-1)!.state.get('AnnOrder')!.fields.status).toBe('Packed');
+  });
+
+  test('goods are taken back only within the return period, which starts when they arrive', () => {
+    const { end } = play('ann-buys');
+    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 11);
+    const late = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace('end: 13d;', 'end: 1h;'));
+    expect(violated(late)).toEqual(['ReturnedInTime/AnnReturn']);
+  });
+
   test('three people want two lamps: one pays, one never does, one gets that lamp and cancels', () => {
     const { end, status } = play('last-two-lamps');
     expect(status('DanStockShare', 'DanPayment', 'DanOrder', 'DanParcel')).toBe('Sold Taken Shipped Delivered');

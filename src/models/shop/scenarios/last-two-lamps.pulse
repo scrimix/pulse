@@ -136,6 +136,7 @@ scenarios for "../shop.pulse" {
       new Parcel DanParcel by Warehouse;
       new OrderParcel DanOrderParcel by Warehouse { order: DanOrder; parcel: DanParcel; }
       Warehouse -> BookDelivery(DanParcel, DanStockShare.order.address) -> DeliveryCompany
+      Warehouse -> OrderShipped(DanOrder) -> OrderDesk
       Warehouse -> ParcelShipped(DanParcel) -> Dan
 
       wait 3h;
@@ -146,6 +147,8 @@ scenarios for "../shop.pulse" {
 
       wait 1d;
       DeliveryCompany -> ParcelDelivered(DanParcel) -> Warehouse, Dan
+      Warehouse -> OrderArrived(DanOrder) -> ReturnsDesk
+      new ReturnPeriod DanReturnPeriod by ReturnsDesk from OrderArrived { order; end: now() + 14d; }
     }
   }
 }

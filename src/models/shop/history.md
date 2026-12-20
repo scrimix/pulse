@@ -187,12 +187,16 @@ The static warning stays in `PriceGoesUp`: carts hold products, and both change,
 
 Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most of the time it is a list. Now `ShowProducts([Lamp, Chair])`, and a customer picks from it: `items: [Lamp]`.
 
+**An order ends at `Shipped`, and `Delivered` is the parcel's** (the designer asked how real systems do it). Shopify gives each shipment a status of its own, and WooCommerce ends an order at "Completed", which for goods usually means shipped. An order can be several parcels, and it is the delivery company that knows when one arrived. Two things were wrong, though:
+- `Shipped` came with `ShipOrder`, when OrderDesk asked for it. Now it comes with `OrderShipped`, when Warehouse says the order has left.
+- Nobody used the delivery: ReturnsDesk took goods back without knowing that they had arrived, or when. Now Warehouse tells it (`OrderArrived`), and a `ReturnPeriod` of 14 days starts, as in the EU; `ReturnedInTime` checks it.
+
 The designer has started on `AnnBuys`; the other three scenarios are not reviewed yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:
-- a return that is refused, and sending back one item of several
+- a return that is refused (too late, for instance), and sending back one item of several
 - a parcel that is lost or cannot be delivered
 - items missing on the shelf
 - a payment hold that runs out before the order ships
@@ -201,7 +205,6 @@ Not modelled yet:
 - tax and discounts, and paying Mia
 
 Open:
-- An order stays `Shipped` after it arrives: only the parcel knows `Delivered`. Adding it means OrderDesk has to know Delivery.
 - A price that changes between seeing the cart and placing the order, seconds later. commercetools can refuse such an order (`PriceChangedError`); here the customer pays the new price without having seen it.
 - What Warehouse ships when a product was changed while in a cart: it counts "Chair", whichever chair that is now. Proposed: text and price may be corrected, but a different thing is a new product with its own stock.
 

@@ -38,7 +38,7 @@ system Shop {
       Accepted -> Cancelled on OrderCancelled;
       Accepted -> Packed on ReadyToShip;
       Packed -> Cancelled on OrderCancelled;
-      Packed -> Shipped on ShipOrder;
+      Packed -> Shipped on OrderShipped;
     }
 
     message PlaceOrder { cart: Cart; address: Text; }
@@ -53,6 +53,8 @@ system Shop {
 
   // Goods that come back, and the money for them.
   knowledge Returns {
+    // Until when the customer can change their mind; 14 days in the EU, from the day the goods arrive.
+    entity ReturnPeriod { order: id Order; end: Time; }
     entity Return { order: id Order; status: lifecycle; }
     lifecycle Return {
       Open -> Expected on ReturnExpected;
@@ -106,6 +108,10 @@ system Shop {
     message PackOrder { order: id Order; }
     message ReadyToShip { order: id Order; }
     message ShipOrder { order: id Order; }
+    // It has left the warehouse.
+    message OrderShipped { order: id Order; }
+    // The customer has it.
+    message OrderArrived { order: id Order; }
 
     message StopOrder { order: id Order; }
     message OrderStopped { order: id Order; }
@@ -203,15 +209,15 @@ system Shop {
     knows: Products, Orders, Warehousing, Paying;
     writes: Order.status;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
-      AlreadyShipped;
+      AlreadyShipped, OrderShipped;
     sends: PackOrder, TakePayment, ShipOrder, StopOrder, StopPayment, OrderCancelled, CancelRefused;
   }
 
   // After shipping: takes goods back and returns the money.
   module ReturnsDesk {
     knows: Orders, Returns, Warehousing, Paying, id Product;
-    writes: Return;
-    receives: ReturnItem, RefundDue, PaymentReturned;
+    writes: Return, ReturnPeriod;
+    receives: OrderArrived, ReturnItem, RefundDue, PaymentReturned;
     sends: ReturnExpected, RefundPayment, Refunded;
   }
 
@@ -232,7 +238,8 @@ system Shop {
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned;
     sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
-      ReservationExpired, OrderStopped, AlreadyShipped, BookReturn, RefundDue;
+      ReservationExpired, OrderStopped, AlreadyShipped, OrderShipped, OrderArrived, BookReturn,
+      RefundDue;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
@@ -287,6 +294,16 @@ system Shop {
         x.parcel.status == CameBack
         and now() >= (first time (x.parcel.status == CameBack)).time + 1d
         => exists p in OrderPayment where p.order == x.order: p.payment.status == GivenBack
+    }
+  }
+
+  // Goods are taken back only while the customer can still return them.
+  constraint ReturnedInTime {
+    kind: obligation;
+    formula {
+      forall r in Return:
+        became(r.status == Expected)
+        => exists p in ReturnPeriod where p.order == r.order: now() <= p.end
     }
   }
 

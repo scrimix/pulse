@@ -17,6 +17,7 @@ scenarios for "../shop.pulse" {
     OrderPayment AnnOrderPayment { order: AnnOrder; payment: AnnPayment; }
     Parcel AnnParcel { status: Delivered; }
     OrderParcel AnnOrderParcel { order: AnnOrder; parcel: AnnParcel; }
+    ReturnPeriod AnnReturnPeriod { order: AnnOrder; end: 13d; }
 
     story SendBack at 10h {
       Ann -> ReturnItem(AnnOrder) -> ReturnsDesk

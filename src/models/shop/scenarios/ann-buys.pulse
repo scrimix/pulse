@@ -68,9 +68,12 @@ scenarios for "../shop.pulse" {
       new Parcel AnnParcel by Warehouse;
       new OrderParcel AnnOrderParcel by Warehouse { order: AnnOrder; parcel: AnnParcel; }
       Warehouse -> BookDelivery(AnnParcel, AnnStockShare.order.address) -> DeliveryCompany
+      Warehouse -> OrderShipped(AnnOrder) -> OrderDesk
       Warehouse -> ParcelShipped(AnnParcel) -> Ann
       wait 1d;
       DeliveryCompany -> ParcelDelivered(AnnParcel) -> Warehouse, Ann
+      Warehouse -> OrderArrived(AnnOrder) -> ReturnsDesk
+      new ReturnPeriod AnnReturnPeriod by ReturnsDesk from OrderArrived { order; end: now() + 14d; }
     }
   }
 }
