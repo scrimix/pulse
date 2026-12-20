@@ -71,6 +71,7 @@ A module is worth having when it takes care of something, so that the others do 
 
 `knows` is understanding: which concepts, states and rules are built into a module. `writes` is the data a module is responsible for. What it has of others' data are copies it was sent. They cost differently: shared understanding means modules change together, copies mean they can disagree at run time.
 
+- Knowledge blocks have borders as well. A run checks what each module was sent, and takes the blocks as they are, so a warehouse whose stock is counted from whole orders runs clean. `knows` in a block shows it. When a block uses another without saying so, try these before adding it: keep only the id; move the thing to the block it belongs to; take apart a block that two others need for different reasons; let the story fill in a value instead of a formula that reaches into another's things. Add `knows` when the one cannot be understood without the other: an order without products.
 - Every fact has one writer. If two modules want to write it, either it is two facts, or one should tell the other.
 - An id is often enough. Whoever only passes a thing on, or acts on one number of it, need not understand it. But an id is knowledge too (`knows: id Order`): another company that takes a payment has no business with orders, so send it the payment's id.
 - Every copy needs an answer to: who updates it, how late, and what happens when it is wrong? No copy is needed where the owner can be asked at the moment of deciding.

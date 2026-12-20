@@ -79,6 +79,8 @@ export const HELP: { title: string; page: string }[] = [
     message DrinkReady { drink: Drink; }
   }
   knowledge Sales {
+    knows: Drinks;
+
     enum PaidBy { card, cash }
     entity Guest;
     entity Order { drink: Drink; price: Number; paidBy: PaidBy; }
@@ -201,6 +203,8 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
 <p>A parcel locker is a wall of boxes with one screen. Enter your code, and the door of your box opens a little by itself and lights up, while the screen shows on a map where it is. Carl puts Ann's parcel in a box, and she gets a code for it. Two hours later she pulls the door too hard. It bounces back and locks before she can take the parcel out.</p>
 <pre>system ParcelLocker {
   knowledge Lockers {
+    knows: id Parcel;
+
     enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
@@ -230,9 +234,13 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
       action takeOut() { inside = none; }
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
+    message ParcelScanned { parcel: id Parcel; }
+    message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
+    knows: id Box;
+
     entity Courier;
     entity Customer;
     entity Parcel {
@@ -245,9 +253,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
       OnItsWay -&gt; Waiting on ParcelIsHere;
       Waiting -&gt; PickedUp on ThanksForPickingUp;
     }
-    message ParcelScanned { parcel: id Parcel; }
     message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
-    message CodeEntered { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
   }
 
@@ -374,7 +380,7 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
     title: 'Language',
     page: `<p>Each element makes you answer a question about the real system.</p>
 <table>
-<tr><th><i>knowledge</i></th><td>A subject: the things, states and messages that belong together. <em>Do the people who do this work use these words, and mean this by them?</em><code>knowledge Orders { … }</code></td></tr>
+<tr><th><i>knowledge</i></th><td>A subject: the things, states and messages that belong together, and the other subjects it rests on (<i>knows</i>). <em>Do the people who do this work use these words, and mean this by them? Can this be understood without the others?</em><code>knowledge Orders { knows: Products; … }</code></td></tr>
 <tr><th><i>entity</i></th><td>A thing the system deals with, and its data. <em>Is it really one thing, or several under one name? Who writes down each value, and when?</em><code>entity Order { cart: Cart; total: EUR; status: lifecycle; }</code></td></tr>
 <tr><th><i>unit</i></th><td>What a number measures. The model names its own; those of time are there. <em>What is it counted in, and do both sides mean the same by it?</em><code>unit MWh = MW * h;</code></td></tr>
 <tr><th><i>lifecycle</i></th><td>The states a thing goes through, and which message moves it. <em>How does it begin, go wrong and end? Can it get stuck?</em><code>lifecycle Order { Placed -&gt; Accepted on OrderConfirmed; }</code></td></tr>
@@ -388,6 +394,7 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
 <tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
 <p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as <i>MW</i> added to <i>MWh</i>. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
+<p>An order has products in it, so <i>Orders</i> knows <i>Products</i>. A warehouse packs for anybody, so <i>Warehousing</i> does not know <i>Orders</i>. Pulse reports what a block uses without saying so. Before adding the line, ask whether the two really belong together, or whether an id is enough (<i>knows: id Payment;</i>).</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>
 <ul><li>Hold every finding against reality. If it can really happen, it is about the design. If not, the model is wrong.</li><li>Replay something that really went wrong, with its real numbers. If the model doesn't show the problem, something is missing from it.</li><li>Let somebody who does the work read the stories. A run only compares the model with itself; they compare it with their day.</li></ul>`,

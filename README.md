@@ -183,6 +183,8 @@ system Cafe {
     message DrinkReady { drink: Drink; }
   }
   knowledge Sales {
+    knows: Drinks;
+
     enum PaidBy { card, cash }
     entity Guest;
     entity Order { drink: Drink; price: Number; paidBy: PaidBy; }
@@ -359,6 +361,8 @@ A parcel locker is a wall of boxes with one screen. Enter your code, and the doo
 ```pulse
 system ParcelLocker {
   knowledge Lockers {
+    knows: id Parcel;
+
     enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
@@ -388,9 +392,13 @@ system ParcelLocker {
       action takeOut() { inside = none; }
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
+    message ParcelScanned { parcel: id Parcel; }
+    message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
   }
   knowledge Parcels {
+    knows: id Box;
+
     entity Courier;
     entity Customer;
     entity Parcel {
@@ -403,9 +411,7 @@ system ParcelLocker {
       OnItsWay -> Waiting on ParcelIsHere;
       Waiting -> PickedUp on ThanksForPickingUp;
     }
-    message ParcelScanned { parcel: id Parcel; }
     message ParcelIsHere { parcel: id Parcel; box: id Box; code: Number; }
-    message CodeEntered { code: Number; }
     message ThanksForPickingUp { parcel: id Parcel; }
   }
 
@@ -594,7 +600,7 @@ Each element makes you answer a question about the real system. An answer you do
 
 | Element | What it is | What to ask about reality | Example |
 |---|---|---|---|
-| `knowledge` | A subject: the things, states and messages that belong together. | Do the people who do this work use these words, and mean this by them? | `knowledge Orders { … }` |
+| `knowledge` | A subject: the things, states and messages that belong together, and the other subjects it rests on (`knows`). | Do the people who do this work use these words, and mean this by them? Can this be understood without the others? | `knowledge Orders { knows: Products; … }` |
 | `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: EUR; status: lifecycle; }` |
 | `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
@@ -610,6 +616,8 @@ Each element makes you answer a question about the real system. An answer you do
 Numbers with units convert by themselves: `power * 15min` is an energy, and `charge / power` a length of time. Pulse reports where they don't fit, such as `MW` added to `MWh`, or sent where `MWh` is expected. `Time` is a moment and `Duration` a length of time. A number written into a field is in the unit of the field (`capacity: 6;`); in a formula it needs its own (`missing <= 0.01 MWh`). `Number` is for counts, and for what you haven't decided yet. Units can be multiples (`unit MW = 1000 kW;`). A price per MWh and one per MW and hour are kept apart: the first is for energy, the second for power kept ready.
 
 A module is described from the outside: `knows` lists the knowledge it works with, and `writes` the data it is responsible for. `receives` and `sends` (optional) list the messages it can be told and can tell. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
+
+A `knowledge` block says in the same way which others it `knows`. An order has products in it, so `Orders` knows `Products`. A warehouse packs for anybody, so `Warehousing` does not know `Orders`. Pulse reports what a block uses without saying so: a field, a formula, or a message that moves its states. Nothing is passed on: whoever knows `Orders` does not know `Products` through it. When Pulse reports one, don't just add the line. Ask first whether the two really belong together, or whether an id is enough (`knows: id Payment;`).
 
 **Is the model true?**
 
@@ -660,6 +668,7 @@ A run does not judge the design. It shows where to start asking:
 
 - **A broken constraint**: in this scenario the design allows something that must not happen.
 - **Outside declared knowledge**: a module or a person used something nobody told them. Either a message is missing, or the knowledge is in the wrong place.
+- **A knowledge block that uses another without saying so**: the two are tied together where nobody decided it.
 - **Drift**: a module's own copy of some data no longer matched the original.
 - **Possible**: it did not go wrong in this run, but it could have. Somebody agreed to a value that is looked up again later.
 - **Still waiting**: somebody waits for an answer that never comes.

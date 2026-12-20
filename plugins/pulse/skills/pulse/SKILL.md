@@ -268,6 +268,7 @@ Per scenario (`--brief` shortens the trace):
 - **Trace**: messages, device actions, alerts and drifts in time order. The last event is the horizon (`end`).
 - **Stories still waiting at the end**: a story waited for something a device never said. Ask who in the real system would notice.
 - **Constraint violations**: `Constraint (kind) [key] start–end: detail`. An open end means it never recovered.
+- **Static findings**, before the run: `indirect` means that a knowledge block uses another that it does not say it knows. Judge the border before adding `knows`.
 - **Not its own**: somebody read or changed what is somebody else's. Who should send it, or be asked?
 - **Outside declared knowledge**: a sender named or said something it was not told, or a message does not fit the record. The message was still sent. Judge it: a missing message, or knowledge in the wrong module.
 - **Status changes that do not fit**: a message reached a thing in a state it does not move.
