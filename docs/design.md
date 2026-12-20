@@ -310,7 +310,6 @@ Found by writing and running the three models; none is fixed yet unless marked *
 - **The player opens any folder** (2026-12-14): its models were built in from `src/models`, so a model in another project had to be copied into Pulse. `scripts/play.mjs` now serves the player and hands it the models of the folder it was given; the page reloads when a file changes and shows a parse error instead of a run. It is plain Node (types are stripped on the way out), because an installed skill has no packages; it also replaced Vite for `pnpm dev`, so that there is one way to run the player. Rejected: links into `src/models`, and a built player kept in the repository.
 
 ## Open questions
-- **Map, next step**: node capacities (today separate constraints per kind of node). Not yet justified by any run: routes as decisions (no scenario has moves competing for edges) and map knowledge per module (only a decision that depends on topology would need it).
 - Next: lost, late and out-of-order messages as disturbances (a sensor that misses, a robot that reports done before it put down). Today a lost one can only be shown by leaving the line out.
 - Decision-level knowledge: should a decision declare the knowledge it uses, narrower than its module's?
 - Opt-in read delay and staleness.
