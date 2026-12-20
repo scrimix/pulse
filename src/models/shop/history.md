@@ -203,6 +203,10 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 
 **Fix:** Cara orders a minute after the change and is refused, with the reason in the refusal (the designer's wish), then goes back and sees the new price. The second order is gone, and so is a message that only repeated the reason.
 
+**Wrong again:** going back to the cart was written `change CaraCart by Cara { items: [Lamp]; }`. The designer: that rewrites all the items, so it could remove some. It looked right because the cart held only a lamp, and no check said anything.
+
+**Fix:** the cart asks about what is in it (`AskForProducts(CaraCart.items)`) and keeps what it is shown. Checkout asks about the items of the order in the same way, instead of a list typed by hand.
+
 `AnnBuys`, the last lamp, the cancellations and the price are gone over with the designer; the returns are not yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)

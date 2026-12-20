@@ -408,6 +408,18 @@ describe('online shop', () => {
     expect(r.staleCopies.map((c) => [c.who, ...c.copies.map((x) => `${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`)])).toEqual([['Cara', 'CaraCart Lamp.price 80 EUR -> 95 EUR']]);
   });
 
+  test('a cart that is opened again shows all that is in it as it is now, and loses nothing', () => {
+    const r = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s
+      .replace('    story DanOrders at 10h {', `    story Chairs at 9h {
+      Mia -> AddProduct(100 EUR, "a wooden chair") -> Catalog
+      new Product Chair by Catalog from AddProduct { price; description; }
+    }
+$&`)
+      .replace('Catalog -> ShowProducts([Lamp]) -> Cara\n      new Cart CaraCart by Cara { items: [Lamp]; }', 'Catalog -> ShowProducts([Lamp, Chair]) -> Cara\n      new Cart CaraCart by Cara { items: [Lamp, Chair]; }'));
+    const items = r.views.at(-1)!.state.get('CaraCart')!.fields.items as { ref: string; copy: { price: number } }[];
+    expect(items.map((x) => [x.ref, x.copy.price])).toEqual([['Lamp', 95], ['Chair', 100]]);
+  });
+
   test('use after change: the run says where it was copied, where it changed and where it was used', () => {
     const r = runFile('shop/scenarios/price-goes-up.pulse');
     const [{ event, copies: [c] }] = r.staleCopies;
@@ -461,6 +473,7 @@ describe('online shop', () => {
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
       ...['Stock.reserved', 'Stock.sold'].map((f) => `${f} s.order.cart.items: s.order.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
+      'Order, line 41 AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner',
     ]);
     // Also when a story works it out.
     expect(found('AnnStockShare.order.address) -> DeliveryCompany', 'AnnOrderParcel.order.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrderParcel.order says only which Order it is (id), not its address'));

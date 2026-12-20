@@ -28,8 +28,8 @@ scenarios for "../shop.pulse" {
       Dan -> PlaceOrder(DanCart, "Dan's home") -> Checkout
 
       new Order DanOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> AskForProducts([Lamp]) -> Catalog
-      Catalog -> ShowProducts([Lamp]) -> Checkout
+      Checkout -> AskForProducts(DanOrder.cart.items) -> Catalog
+      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
       Checkout -> ReserveItems(DanOrder) -> Warehouse
       new StockShare DanStockShare by Warehouse from ReserveItems { order; }
       Warehouse -> ItemsReserved(DanOrder) -> Checkout
@@ -58,13 +58,14 @@ scenarios for "../shop.pulse" {
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
 
       new Order CaraOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> AskForProducts([Lamp]) -> Catalog
-      Catalog -> ShowProducts([Lamp]) -> Checkout
+      Checkout -> AskForProducts(CaraOrder.cart.items) -> Catalog
+      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
       Checkout -> OrderRefused(CaraOrder, "the lamp costs 95 euros now, not 80") -> Cara, OrderDesk
 
-      // Cara goes back to the cart and sees the new price.
-      Catalog -> ShowProducts([Lamp]) -> Cara
-      change CaraCart by Cara { items: [Lamp]; }
+      // Cara goes back to the cart, which shows everything in it as it is now.
+      Cara -> AskForProducts(CaraCart.items) -> Catalog
+      Catalog -> ShowProducts(AskForProducts.products) -> Cara
+      change CaraCart by Cara { items: ShowProducts.products; }
     }
 
     story TheLampChanges at 10h + 5min {
