@@ -6,10 +6,11 @@ The files are in the Pulse repository, in `src/models/shop` (see "Running models
 
 | File | Read it for |
 |---|---|
-| `shop.pulse` | the grain to aim for: nine knowledge blocks, eight thin modules, five constraints |
+| `shop.pulse` | the grain to aim for: nine knowledge blocks, eight thin modules, seven constraints |
 | `scenarios/ann-buys.pulse` | one ordinary purchase, where everything goes right |
 | `scenarios/returns.pulse` | goods sent back; it states that they were delivered, and starts at the return |
-| `scenarios/last-two-lamps.pulse` | three people and two lamps: a refused card, an order nobody pays, a sold-out lamp, one cancellation in time and one too late |
+| `scenarios/last-lamp.pulse` | one lamp, two people: it is reserved for somebody who never pays, and sold out for the other until the reservation ends |
+| `scenarios/order-is-cancelled.pulse` | one cancellation in time and one too late |
 | `scenarios/price-goes-up.pulse` | a price that changes: an order keeps the total the customer agreed to, a cart shows the new price |
 | `history.md` | how the design got there: wrong versions, the designer's corrections, rejected options |
 

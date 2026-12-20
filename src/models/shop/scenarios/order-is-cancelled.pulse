@@ -1,0 +1,45 @@
+// Two people cancel what they ordered.
+scenarios for "../shop.pulse" {
+  // Cara's order is still in the warehouse and Dan's has left, so only Cara can cancel.
+  scenario OrderIsCancelled {
+    run until 1d;
+
+    // Cancels in time.
+    Customer Cara;
+    // Cancels too late.
+    Customer Dan;
+
+    Product Lamp { description: "a desk lamp"; price: 80; }
+    Stock LampStock { product: Lamp; supplied: [2]; }
+
+    Cart CaraCart { items: [Lamp]; }
+    Order CaraOrder { cart: CaraCart; address: "Cara's home"; status: Accepted; }
+    StockShare CaraStockShare { order: CaraOrder; status: Sold; }
+    Payment CaraPayment { total: 80; status: Held; }
+    OrderPayment CaraOrderPayment { order: CaraOrder; payment: CaraPayment; }
+
+    Cart DanCart { items: [Lamp]; }
+    Order DanOrder { cart: DanCart; address: "Dan's home"; status: Shipped; }
+    StockShare DanStockShare { order: DanOrder; status: Sold; }
+    Payment DanPayment { total: 80; status: Taken; }
+    OrderPayment DanOrderPayment { order: DanOrder; payment: DanPayment; }
+    Parcel DanParcel { status: OnTheWay; }
+    OrderParcel DanOrderParcel { order: DanOrder; parcel: DanParcel; }
+
+    // The lamp is for sale again, and the money is free.
+    story CaraCancelsInTime at 10h {
+      Cara -> CancelOrder(CaraOrder) -> OrderDesk
+      OrderDesk -> StopOrder(CaraOrder) -> Warehouse
+      Warehouse -> OrderStopped(CaraOrder) -> OrderDesk
+      OrderDesk -> StopPayment(CaraOrder) -> Payments
+      Payments -> ReleaseHold(CaraPayment) -> PaymentProvider
+      OrderDesk -> OrderCancelled(CaraOrder, "you cancelled") -> Cara
+    }
+
+    // The order says it has shipped.
+    story DanCancelsTooLate at 11h {
+      Dan -> CancelOrder(DanOrder) -> OrderDesk
+      OrderDesk -> CancelRefused(DanOrder, "already shipped") -> Dan
+    }
+  }
+}

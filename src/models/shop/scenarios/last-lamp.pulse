@@ -1,0 +1,95 @@
+// Two people want the last lamp.
+scenarios for "../shop.pulse" {
+  // Ben reserves it but never pays, so Cara is told it is sold out. When his reservation ends, she can buy it.
+  scenario LastLamp {
+    run until 1d;
+
+    // Supplies what the shop sells.
+    Supplier Mia;
+    // Has trouble with cards.
+    Customer Ben;
+    // Wants the same lamp.
+    Customer Cara;
+
+    story Supply at 8h {
+      Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
+      new Product Lamp by Catalog from AddProduct { price; description; }
+      Mia -> SupplyDelivered(Lamp, 1) -> Warehouse
+      new Stock LampStock by Warehouse from SupplyDelivered {
+        product;
+        supplied: [SupplyDelivered.quantity];
+      }
+    }
+
+    story BenCannotPay at 10h {
+      Catalog -> ShowProducts([Lamp]) -> Ben
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
+      new Cart BenCart by Ben { items: [Lamp]; }
+      wait 1min;
+      Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
+
+      new Order BenOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> ReserveItems(BenOrder) -> Warehouse
+      // From now on the lamp is kept for Ben.
+      new StockShare BenStockShare by Warehouse from ReserveItems { order; }
+      Warehouse -> ItemsReserved(BenOrder) -> Checkout
+      Checkout -> AskForPayment(BenOrder, BenOrder.total) -> Payments
+
+      new Payment BenPayment by Payments from AskForPayment { total; }
+      new OrderPayment BenOrderPayment by Payments from AskForPayment {
+        order;
+        payment: BenPayment;
+      }
+      Payments -> HoldMoney(BenPayment, BenPayment.total) -> PaymentProvider
+      PaymentProvider -> HoldRefused(BenPayment, "not enough money") -> Payments
+      Payments -> PaymentFailed(BenOrder) -> Ben
+
+      // Ben gives up and tells nobody. The lamp is for sale again when his time is up.
+      wait 30min;
+      Warehouse -> ReservationExpired(BenOrder) -> Checkout
+      Checkout -> StopPayment(BenOrder) -> Payments
+      Checkout -> OrderRefused(BenOrder, "not paid in time") -> Ben, OrderDesk
+    }
+
+    // Cara sees the lamp while it is still there, and orders while it is reserved.
+    story CaraIsTooLate at 10h {
+      wait 30s;
+      Catalog -> ShowProducts([Lamp]) -> Cara
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
+      new Cart CaraCart by Cara { items: [Lamp]; }
+      wait 10min;
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
+
+      new Order CaraOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> ReserveItems(CaraOrder) -> Warehouse
+      new StockShare CaraStockShare by Warehouse from ReserveItems { order; }
+      Warehouse -> SoldOut(CaraOrder) -> Checkout
+      Checkout -> OrderRefused(CaraOrder, "sold out") -> Cara, OrderDesk
+    }
+
+    // The cart still has the lamp.
+    story CaraTriesAgain at 11h {
+      Catalog -> ShowProducts([Lamp]) -> Cara
+      Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
+      Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
+
+      new Order CaraNewOrder by Checkout from PlaceOrder { cart; address; }
+      Checkout -> ReserveItems(CaraNewOrder) -> Warehouse
+      new StockShare CaraNewStockShare by Warehouse from ReserveItems { order; }
+      Warehouse -> ItemsReserved(CaraNewOrder) -> Checkout
+      Checkout -> AskForPayment(CaraNewOrder, CaraNewOrder.total) -> Payments
+
+      new Payment CaraNewPayment by Payments from AskForPayment { total; }
+      new OrderPayment CaraNewOrderPayment by Payments from AskForPayment {
+        order;
+        payment: CaraNewPayment;
+      }
+      Payments -> HoldMoney(CaraNewPayment, CaraNewPayment.total) -> PaymentProvider
+      PaymentProvider -> MoneyHeld(CaraNewPayment) -> Payments
+      Payments -> PaymentSecured(CaraNewOrder) -> Checkout
+      Checkout -> OrderConfirmed(CaraNewOrder) -> Cara, OrderDesk
+      change CaraCart by Cara from OrderConfirmed { items: []; }
+      OrderDesk -> PackOrder(CaraNewOrder) -> Warehouse
+    }
+  }
+}

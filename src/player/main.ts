@@ -190,7 +190,7 @@ function declared(words: string): Place[] {
   const k = sources.files[codeFiles(sources)[0].path].split('\n').findIndex((line) => line.trim().startsWith(words + ' ') || line.trim() === words);
   return k < 0 ? [] : [{ system: true, line: k + 1 }];
 }
-/** `last-two-lamps.pulse:32`. */
+/** `last-lamp.pulse:32`. */
 function where(place: Place): string {
   const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? place.path === undefined : f.path === place.path));
   return `${file?.name ?? '?'}:${place.line}`;

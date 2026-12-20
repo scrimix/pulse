@@ -371,12 +371,25 @@ describe('online shop', () => {
     expect(violated(late)).toEqual(['ReturnedInTime/AnnReturn']);
   });
 
-  test('three people want two lamps: one pays, one never does, one gets that lamp and cancels', () => {
-    const { end, status } = play('last-two-lamps');
-    expect(status('DanStockShare', 'DanPayment', 'DanOrder', 'DanParcel')).toBe('Sold Taken Shipped Delivered');
-    expect(status('BenStockShare', 'BenOrder')).toBe('Expired Refused');
+  test('the last lamp: reserved by Ben, who never pays, sold out for Cara, and hers when the reservation ends', () => {
+    const { end, status } = play('last-lamp');
+    expect(status('BenStockShare', 'BenPayment', 'BenOrder')).toBe('Expired Refused Refused');
     expect(status('CaraStockShare', 'CaraOrder')).toBe('NotAvailable Refused');
-    expect(status('CaraNewStockShare', 'CaraNewPayment', 'CaraNewOrder')).toBe('PutBack Released Cancelled');
+    expect(status('CaraNewStockShare', 'CaraNewPayment', 'CaraNewOrder')).toBe('Sold Held Accepted');
+    expect(end.get('LampStock')!.fields.left).toBe(0);
+  });
+
+  test('a reservation lasts as long as the shop says: not longer, not shorter', () => {
+    const lamp = (patch: (s: string) => string) => violated(runFile('shop/scenarios/last-lamp.pulse', undefined, patch));
+    const ended = /( *wait )30min(;\n *Warehouse -> ReservationExpired)/;
+    expect(lamp((s) => s.replace(ended, '$1' + '20min$2'))).toEqual(['ReservationEnds/BenStockShare']);
+    expect(lamp((s) => s.replace(ended, '$1' + '40min$2'))).toEqual(['ReservationEnds/BenStockShare']);
+  });
+
+  test('cancelled in time, the lamp and the money are free again; too late, nothing changes', () => {
+    const { end, status } = play('order-is-cancelled');
+    expect(status('CaraStockShare', 'CaraPayment', 'CaraOrder')).toBe('PutBack Released Cancelled');
+    expect(status('DanStockShare', 'DanPayment', 'DanOrder')).toBe('Sold Taken Shipped');
     expect(end.get('LampStock')!.fields.left).toBe(1);
   });
 

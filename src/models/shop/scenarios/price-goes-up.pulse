@@ -50,6 +50,7 @@ scenarios for "../shop.pulse" {
       Payments -> PaymentSecured(DanOrder) -> Checkout
       Checkout -> OrderConfirmed(DanOrder) -> Dan, OrderDesk
       change DanCart by Dan from OrderConfirmed { items: []; }
+      OrderDesk -> PackOrder(DanOrder) -> Warehouse
     }
 
     story TheLampChanges at 10h + 5min {
@@ -78,6 +79,7 @@ scenarios for "../shop.pulse" {
       PaymentProvider -> MoneyHeld(CaraPayment) -> Payments
       Payments -> PaymentSecured(CaraOrder) -> Checkout
       Checkout -> OrderConfirmed(CaraOrder) -> Cara, OrderDesk
+      OrderDesk -> PackOrder(CaraOrder) -> Warehouse
     }
   }
 }

@@ -88,7 +88,12 @@ system Shop {
         if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }
     // One order's share of the stock: reserved while the customer pays, then sold.
-    entity StockShare { order: Order; status: lifecycle; }
+    entity StockShare {
+      order: Order;
+      // How long it is kept for a customer who has not paid; then it is for sale again.
+      state reservedUntil: Time = now() + 30min;
+      status: lifecycle;
+    }
     lifecycle StockShare {
       New -> Reserved on ItemsReserved;
       New -> NotAvailable on SoldOut;
@@ -115,7 +120,6 @@ system Shop {
 
     message StopOrder { order: id Order; }
     message OrderStopped { order: id Order; }
-    message AlreadyShipped { order: id Order; }
 
     message ReturnExpected { order: id Order; }
     message RefundDue { order: id Order; reason: Text; }
@@ -148,7 +152,6 @@ system Shop {
   knowledge Paying {
     message AskForPayment { order: id Order; total: EUR; }
     message PaymentFailed { order: id Order; }
-    message TryAgain { order: id Order; card: Text; }
     message PaymentSecured { order: id Order; }
     message TakePayment { order: id Order; }
     message PaymentTaken { order: id Order; }
@@ -209,7 +212,7 @@ system Shop {
     knows: Products, Orders, Warehousing, Paying;
     writes: Order.status;
     receives: OrderConfirmed, ReadyToShip, PaymentTaken, OrderRefused, CancelOrder, OrderStopped,
-      AlreadyShipped, OrderShipped;
+      OrderShipped;
     sends: PackOrder, TakePayment, ShipOrder, StopOrder, StopPayment, OrderCancelled, CancelRefused;
   }
 
@@ -226,7 +229,7 @@ system Shop {
     knows: Paying, CardPayment, OrderPayments, id Order;
     writes: Payment.total, OrderPayment;
     receives: MoneyReturned, AskForPayment, MoneyHeld, TakePayment, MoneyTaken, HoldRefused,
-      TryAgain, StopPayment, RefundPayment;
+      StopPayment, RefundPayment;
     sends: HoldMoney, PaymentSecured, TakeMoney, PaymentTaken, PaymentFailed, ReleaseHold,
       ReturnMoney, PaymentReturned;
   }
@@ -238,8 +241,7 @@ system Shop {
     receives: SupplyDelivered, ReserveItems, PackOrder, ShipOrder, ParcelDelivered, StopOrder,
       ReturnExpected, ParcelReturned;
     sends: ShowStock, ItemsReserved, ReadyToShip, BookDelivery, ParcelShipped, SoldOut,
-      ReservationExpired, OrderStopped, AlreadyShipped, OrderShipped, OrderArrived, BookReturn,
-      RefundDue;
+      ReservationExpired, OrderStopped, OrderShipped, OrderArrived, BookReturn, RefundDue;
   }
 
   // Another company: holds, takes and returns money on customers' cards.
@@ -284,6 +286,19 @@ system Shop {
   constraint NotOversold {
     kind: resource;
     formula { forall s in Stock: s.left >= 0 }
+  }
+
+  // A reservation ends when its time is up, not sooner; a minute is enough to notice.
+  constraint ReservationEnds {
+    kind: obligation;
+    formula {
+      forall s in StockShare:
+        (s.status == Reserved => now() <= s.reservedUntil + 1min)
+        and (
+            became(s.status == Expired)
+            => now() >= s.reservedUntil and now() <= s.reservedUntil + 1min
+          )
+    }
   }
 
   // Who sent the goods back gets the money within a day.

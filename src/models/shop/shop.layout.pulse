@@ -5,7 +5,7 @@ layout Shop {
     Customer at (7, 58);
     Supplier at (7, 8);
 
-    Catalog at (25, 75);
+    Catalog at (25, 82);
 
     Payments at (58, 17);
     Checkout at (29, 8);

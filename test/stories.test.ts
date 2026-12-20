@@ -167,7 +167,7 @@ describe('stories', () => {
     expect(odd(shop([line, 'Product Lamp by Catalog from ChangeProduct { price; description; }']))).toContainEqual(expect.stringContaining('makes Lamp from ChangeProduct, which it has not heard'));
     expect(odd(shop([line, 'Product Lamp by Checkout from AddProduct { price; description; }']))).toEqual(expect.arrayContaining([expect.stringContaining('Checkout makes Lamp from AddProduct, which it has not heard'), expect.stringMatching(/^makes Lamp and gives it \w+, which Catalog writes$/)]));
     // Cara's cart is there as soon as she has seen the lamp and the stock, not with her next message.
-    const events = runModel('shop/scenarios/last-two-lamps.pulse').events;
+    const events = runModel('shop/scenarios/last-lamp.pulse').events;
     const shown = events.find((e) => e.label === 'Catalog -> ShowProducts([Lamp]) -> Cara')!.time;
     expect(events.find((e) => e.born?.name === 'CaraCart')!.time).toBe(shown + 2);
     // A thing made by its maker's own decision needs no message.

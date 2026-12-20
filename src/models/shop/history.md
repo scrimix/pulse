@@ -191,11 +191,19 @@ Catalog showed one product per message, `ShowProduct(Lamp)`. The designer: most 
 - `Shipped` came with `ShipOrder`, when OrderDesk asked for it. Now it comes with `OrderShipped`, when Warehouse says the order has left.
 - Nobody used the delivery: ReturnsDesk took goods back without knowing that they had arrived, or when. Now Warehouse tells it (`OrderArrived`), and a `ReturnPeriod` of 14 days starts, as in the EU; `ReturnedInTime` checks it.
 
-The designer has started on `AnnBuys`; the other three scenarios are not reviewed yet.
+**`LastTwoLamps` is split** (2026-12-20). The designer: it has other things in it than the conflict. Dan's refused card, his delivery and both cancellations had nothing to do with who gets the lamp. `LastLamp` has one lamp, Ben and Cara; `OrderIsCancelled` starts with orders that are already accepted, as `returns` does. Paying with another card (`TryAgain`) is not modelled now.
+
+**How long a reservation lasts was nowhere in the shop**, only as a `wait 30min` in Ben's story; the designer asked for it. Now a `StockShare` says until when it is reserved, and `ReservationEnds` checks that it ends then. It found at once that `PriceGoesUp` stopped before the paid lamps were packed, so they stayed reserved.
+
+**OrderDesk asked Warehouse to stop an order that had left**, though the order itself says `Shipped`. The designer: it can refuse by itself. `AlreadyShipped` is gone.
+
+`AnnBuys`, the last lamp and the cancellations are gone over with the designer; `PriceGoesUp` and the returns are not yet.
 
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:
+- a customer who cancels just as the parcel leaves, before OrderDesk has heard of it
+- paying with another card after the first was refused
 - a return that is refused (too late, for instance), and sending back one item of several
 - a parcel that is lost or cannot be delivered
 - items missing on the shelf
