@@ -4,12 +4,12 @@ layout BatteryTrading {
     Forecaster at (12, 14);
     Trader at (56, 12);
     Dispatcher at (36, 36);
-    PowerExchange at (84, 37);
+    PowerExchange at (89, 30);
     SiteController at (40, 60);
     SolarPark at (12, 86);
     Battery at (38, 90);
     Meter at (62, 88);
-    GridBalancer at (84, 58);
-    BillingOffice at (84, 80);
+    GridBalancer at (70, 56);
+    BillingOffice at (89, 82);
   }
 }

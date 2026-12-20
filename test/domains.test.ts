@@ -35,23 +35,28 @@ describe('battery trading: sun and battery behind one cable', () => {
   const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `D${p}`)[field]) / MWh * 100) / 100);
   const broken = (r: Run) => [...new Set(r.violations.map((v) => v.constraint))].sort();
   /** Not sold, the extra sun lets the battery give less. */
-  const keepsExtraSun = without(/\(ExtraSun|WithExtraSun|change ExtraSun /);
+  const keepsExtraSun = (text: string) => text.replace(/ *Trader -> OfferSale\(ExtraSun\)[^]*?\n(?= {4}\}\n)/, '');
   /** The trader offers the extra sun in every period, as if the cable had room. */
   const offers = (power: string) => (text: string) => text.replace('[0, 0, 0, 0, 1, 1, 1, 1]', power);
   const sellsTooMuch = offers('[1, 1, 1, 1, 1, 1, 1, 1]');
-  const nothingBreaks = (text: string) => without(/-> breakPart\(/)(unsent('PowerIsLimited', 'ReserveUnavailable')(text));
+  const nothingBreaks = (text: string) => text.replace(/ *story APartBreaks [^]*?\n {4}\}\n/, '');
+  const nobodySaysSo = (text: string) => text.replace(/(-> breakPart\(2\)\n)[^]*?\n(?= {4}\}\n)/, '$1');
   /** The balancer calls the last two quarters as well. */
   const calledToTheEnd = (text: string) => text.replace(/( *)story Day3Settlement/, `
     story LastCalls at 1d + 18h + 20min {
-      new Activation ThirdCall { start: 1d + 18h + 30min; power: 1; }
+      new Activation ThirdCall by GridBalancer { start: 1d + 18h + 30min; power: 1; }
       GridBalancer -> CallReserve(ThirdCall) -> Dispatcher
-      new Schedule WithThirdCall;
+      change EveningPlan by Dispatcher { calls: calls + [ThirdCall]; }
+      new Schedule WithThirdCall by Dispatcher;
       Dispatcher -> FollowSchedule(WithThirdCall) -> SiteController
+      change ParkCable by SiteController from FollowSchedule { schedule; }
       wait 15min;
-      new Activation FourthCall { start: 1d + 18h + 45min; power: 1; }
+      new Activation FourthCall by GridBalancer { start: 1d + 18h + 45min; power: 1; }
       GridBalancer -> CallReserve(FourthCall) -> Dispatcher
-      new Schedule WithFourthCall;
+      change EveningPlan by Dispatcher { calls: calls + [FourthCall]; }
+      new Schedule WithFourthCall by Dispatcher;
       Dispatcher -> FollowSchedule(WithFourthCall) -> SiteController
+      change ParkCable by SiteController from FollowSchedule { schedule; }
     }
 $&`);
   const goesRight = (text: string) => calledToTheEnd(keepsExtraSun(nothingBreaks(text)));
@@ -67,7 +72,7 @@ $&`);
 
   test('the room is sold twice at 15:00, hours before a call finds out', () => {
     const first = (name: string) => evening(sellsTooMuch).violations.find((v) => v.constraint === name)!;
-    expect(first('RoomIsPromisedOnce')).toMatchObject({ key: 'P1700', start: { time: h(15) + 3 } });
+    expect(first('RoomIsPromisedOnce')).toMatchObject({ key: 'D1700', start: { time: h(15) + 5 } });
     // A second after the reading: the balancer writes it down as a line of its own.
     expect(first('PromisedIsDelivered')).toMatchObject({ key: 'D1730', start: { time: h(17.75) + 1 } });
   });
@@ -103,7 +108,7 @@ $&`);
 
   describe('an offer is checked against what is available, when it is made', () => {
     const complaints = (patch: (text: string) => string) => violated(evening(patch)).filter((v) => v.startsWith('Offered'));
-    const reserve = (power: number) => (text: string) => text.replace('Reserve Evening by Trader from FirstLook { power: 1;', `Reserve Evening by Trader from FirstLook { power: ${power};`);
+    const reserve = (power: number) => (text: string) => text.replace(/(ReserveOffer Evening by Trader from FirstLook \{\s*power: )1;/, `$1${power};`);
     const auction = (power: string) => (text: string) => text.replace('[4, 4, 4, 4, 3, 3, 3, 3];', `${power};`);
 
     test('what the dispatcher says is left', () => {
@@ -153,56 +158,30 @@ $&`);
     expect(trader((text) => without(/ParkIsAvailable\(WithMoreSun/)(offersWhatIsLeft(text)))).toEqual(['power', 'energy'].map((f) => expect.stringMatching(new RegExp(`^reads WithMoreSun.${f} = .*, which is Dispatcher's: it is sent a copy, or asks$`))));
   });
 
-  test('made before the rules of copies and ids: what it reads live, and changes, that is not its own', () => {
-    // The Reserve is the trader's offer, and the balancer writes its price into it; the formulas of the
-    // dispatcher, the balancer and the billing office read what others keep, as if they shared one database;
-    // the site controller reads the battery instead of being told by it.
-    expect(notOwn(evening()).sort()).toEqual([
-      'Day1SellsReserve, line 55: Evening is Trader\'s: only Trader changes it, not GridBalancer',
-      'APartBreaks, line 180: Evening is Trader\'s: only Trader changes it, not GridBalancer',
-      'SiteController: reads BigBattery.charge = 1 MWh, which is the world: a device tells it',
-      'Dispatcher: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
-      'Dispatcher: reads P1700.sold = 0 MW, which is Trader\'s: it is sent a copy, or asks',
-      'Dispatcher: reads P1700.reserved = 0 MW, which is Trader\'s: it is sent a copy, or asks',
-      'Dispatcher: reads P1700.number = 0, which is Trader\'s: it is sent a copy, or asks',
-      'Dispatcher: reads power of DayBefore, which is Forecaster\'s: it is sent a copy, or asks',
-      'Dispatcher: reads limit of ParkCable, which is SiteController\'s: it is sent a copy, or asks',
-      'GridBalancer: Evening is Trader\'s: only Trader changes it',
-      'GridBalancer: reads AuctionSale.status = Made, which is Trader\'s: it is sent a copy, or asks',
-      'GridBalancer: reads AuctionSale.power = [4, 4, 4, 4, 3, 3, 3, 3] MW, which is Trader\'s: it is sent a copy, or asks',
-      'GridBalancer: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
-      'SiteController: reads output of FirstSchedule, WithExtraSun, which is Dispatcher\'s: it is sent a copy, or asks',
-      'Dispatcher: reads start of FirstCall, which is GridBalancer\'s: it is sent a copy, or asks',
-      'Dispatcher: reads FirstCall.power = 1 MW, which is GridBalancer\'s: it is sent a copy, or asks',
-      'GridBalancer: reads Evening.end = 1d 19h, which is Trader\'s: it is sent a copy, or asks',
-      'SiteController: reads BigBattery.canGive = 2 MW, which is the world: a device tells it',
-      'BillingOffice: copies Evening, which is Trader\'s: it is sent a copy, or asks',
-      'BillingOffice: reads AuctionSale.price = [140, 150, 160, 170, 180, 180, 170, 160] EUR/MWh, which is Trader\'s: it is sent a copy, or asks',
-      'BillingOffice: reads missing of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
-      'BillingOffice: reads position of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
-      'BillingOffice: reads start of P1700, P1715, P1730, P1745, P1800, P1815, P1830, P1845, which is Trader\'s: it is sent a copy, or asks',
-      'BillingOffice: reads reserveMissing of D1700, D1715, D1730, D1745, D1800, D1815, D1830, D1845, which is GridBalancer\'s: it is sent a copy, or asks',
-    ].sort());
+  test('nobody reads or changes what is not its own', () => {
+    expect(notOwn(evening())).toEqual([]);
+    expect(evening().staleCopies).toEqual([]);
   });
 
   test('what is available can be old: a part breaks while the trader is selling', () => {
     const r = evening((text) => nothingBreaks(text).replace(/( *)story Day2EveningSun/, `
     story APartBreaksEarly at 1d + 15h + 1s {
       BigBattery -> breakPart(2)
-      SiteController -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
-      new Availability TooLate;
+      BigBattery -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
+      change KnownBigBattery by Dispatcher from PowerIsLimited { canGive; }
+      new Availability TooLate by Dispatcher;
       Dispatcher -> ParkIsAvailable(TooLate) -> Trader
     }
 $&`));
     // Without the sale the sun and what is left of the battery would do.
-    expect(violated(r)).toContain('PowerIsPromisedOnce/P1800');
+    expect(violated(r)).toContain('PowerIsPromisedOnce/D1800');
   });
 
   test('less noon sun than planned: the next reading says what is sold twice, hours before the evening', () => {
     const r = evening((text) => goesRight(text).replace('wait 2h;', 'wait 1h;'));
     const short = r.violations.filter((v) => v.constraint === 'ChargeIsPromisedOnce');
     expect(short.at(0)!.start.time).toBeLessThan(h(14));
-    expect(short.map((v) => v.key)).toContain('P1845');
+    expect(short.map((v) => v.key)).toContain('D1845');
   });
 
   test('a part breaks: the balancer is warned at once and calls nobody here, so nothing is missing', () => {
@@ -212,7 +191,7 @@ $&`));
   });
 
   test('a part breaks and nobody says so: the balancer calls, and the last two periods fall short', () => {
-    const r = evening((text) => calledToTheEnd(unsent('PowerIsLimited', 'ReserveUnavailable')(text)));
+    const r = evening((text) => calledToTheEnd(nobodySaysSo(text)));
     expect(violated(r).filter((v) => v.startsWith('PromisedIsDelivered'))).toEqual(['PromisedIsDelivered/D1830', 'PromisedIsDelivered/D1845']);
   });
 

@@ -334,6 +334,11 @@ class UnitCheck {
   }
 
   private bind = (scope: Scope, name: string, value: Known): Scope => ({ ...scope, vars: new Map([...scope.vars, [name, value]]) });
+  /** What `x, i in S` names: an item, and its place. */
+  private bound(scope: Scope, e: Expr & { k: 'quant' | 'count' | 'map' }): Scope {
+    const inner = this.bind(scope, e.name, this.item(this.infer(e.source, scope)));
+    return e.place ? this.bind(inner, e.place, { quantity: number }) : inner;
+  }
   private item(source: Known): Known {
     if (!source) return undefined;
     return 'list' in source ? source.list : 'map' in source ? source.map : 'kind' in source ? { thing: source.kind } : undefined;
@@ -351,7 +356,7 @@ class UnitCheck {
     }
     if ('list' in expected && e.k === 'list') { e.items.forEach((item) => this.give(item, expected.list, scope, what)); return; }
     if ('list' in expected && e.k === 'map') {
-      const inner = this.bind(scope, e.name, this.item(this.infer(e.source, scope)));
+      const inner = this.bound(scope, e);
       if (e.where) this.infer(e.where, inner);
       this.give(e.body, expected.list, inner, what);
       return;
@@ -433,7 +438,7 @@ class UnitCheck {
       }
       case 'binary': return this.binary(e, scope);
       case 'quant': case 'count': case 'map': {
-        const inner = this.bind(scope, e.name, this.item(one(e.source)));
+        const inner = this.bound(scope, e);
         if (e.where) this.infer(e.where, inner);
         if (e.k === 'count') return { quantity: number };
         const body = this.infer(e.body, inner);

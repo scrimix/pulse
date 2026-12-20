@@ -12,8 +12,6 @@ const ann = play('ann-buys', 'AnnBuysThreeThings');
 const findings = (r: ReturnType<typeof ann>) => r.model.findings.map((f) => f.detail);
 /** In the old copy of the shop, Checkout fills the cart with products it only has the ids of. */
 const oldCart = /^copies \w+, which is Catalog's/;
-/** The balancer writes the price into the trader's Reserve: pinned in the tests of the energy model. */
-const theReserve = /^Evening is Trader's: only Trader changes it/;
 
 describe('stories', () => {
   test('a line must fit the message type', () => {
@@ -250,7 +248,7 @@ describe('stories', () => {
   });
 
   test('a command to a device must be one of its actions, and a repeated story brings nothing into being', () => {
-    const energy = (from: string, to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to))).filter((f) => !theReserve.test(f));
+    const energy = (from: string, to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
     const charge = 'run(-StoreSun.charging.power) -> BigBattery';
     expect(energy(charge, 'run(-2.5, 1d + 13h) -> BigBattery')).toEqual(['run carries wanted; given 2 values']);
     expect(energy(charge, 'run(-2.5) -> PowerExchange')).toContain('run is an action of Battery; PowerExchange is not one');
@@ -259,7 +257,7 @@ describe('stories', () => {
   });
 
   test('a number can be worked out in place, from numbers only', () => {
-    const energy = (to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace('ChargeReading(BigBattery, BigBattery.charge, now())', to))).filter((f) => !theReserve.test(f));
+    const energy = (to: string) => findings(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace('ChargeReading(BigBattery, BigBattery.charge, now())', to)));
     expect(energy('ChargeReading(BigBattery, -55, 1d + 14h)')).toEqual([]);
     expect(energy('ChargeReading(BigBattery, -55, 1d + BigBattery)')).toEqual(['ChargeReading.readAt is Time; given a word']);
     expect(energy('ChargeReading(BigBattery, -BigBattery, 1d + 14h)')).toEqual(['ChargeReading.charge is MWh; given a word']);

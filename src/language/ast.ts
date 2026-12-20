@@ -17,9 +17,9 @@ export type Expr = (
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }
   | { k: 'prefix'; left: Expr; right: Expr }
-  | { k: 'quant'; q: 'forall' | 'exists'; name: string; source: Expr; where?: Expr; body: Expr }
-  | { k: 'count'; name: string; source: Expr; where?: Expr }
-  | { k: 'map'; name: string; source: Expr; where?: Expr; body: Expr }
+  | { k: 'quant'; q: 'forall' | 'exists'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
+  | { k: 'count'; name: string; place?: string; source: Expr; where?: Expr }
+  | { k: 'map'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'let'; name: string; value: Expr; body: Expr }
   | { k: 'if'; cond: Expr; then: Expr; else: Expr }
   | { k: 'at'; e: Expr; when: Expr }

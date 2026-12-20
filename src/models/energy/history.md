@@ -158,19 +158,32 @@ Decided by Claude, for review:
 Assumptions not found in the sources, to check:
 - All prices and the sun. The sizes are made up as well.
 - Reserve that could not have been given, but that nobody asked for or took back (in the test that sells past the cable, 17:00 to 17:30), costs nothing: the balancer does not know.
-- That the grid balancer hears from the exchange what was sold; the model lets it look that up.
 - That the times (offers by 9:00, orders by 10:00) are still as in the 2024 proposal for the market rules.
 
 Left out: what called energy earns, too much delivered, the sun sold outside these two hours, how forecasts are made, the two faster kinds of reserve, reserve that takes power in, the European platform that picks whom to call, passing reserve on to somebody else (allowed until an hour before), losses and wear.
 
 Sources: [a park like this one](https://www.indexbox.io/blog/evecon-and-mirova-complete-55-mw250-mwh-battery-storage-at-estonian-solar-park/), [reserve market rules, 2024 proposal](https://elering.ee/sites/default/files/2024-08/Baltic%20proposal%20for%20the%20Baltic%20balancing%20capacity%20market%20rules%20in%20accordance%20with%20EBGL%20Articles%2033%281%29%20and%2038%281%29%20clean.docx), [Elering's terms for this reserve (mFRR) and the product description](https://www.elering.ee/en/balancing-service), [the terms as revised in 2026 (Estonian)](https://elering.ee/node/3998), [exchange products and closing times](https://www.nordpoolgroup.com/49f00c/globalassets/download-center/rules-and-regulations/product-specifications-nordic-and-baltic-september-2025.pdf), [Elering's connection contract form (Estonian)](https://eleringweb.cdn.prismic.io/eleringweb/Hqkq_xVr6tqZWGuL_Lisa2_Liitumislepingut%C3%BC%C3%BCpvorm2025.06.01.pdf), [solar and battery behind one connection](https://modoenergy.com/research/en/co-location-battery-energy-storage-solar-ac-dc-coupling).
 
-## Under copies and ids (2026-12-18, not redesigned yet)
+## Sketch 5: everybody keeps what they were told (2026-12-20, for review)
 
-Moved to the rules of sprint 4 without changing the design: what a message used to set by itself is now a `change` line after it (a reading, a sale's price, a limit), `reads:` is gone, and the sale is offered from what the trader was sent. The new rules find, and `test/domains.test.ts` pins:
-- **The Reserve is the trader's, and the balancer writes its price into it.** One thing with two owners; the order the balancer accepts is perhaps a thing of its own.
-- **Formulas read what others keep**, as if everybody shared one database: the dispatcher's schedule reads the trader's positions, the forecast and the calls; the balancer's deliveries read the trader's sales and positions; the billing office reads prices and deliveries; the site controller reads the dispatcher's schedule.
-- **The site controller reads the battery** instead of being told by it.
+**Wrong:** sketch 4 was written as if everybody shared one database. The dispatcher, the balancer and the billing office read the trader's positions and sales without being told of them. It only showed when Pulse got its rules of copies and ids: whoever makes a thing owns it, and others are sent a copy.
 
-Each is a question for the designer: who should be sent what, and when.
+```
+Trader -> EnergyIsSold(AuctionSale.power) -> Dispatcher
+called: MW = sum(a in Activation where a.start == position.start: a.power);    // the balancer, in the trader's position
+change Evening by GridBalancer from ReserveOrdered { price; }                  // the trader's offer
+```
 
+**Fix:**
+- **The trader sends the balancer its balance plan** (`SubmitPlan`), for the next day by 15:30 and again after trading on the day itself ([Elering's terms of 2024](https://eleringweb.cdn.prismic.io/eleringweb/38_VHSYDJrCmEV-n_EleringASelektrienergiabilansilepingut%C3%83%C5%92%C3%83%C5%92ptingimused_10.2024cln_EN_ED_C-002-.docx), 7.2 and 7.3). The dispatcher gets the same plan.
+- **An offer and an order are two things.** `ReserveOffer` is the trader's; `ReserveOrder` is the balancer's, with the price. Reserve that can no longer be given is an `Outage`, which the dispatcher makes, since it is the first to know.
+- **Each keeps its own record of the evening**: the dispatcher a `ParkPlan` (sun, what is sold, ordered and called), the balancer a `DeliveryLog` (the balance plan, outages, readings). The trader's `Position` is now only the trader's.
+- **The battery speaks for itself.** The site controller passed its charge on without using it.
+- **The bill is made from a report** of the balancer and the auction's published prices.
+
+No number of the evening changed.
+
+Decided by Claude, for review:
+- The site controller keeps the last schedule it was sent, so without a new one it goes on with the old.
+- Left out: the exchange reports the trades to the balancer too, and where they differ from the balance plan, the exchange's count (7.2 and 7.3). So a forgotten plan would be noticed in reality, and not in this model.
+- The trader hears of the outage only through what is still available, not as an outage.

@@ -147,3 +147,15 @@ test('VS Code shows the colours of the player', () => {
   expect(rules).toEqual(Object.fromEntries(Object.entries(named).map(([type, colour]) => [`${type}:pulse`, colour])));
   expect(contributes.semanticTokenTypes.map((t) => t.id)).toEqual(Object.keys(named));
 });
+
+test('a formula can name an item and its place in the list', () => {
+  const at = (formula: string) => {
+    const system = `system S { knowledge K { entity E { a: list of Number; b: list of Number; x: list of Number = ${formula}; } } constraint Small { kind: quality; formula { forall x, i in first(map(e in E: e.a)): x < 3 } } }`;
+    const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 1s; E One { a: [1, 2, 3]; b: [10, 20, 30]; } } }' } }));
+    expect(run.model.findings).toEqual([]);
+    return { x: run.views.at(-1)!.state.get('One')!.fields.x, violated: run.violations.map((v) => v.key) };
+  };
+  expect(at('map(x, i in a: x + b[i])')).toEqual({ x: [11, 22, 33], violated: ['2'] });
+  expect(at('map(x, i in a where i > 0: x)').x).toEqual([2, 3]); // the place in the whole list
+  expect(at('[count(x, i in a where i < 2), sum(x, i in a: x * b[i])]').x).toEqual([2, 140]);
+});

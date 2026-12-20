@@ -290,7 +290,7 @@ Edges are declared, never derived. Use `hops(Kind)`, `edges(Kind)`, `edge(from, 
 
 ## Expressions
 
-Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not =>`, `in` (a list, or "is inside device"), `is Kind`, `a is prefix of b`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `x, i in list` in any of these (`i` is the item's place, from 0: `map(s, i in sold: s + called[i])`), `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
 
 Time literals: `500ms`, `30s`, `15min`, `2h`, `3d`. They are lengths of time; written where a moment is wanted (`at 1d + 4h`, `start: 1d;`), they count from the start of the scenario. In a formula they are never moments. Time: `now()`, `e at t`, `(first time φ).time`, `became(φ)`, `continuous(e)`.
 

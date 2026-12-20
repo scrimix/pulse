@@ -1434,10 +1434,9 @@ class Runtime {
       try {
         const f = constraint.formula;
         if (f.k === 'quant' && f.q === 'forall') {
-          for (const item of this.items(this.eval(f.source, env), env)) {
-            const inner = { ...env, vars: new Map([[f.name, item]]) };
+          for (const [item, inner] of this.bound(f, env)) {
             if (f.where && !this.truthy(this.eval(f.where, inner))) continue;
-            if (!this.truthy(this.eval(f.body, inner))) breaches.set(label(item), this.explain(f.body, inner));
+            if (!this.truthy(this.eval(f.body, inner))) breaches.set(f.place ? String(inner.vars.get(f.place)) : label(item), this.explain(f.body, inner));
           }
         } else if (!this.truthy(this.eval(f, env))) breaches.set('global', this.explain(f, env));
       } catch (error) {
@@ -1490,12 +1489,10 @@ class Runtime {
           return `${e.src}: ${this.showValue(e.left, env, e.right)} ${e.op} ${this.showValue(e.right, env, e.left)} is false`;
         }
         case 'quant': {
-          const items = this.items(this.eval(e.source, env), env);
           if (e.q === 'exists') return `no ${e.name} in ${e.source.src} satisfies ${e.body.src}`;
-          for (const item of items) {
-            const inner = { ...env, vars: new Map([...env.vars, [e.name, item]]) };
+          for (const [item, inner] of this.bound(e, env)) {
             if (e.where && !this.truthy(this.eval(e.where, inner))) continue;
-            if (!this.truthy(this.eval(e.body, inner))) return `${e.name} = ${label(item)}: ${this.explain(e.body, inner)}`;
+            if (!this.truthy(this.eval(e.body, inner))) return `${e.place ? `${e.place} = ${show(inner.vars.get(e.place)!)}` : `${e.name} = ${label(item)}`}: ${this.explain(e.body, inner)}`;
           }
           return `${e.src} is false`;
         }
@@ -1813,18 +1810,16 @@ class Runtime {
         return left.length <= right.length && left.every((item, k) => deepEqual(item, right[k]));
       }
       case 'quant': {
-        const items = this.items(this.eval(e.source, env), env);
-        const test = (item: Value) => {
-          const inner = { ...env, vars: new Map([...env.vars, [e.name, item]]) };
+        const items = this.bound(e, env);
+        const test = ([, inner]: [Value, Env]) => {
           if (e.where && !this.truthy(this.eval(e.where, inner))) return e.q === 'forall';
           return this.truthy(this.eval(e.body, inner));
         };
         return e.q === 'forall' ? items.every(test) : items.some(test);
       }
       case 'count': case 'map': {
-        const inner = (item: Value) => ({ ...env, vars: new Map([...env.vars, [e.name, item]]) });
-        const chosen = this.items(this.eval(e.source, env), env).filter((item) => !e.where || this.truthy(this.eval(e.where, inner(item))));
-        return e.k === 'count' ? chosen.length : chosen.map((item) => this.eval(e.body, inner(item)));
+        const chosen = this.bound(e, env).filter(([, inner]) => !e.where || this.truthy(this.eval(e.where, inner)));
+        return e.k === 'count' ? chosen.length : chosen.map(([, inner]) => this.eval(e.body, inner));
       }
       case 'let':
         return this.eval(e.body, { ...env, vars: new Map([...env.vars, [e.name, this.eval(e.value, env)]]) });
@@ -1843,6 +1838,15 @@ class Runtime {
       }
       case 'call': return this.call(e.fn, e.args, env);
     }
+  }
+
+  /** Each item of `x in S`, or `x, i in S`, with the names set to it and to its place. */
+  private bound(e: Expr & { k: 'quant' | 'count' | 'map' }, env: Env): [Value, Env][] {
+    return this.items(this.eval(e.source, env), env).map((item, place) => {
+      const vars = new Map([...env.vars, [e.name, item]]);
+      if (e.place) vars.set(e.place, place);
+      return [item, { ...env, vars }];
+    });
   }
 
   private binary(op: string, left: Expr, right: Expr, env: Env): Value {

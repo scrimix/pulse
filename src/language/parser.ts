@@ -789,10 +789,12 @@ class Parser {
     }
   }
 
-  private binder(): { name: string; source: Expr } {
+  /** `x in S`, or `x, i in S`: each item, and its place in the list from 0. */
+  private binder(): { name: string; place?: string; source: Expr } {
     const name = this.ident();
+    const place = this.optP(',') ? this.ident() : undefined;
     this.word('in');
-    return { name, source: this.additive() };
+    return { name, ...(place ? { place } : {}), source: this.additive() };
   }
 
   private primary(): Expr {
@@ -838,13 +840,13 @@ class Parser {
       case 'true': case 'false': this.i++; return this.node(start, { k: 'bool', value: token.text === 'true' });
       case 'forall': case 'exists': {
         this.i++;
-        const { name, source } = this.binder();
+        const bound = this.binder();
         let where = this.optW('where') ? this.expr() : undefined;
         let body: Expr;
         if (this.optP(':')) body = this.expr();
         else if (where) { body = where; where = undefined; } // `exists x in S where c`
         else this.fail('expected ":" or "where"');
-        return this.node(start, { k: 'quant', q: token.text, name, source, where, body });
+        return this.node(start, { k: 'quant', q: token.text, ...bound, where, body });
       }
       case 'let': {
         this.i++;
@@ -871,16 +873,16 @@ class Parser {
         }
         break;
       case 'count': case 'map': case 'sum':
-        if (this.isP('(', 1) && this.isW('in', 3)) {
+        if (this.isP('(', 1) && (this.isW('in', 3) || (this.isP(',', 3) && this.isW('in', 5)))) {
           this.i += 2;
-          const { name, source } = this.binder();
+          const bound = this.binder();
           let result: Expr;
           const where = this.optW('where') ? this.expr() : undefined;
           if (token.text === 'count') {
-            result = this.node(start, { k: 'count', name, source, where });
+            result = this.node(start, { k: 'count', ...bound, where });
           } else {
             this.punct(':');
-            const each = this.node(start, { k: 'map', name, source, where, body: this.expr() });
+            const each = this.node(start, { k: 'map', ...bound, where, body: this.expr() });
             // `sum(x in S: e)` is short for `sum(map(x in S: e))`.
             result = token.text === 'sum' ? this.node(start, { k: 'call', fn: 'sum', args: [each] }) : each;
           }
