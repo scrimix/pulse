@@ -115,6 +115,22 @@ export function knownIssues(run: Run): KnownIssue[] {
   });
 }
 
+export interface SilencedGroup { module: string; whose: string; kind: string; count: number; first: Silenced }
+
+/** What an issue silenced, one entry for each reader, owner and kind of thing: 36 reads of a Command are one thing to know. */
+export function silencedGroups(run: Run, silenced: Silenced[]): SilencedGroup[] {
+  const groups = new Map<string, SilencedGroup>();
+  for (const x of silenced) {
+    const name = x.fact.split('.')[0];
+    const kind = run.model.kinds.has(name) ? name : run.views.at(-1)?.state.get(name)?.kind ?? name;
+    const key = JSON.stringify([x.module, x.whose, kind]);
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { module: x.module, whose: x.whose, kind, count: 1, first: x });
+  }
+  return [...groups.values()];
+}
+
 const time = (t: number) => `${t.toFixed(3)}s`;
 /** What a copy says and what is so, in the unit of the field. */
 export const driftValue = (run: Run, d: Run['drifts'][number], value: Value) => showField(run.model, run.views.at(-1)!.state.get(d.entity)?.kind, d.field, value);

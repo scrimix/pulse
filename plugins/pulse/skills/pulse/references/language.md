@@ -8,7 +8,17 @@ A model is a folder:
 | `scenarios/*.pulse` | `scenarios for "../x.pulse" { scenario … }`: who and what is there, and the data flow as stories, with real values. |
 | `x.layout.pulse` (optional) | `layout X { … }`: the `diagram` (where the player draws each module), and for a system with a floor the equipment, its timing and the logical `map`. Found beside `x.pulse`. |
 
-`//` comments. A comment right above a declaration is its doc: one short sentence. Above a module, it says what the module takes care of. Format with the formatter, not by hand.
+`//` comments. A comment right above a declaration is its doc: one short sentence, and none where the name already says it. Above a module, it says what the module takes care of. Format with the formatter, not by hand.
+
+## The order of a system file
+
+From what a reader needs first to what they need last. The language does not require it:
+
+1. What the system is, in a comment of a line or two above `system`.
+2. `unit`s, then what there is to know: the `knowledge` blocks, each after the ones it rests on where possible.
+3. The modules.
+4. The constraints, most important first.
+5. Known issues, if there are any. They come last: they say where today's system falls short of all the above.
 
 ## A complete small model
 

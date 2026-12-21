@@ -77,6 +77,8 @@ Workshop -> TellSuspicion(Pump1Fault, WornBearing) -> Ann                  // wh
 
 **One thing standing in for another.** `Carl -> BringParcel(Ann) -> LockerService`: Ann is not a parcel, and the model had none. It ran clean. **Do:** read every story line aloud as a sentence. If it is odd ("Carl brings Ann", "the door closes itself"), a thing is missing or the wrong one is speaking.
 
+**A comment that does the model's work.** Three lines above a declaration say what its name, a message or a constraint should. **Ask:** what is the model not handling? Nothing: cut it to one short sentence, or remove it.
+
 ## Wrong size
 
 **The clever mechanism instead of the system.** Synchronising, queues or retries are the interesting part of the code, so the model becomes one thing, a sender and a receiver, with a rich protocol between them. It runs, it even finds races, and what the system is for is missing. **Ask:** which things would its users name, and are they here? Of the mechanism, keep what changes a decision: who records what, who is told, and how old it can be.

@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { knownIssues, staleText } from '../core/report.ts';
+import { knownIssues, silencedGroups, staleText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, type CodeFile } from './code.ts';
@@ -232,7 +232,7 @@ function findProblems(): Problem[] {
       : { time: v.time, event: v.event, kind: 'odd', label: 'story', text: `the story does not add up for ${v.module}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...knownIssues(run).map(({ issue, silenced, unseen }): Problem => (silenced.length
       ? { time: silenced[0].time, event: silenced[0].event, kind: 'known', label: 'known-issue', text: `${issue.name} silenced ${silenced.length} read${silenced.length === 1 ? '' : 's'} of somebody else's things`, places: declared(`issue ${issue.name}`), source: issue, help: [],
-        notes: [...(issue.doc ? [note(issue.doc)] : []), ...silenced.map((x) => note(`${x.module} reads ${x.fact}, which is ${x.whose}'s, at ${fmt(x.time)}`, placeOf(x.event)[0], 'silenced')), ...(unseen.length ? [note(unseen.join('; '), undefined, 'did not happen')] : [])] }
+        notes: [...(issue.doc ? [note(issue.doc)] : []), ...silencedGroups(run, silenced).map((g) => note(`${g.module} reads ${g.whose}'s ${g.kind}${g.count > 1 ? `, ${g.count} reads, the first` : ''} at ${fmt(g.first.time)}`, placeOf(g.first.event)[0], 'silenced')), ...(unseen.length ? [note(unseen.join('; '), undefined, 'did not happen')] : [])] }
       : { time: BEFORE, event: 0, kind: 'odd', label: 'known-issue', text: `${issue.name} silenced nothing in this run`, places: declared(`issue ${issue.name}`), source: issue, notes: issue.doc ? [note(issue.doc)] : [],
         help: ['if the problem is gone, remove the issue', 'or play a scenario where it happens'] })),
     ...run.staleCopies.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'use-after-change', places: at(v.event), source: v,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formatRun, knownIssues } from '../src/core/report';
+import { formatRun, knownIssues, silencedGroups } from '../src/core/report';
 import { parseSystem } from '../src/language/parser';
 import { renderStories } from '../src/player/stories';
 import { runModel } from './helpers';
@@ -24,6 +24,11 @@ describe('a known issue silences what it covers, and says so', () => {
     const report = formatRun(r);
     expect(report).toContain('LooksUpOrders: OrderDesk looks the order up in Checkout\'s.\n    silenced 4 reads of somebody else\'s things:');
     expect(report).toContain('-- OrderDesk reads Order.payment, which is Checkout\'s (known issue LooksUpOrders)');
+  });
+
+  test('the reads of one thing by one reader are one entry for the player', () => {
+    const r = ann(idOnly, issue('by: OrderDesk; reads: Order;'));
+    expect(silencedGroups(r, r.silenced)).toEqual([{ module: 'OrderDesk', whose: 'Checkout', kind: 'Order', count: 4, first: r.silenced[0] }]);
   });
 
   test('what it does not name stays a problem: a new one cannot hide behind it', () => {

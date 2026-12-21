@@ -1049,6 +1049,7 @@ class Runtime {
       for (const [name, said] of Object.entries(payload)) {
         const field = kind?.fields.find((f) => f.name === name);
         if (!field || (isRef(said) && !things.includes(id))) continue; // the id that leads to the record says nothing about it
+        if (!this.isClaim(id, field.type, name, payload)) continue;
         // Said of the thing it names (a sick leave's last day), not of another record with such a field (the employer's).
         if (!things.includes(id) && things.some((thing) => this.model.kinds.get(this.state.get(thing)!.kind)?.fields.some((f) => f.name === name))) continue;
         // What a line made or changed from this message has, by its line, the value the message says.
@@ -1060,6 +1061,20 @@ class Runtime {
         for (const party of [from, ...to]) this.told.set(`${party}|${id}.${name}`, said);
       }
     }
+  }
+
+  /**
+   * Can a message's field say something about the record's field of the same name? Not when it is what brings the
+   * record itself (`version: Doc`, and a Doc has a `version`), or a thing where the record has no such thing.
+   */
+  private isClaim(id: string, type: TypeRef, name: string, payload: Record<string, Value>): boolean {
+    const { [name]: said, ...others } = payload;
+    const things = this.things({ [name]: said });
+    if (things.includes(id) && !this.things(others).includes(id)) return false;
+    let one = type;
+    while (one.t === 'optional' || one.t === 'list') one = one.of;
+    const kind = plainType(this.model, one) ?? refersTo(one);
+    return things.every((thing) => isSubtype(this.model, this.state.get(thing)!.kind, kind));
   }
 
   /** `Command[BigBattery, 12:45]`, from the values of its key. */
