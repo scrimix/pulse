@@ -5,6 +5,8 @@ import type {
   DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
+import { keyText } from './keys.ts';
+import { withValues } from './loops.ts';
 
 export { PulseSyntaxError } from './lexer.ts';
 
@@ -39,11 +41,12 @@ class Parser {
   private i = 0;
   private readonly name: string;
 
-  constructor(source: string, sourceName: string) {
+  /** `source`: the text, or the tokens of a part of it. */
+  constructor(source: string | Token[], sourceName: string) {
     this.name = sourceName;
     this.tokens = [];
     let pending: string[] = [];
-    for (const token of lex(source, sourceName)) {
+    for (const token of typeof source === 'string' ? lex(source, sourceName) : source) {
       if (token.kind === 'comment') {
         // A doc comment is the block of comment lines right above a declaration: a blank line ends it.
         if (token.newlines >= 2) pending = [];
@@ -322,6 +325,7 @@ class Parser {
     }
     const decl = { ...base, d: tag, located, carries, carryAt, holds, fields: [] as FieldDecl[], nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
     if (this.optP(';')) return decl;
+    let per: string[] | undefined;
     this.punct('{');
     while (!this.isP('}')) {
       if (this.isW('node') && this.peek()?.kind === 'name') {
@@ -343,6 +347,12 @@ class Parser {
         });
         this.punct(')');
         decl.actions.push({ name, params, body: this.block() });
+      } else if (this.isW('one') && this.isW('per', 1)) {
+        if (tag !== 'entity') this.fail('only an entity is one per something');
+        if (per) this.fail(`it is already one per ${per.join(', ')}: put all of the key on one line`);
+        this.i += 2;
+        per = this.names();
+        this.punct(';');
       } else if (this.isW('when')) {
         decl.rules.push(this.rule());
       } else {
@@ -350,7 +360,7 @@ class Parser {
       }
     }
     this.punct('}');
-    return decl;
+    return per ? { ...decl, per } : decl;
   }
 
   private fieldBlock(): FieldDecl[] {
@@ -555,11 +565,12 @@ class Parser {
   /** `made`: in a story, where somebody makes it. */
   private instance(made = false): Instance {
     const loc = this.loc();
+    const start = this.i;
     const kind = this.ident();
-    const name = this.ident();
-    const instance: Instance = { kind, name, fields: [], loc };
+    const known = this.isP('[') ? (this.i = start, this.byKey()) : undefined;
+    const instance: Instance = { kind, name: known?.name ?? this.ident(), ...(known ? { keys: known.keys } : {}), fields: [], loc };
     if (made && this.optW('by')) instance.by = this.ident();
-    if (instance.by && this.optW('from')) instance.from = this.names();
+    if (instance.by && this.optW('from')) instance.from = this.list(() => this.thing());
     if (this.optW('at')) instance.at = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
     if (this.optP(';')) return instance;
@@ -567,15 +578,33 @@ class Parser {
     return instance;
   }
 
+  /** A thing by its key: `StoredPart[Right01]`. */
+  private byKey(): { name: string; keys: Expr[] } {
+    const start = this.i;
+    this.ident();
+    this.punct('[');
+    const keys = this.nested(() => this.list(() => this.expr()));
+    for (const key of keys) if (keyText(key) === undefined) this.fail(`a key is written out here, a thing, a choice, a number or a text: not ${key.src}`);
+    this.punct(']');
+    const end = this.i;
+    this.i = start;
+    const name = keyText(this.postfix())!;
+    this.i = end;
+    return { name, keys };
+  }
+
+  /** The name of a thing, its own or by its key. */
+  private thing(): string { return this.isP('[', 1) ? this.byKey().name : this.ident(); }
+
   /** `change Lamp by Catalog from ChangeProduct { price: 60; }` */
   private change(): Change {
     const loc = this.loc();
     this.word('change');
-    const name = this.ident();
+    const name = this.thing();
     if (!this.isW('by')) this.fail(`say who changes it: change ${name} by …`);
     this.word('by');
     const change: Change = { name, by: this.ident(), fields: [], loc };
-    if (this.optW('from')) change.from = this.names();
+    if (this.optW('from')) change.from = this.list(() => this.thing());
     if (this.optP(';')) {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;
@@ -640,26 +669,57 @@ class Parser {
         this.i += 2;
         scenario.until = this.expr();
         this.punct(';');
-      } else if (this.isW('story') && this.peek()?.kind === 'name' && (this.isW('at', 2) || this.isW('after', 2))) {
-        scenario.stories.push(this.story());
+      } else if (this.isW('story') && this.peek()?.kind === 'name' && (this.isW('at', 2) || this.isW('after', 2) || this.isW('for', 2))) {
+        scenario.stories.push(...this.story());
       } else scenario.instances.push(this.instance());
     }
     this.punct('}');
     return scenario;
   }
 
-  private story(): Story {
+  /** One story, or with `for` one for each item of its list: `Store[Left01]`, `Store[Right01]`. */
+  private story(): Story[] {
     const doc = this.doc();
     const at = this.loc();
     this.word('story');
     const name = this.ident();
-    const after = this.optW('after') ? this.names() : [];
+    if (!this.optW('for')) return [this.told({ name, doc, at })];
+    const passes = this.passes();
+    // By its first value, or by all of them where the first does not tell the passes apart.
+    const first = passes.map((pass) => pass.labels[0]);
+    const labels = new Set(first).size === first.length ? first : passes.map((pass) => pass.labels.join(', '));
+    const twice = labels.find((label, k) => labels.indexOf(label) !== k);
+    if (twice !== undefined) this.fail(`story ${name} is told twice for ${twice}`);
+    const start = this.i;
+    while (this.current && !this.isP('{')) this.i++;
+    this.skipBlock();
+    return passes.map((pass, k) => this.inPass(start, pass, (parser) => parser.told({ name: `${name}[${labels[k]}]`, of: name, doc, at })));
+  }
+
+  /** What follows a story's name: when it starts, and its lines. */
+  private told(named: Pick<Story, 'name' | 'of' | 'doc' | 'at'>): Story {
+    const after = this.optW('after') ? this.list(() => this.storyName()) : [];
     const start = after.length ? undefined : (this.word('at'), this.additive());
     const every = start && this.optW('every') ? this.additive() : undefined;
     const until = every && this.optW('until') ? this.additive() : undefined;
     this.punct('{');
+    const lines = this.storyLines();
+    this.punct('}');
+    return { ...named, start, after, every, until, lines };
+  }
+
+  /** `Store`, or one of its passes: `Store[Left01]`. */
+  private storyName(): string {
+    const name = this.ident();
+    if (!this.optP('[')) return name;
+    const values = this.nested(() => this.list(() => this.expr().src));
+    this.punct(']');
+    return `${name}[${values.join(', ')}]`;
+  }
+
+  private storyLines(): StoryLine[] {
     const lines: StoryLine[] = [];
-    while (!this.isP('}')) {
+    while (this.current && !this.isP('}')) {
       if (this.isP('->', 1)) {
         const at = this.loc();
         const first = this.i;
@@ -668,13 +728,73 @@ class Parser {
       } else if (this.optW('wait')) {
         lines.push({ l: 'wait', over: this.expr() });
         this.punct(';');
+      } else if (this.optW('for')) {
+        const passes = this.passes();
+        const start = this.i;
+        this.skipBlock();
+        for (const pass of passes) lines.push(...this.inPass(start, pass, (parser) => {
+          parser.punct('{');
+          const each = parser.storyLines();
+          parser.punct('}');
+          return each;
+        }));
       } else if (this.optW('new')) lines.push({ l: 'new', instance: this.instance(true) });
       else if (this.isW('change')) lines.push({ l: 'change', change: this.change() });
       else if (this.current?.kind === 'name' && this.peek()?.kind === 'name') this.fail(`something new is written "new ${this.current.text} ${this.peek()!.text} …", and a change "change ${this.peek()!.text} by …"`);
-      else this.fail(`a story has messages (A -> Message() -> B), "new", "change" and "wait", not ${this.describe()}`);
+      else this.fail(`a story has messages (A -> Message() -> B), "new", "change", "wait" and "for", not ${this.describe()}`);
     }
-    this.punct('}');
-    return { name, doc, start, after, every, until, lines, at };
+    return lines;
+  }
+
+  /** `x in [a, b]`, or `(x, y) in [(a, 1), (b, 2)]`: what each pass puts in the place of the variables, and how it reads. */
+  private passes(): { values: Map<string, Token[]>; labels: string[] }[] {
+    const several = this.optP('(');
+    const names = several ? this.names() : [this.ident()];
+    if (several) this.punct(')');
+    const twice = names.find((name, k) => names.indexOf(name) !== k);
+    if (twice) this.fail(`${twice} is named twice`);
+    this.word('in');
+    if (!this.isP('[')) this.fail(`the list is written out: for ${several ? `(${names.join(', ')})` : names[0]} in [ … ], not ${this.describe()}`);
+    this.punct('[');
+    if (this.isP(']')) this.fail('the list is empty: there is nothing to tell');
+    const value = () => {
+      const start = this.i;
+      const { src } = this.expr();
+      return { src, tokens: this.tokens.slice(start, this.i) };
+    };
+    const passes = this.nested(() => this.list(() => {
+      const at = this.i;
+      if (several) this.punct('(');
+      const given = several ? this.list(value) : [value()];
+      if (several) this.punct(')');
+      if (given.length !== names.length) {
+        this.i = at;
+        this.fail(`give a value for each of ${names.join(', ')}: this has ${given.length}`);
+      }
+      return { values: new Map(names.map((name, k) => [name, given[k].tokens])), labels: given.map((g) => g.src) };
+    }));
+    this.punct(']');
+    return passes;
+  }
+
+  /** Goes past `{ … }` without reading what is in it. */
+  private skipBlock(): void {
+    if (!this.isP('{')) this.fail(`expected "{", found ${this.describe()}`);
+    let depth = 0;
+    do {
+      if (!this.current) this.fail('expected "}", found end of input');
+      if (this.isP('{')) depth++;
+      if (this.isP('}')) depth--;
+      this.i++;
+    } while (depth);
+  }
+
+  /** Reads what is between `start` and here, with the values of one pass in it. */
+  private inPass<T>(start: number, pass: { values: Map<string, Token[]> }, read: (parser: Parser) => T): T {
+    const tokens = withValues(this.tokens.slice(start, this.i), pass.values, (token) => {
+      throw new PulseSyntaxError(`${token.text} is already a variable of the loop around it`, token, this.name);
+    });
+    return read(new Parser(tokens, this.name));
   }
 
   /** A value of a message, in the order of its fields or named: `Lamp` or `product: Lamp`. */
@@ -781,7 +901,9 @@ class Parser {
         this.i++;
         e = this.node(start, { k: 'member', target: e, field: this.ident() });
       } else if (this.optP('[')) {
-        const index = this.nested(() => this.expr());
+        const at = this.i;
+        const keys = this.nested(() => this.list(() => this.expr()));
+        const index = keys.length > 1 ? this.node(at, { k: 'tuple', items: keys }) : keys[0];
         this.punct(']');
         e = this.node(start, { k: 'index', target: e, index });
       } else return e;

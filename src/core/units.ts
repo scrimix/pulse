@@ -2,9 +2,10 @@
 // length of time. Numbers are kept in base units (seconds, and the units a model does not make of others), so
 // 4 MW * 15min is 1 MWh without a factor; the unit of a field is for what is written in it and for showing it.
 
+import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, lineOf, type Model } from './model.ts';
+import { fieldType, givenIn, isSubtype, lineOf, type Model } from './model.ts';
 import { isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -424,6 +425,18 @@ class UnitCheck {
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
       case 'index': {
+        const kind = e.target.k === 'name' && !scope.vars.has(e.target.name) ? model.kinds.get(e.target.name) : undefined;
+        if (kind?.per) {
+          const keys = keysIn(e.index);
+          if (keys.length !== kind.per.length) this.say(`${e.src}: ${kind.name} is one per ${kind.per.join(', ')}`);
+          else keys.forEach((key, k) => {
+            const wanted = knownField(model, kind.name, kind.per![k]);
+            this.give(key, wanted, scope, `${kind.name}.${kind.per![k]}`);
+            const given = this.infer(key, scope);
+            if (wanted && given && 'thing' in wanted && 'thing' in given && !isSubtype(model, given.thing, wanted.thing)) this.say(`${e.src}: ${kind.name}.${kind.per![k]} is a ${wanted.thing}; ${key.src} is a ${given.thing}`);
+          });
+          return { thing: kind.name };
+        }
         const target = one(e.target);
         const index = one(e.index);
         if (target && 'map' in target) return target.map;

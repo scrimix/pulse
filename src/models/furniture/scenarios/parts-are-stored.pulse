@@ -44,57 +44,36 @@ scenarios for "../furniture-line.pulse" {
       }
       Palletization -> MillParts(CabinetCargo, CabinetCargo.articles, upper) -> Machining
 
-      new PartRequest LeftRequest by Machining from MillParts { cargo; side; article: CAB600L; }
-      Machining -> RequestPart(LeftRequest, CAB600L, upper) -> Warehouse
-      new PartRequest RightRequest by Machining from MillParts { cargo; side; article: CAB600R; }
-      Machining -> RequestPart(RightRequest, CAB600R, upper) -> Warehouse
-      new PartRequest TopRequest by Machining from MillParts { cargo; side; article: CAB600T; }
-      Machining -> RequestPart(TopRequest, CAB600T, upper) -> Warehouse
+      for (request, article) in [
+        (LeftRequest, CAB600L),
+        (RightRequest, CAB600R),
+        (TopRequest, CAB600T)
+      ] {
+        new PartRequest request by Machining from MillParts { cargo; side; article: article; }
+        Machining -> RequestPart(request, article, upper) -> Warehouse
+      }
     }
 
-    story StoreRight at 5s {
-      new Part Right01 in mll { article: CAB600R; }
-      mll -> PartIn(Right01) -> Warehouse
+    // The parts come in one after another.
+    story Store for (part, article, slot, request, start) in [
+      (Right01, CAB600R, R1S2, RightRequest, 5s),
+      (Top01, CAB600T, R1S1, TopRequest, 35s),
+      (Left01, CAB600L, R2S1, LeftRequest, 65s)
+    ] at start {
+      new Part part in mll { article: article; }
+      mll -> PartIn(part) -> Warehouse
       Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
       rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
 
-      new StoredPart RightStored by Warehouse from PartIn { part; slot: R1S2; }
-      Warehouse -> transfer(rackFeed12.end, RightStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(rackFeed12.end, RightStored.slot) -> Warehouse
-      Warehouse -> PartReserved(RightRequest, Right01, upper) -> Machining
-      change RightRequest by Machining from PartReserved { part; side; }
+      new StoredPart[part] by Warehouse from PartIn { slot: slot; }
+      Warehouse -> transfer(rackFeed12.end, StoredPart[part].slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(rackFeed12.end, StoredPart[part].slot) -> Warehouse
+      Warehouse -> PartReserved(request, part, upper) -> Machining
+      change request by Machining from PartReserved { part; side; }
       WarehouseRobot1 -> Ready() -> Warehouse
     }
 
-    story StoreTop at 35s {
-      new Part Top01 in mll { article: CAB600T; }
-      mll -> PartIn(Top01) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
-      rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
-
-      new StoredPart TopStored by Warehouse from PartIn { part; slot: R1S1; }
-      Warehouse -> transfer(rackFeed12.end, TopStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(rackFeed12.end, TopStored.slot) -> Warehouse
-      Warehouse -> PartReserved(TopRequest, Top01, upper) -> Machining
-      change TopRequest by Machining from PartReserved { part; side; }
-      WarehouseRobot1 -> Ready() -> Warehouse
-    }
-
-    story StoreLeft at 65s {
-      new Part Left01 in mll { article: CAB600L; }
-      mll -> PartIn(Left01) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
-      rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
-
-      new StoredPart LeftStored by Warehouse from PartIn { part; slot: R2S1; }
-      Warehouse -> transfer(rackFeed12.end, LeftStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(rackFeed12.end, LeftStored.slot) -> Warehouse
-      Warehouse -> PartReserved(LeftRequest, Left01, upper) -> Machining
-      change LeftRequest by Machining from PartReserved { part; side; }
-      WarehouseRobot1 -> Ready() -> Warehouse
-    }
-
-    story StartCargo after PlanCargo, StoreRight, StoreTop, StoreLeft {
+    story StartCargo after PlanCargo, Store {
       Machining -> PartsAreIn(CabinetCargo, [upper, upper, upper]) -> Palletization
       Palletization -> ShipCargo(CabinetCargo, zone1) -> Shipping
       new Shipment CabinetShipment by Shipping from ShipCargo { cargo; zone; stack: Stack01; }

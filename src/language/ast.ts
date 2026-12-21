@@ -80,7 +80,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `one per battery, quarter;`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
   | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[] }
@@ -98,7 +98,10 @@ export interface Instance {
   kind: string;
   /** Declared inside the layout's `map` (node instances are, everything else is not). */
   inMap?: boolean;
+  /** Its own, or `StoredPart[Right01]` for a kind that is `one per part`. */
   name: string;
+  /** What is in the brackets. */
+  keys?: Expr[];
   /** `Payment DanPayment by Payments`: who makes it, in a story. */
   by?: string;
   /** `from AddProduct`: the messages that caused it. Without, it is the maker's own decision. `{ price; }` is read as `price: AddProduct.price`. */
@@ -147,8 +150,10 @@ export type StoryLine =
 /**
  * `story Name at t [every p [until u]] { … }`: messages in order, on the story's own clock, again after each p, the last time at u.
  * `story Name after A, B { … }`: once those stories are over. Stories run side by side.
+ * `story Name for x in [a, b] at …`: a story for each, `Name[a]` and `Name[b]`; `of` is the name they share.
+ * The parser unrolls `for`, here and between the lines of a story.
  */
-export interface Story { name: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
+export interface Story { name: string; of?: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
 
 export interface Scenario {
   name: string;

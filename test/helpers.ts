@@ -53,8 +53,8 @@ export const unsent = (...messages: string[]) => (text: string): string => {
 /** Olaf takes a part away and the shelf does not notice: the warehouse sends a robot for it. */
 export const unnoticed = (): Run => furniture('parts-go-wrong', 'PartIsGone', (s) => without(/Olaf -> PartLifted/)(s).replace(
   /(Hole: what the warehouse answers\.\n.*\n)/,
-  `$1      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+  `$1      Warehouse -> transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
 `,
 ));

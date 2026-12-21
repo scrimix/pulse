@@ -37,6 +37,10 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
       const named = model.measures.get(e);
       if (named && 'kind' in named) uses(named.kind, `${where} looks through every ${named.kind}`);
     }
+    if (e.k === 'index') {
+      const looked = model.measures.get(e);
+      if (e.target.k === 'name' && model.kinds.get(e.target.name)?.per && looked && 'thing' in looked) uses(looked.thing, `${where} looks up ${looked.thing}`);
+    }
     if (e.k === 'is') uses(e.type, `${where} asks for ${e.type}`);
     Object.values(e).forEach((part) => visit(part, where));
   };

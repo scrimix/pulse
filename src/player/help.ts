@@ -349,7 +349,7 @@ story Mill after Store, PrepareMachine {
 story CheckStock at 8h every 1h {
   Warehouse -&gt; StockCount(Stock1.left) -&gt; Purchasing
 }</pre>
-<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>`,
+<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li><i>for</i>: the same story for each item of a list, or for each pair: <i>story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }</i>. Inside a story, <i>for</i> repeats lines, one pass after the other.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>`,
   },
   {
     title: 'Data formation',
@@ -370,7 +370,7 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
 <p>This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.</p>
 <h3>What is it?</h3>
 <p>These are questions of <b>ontology</b>: what exists, and what makes it that thing and not another.</p>
-<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs a copy of the products (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. It can't be set, only the items can.</li></ul>
+<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>What is there one of?</b> A warehouse has one record for each part it stores: <i>entity StoredPart { one per part; … }</i>. It needs no name of its own: it is <i>StoredPart[Part1]</i>. If the design makes a second one, the run reports it.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs a copy of the products (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. It can't be set, only the items can.</li></ul>
 <h3>When is it true?</h3>
 <p>These are questions of <b>consistency over time</b>. A value is true at a moment, and things move on.</p>
 <p>A shop shows Cara a cart of 80 euros. While Cara thinks about it, the price goes up to 95. Then Cara orders. The order holds a copy of the cart, so it says 80, and the shop has to decide whether it sells at that price. In our shop it doesn't: Checkout asks Catalog how the products are now, and refuses the order with the reason.</p>

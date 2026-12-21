@@ -59,7 +59,7 @@ function messageLines(run: Run, event: TraceEvent): Line[] {
     for (const l of found) left.delete(l);
     return found[0]?.keeper;
   };
-  const quotes = [...(event.label ?? '').matchAll(/(\w+)\.(\w+)/g)].map(([, id, field]) => ({ kind: state.get(id)?.kind, field, value: state.get(id)?.fields[field] }));
+  const quotes = [...(event.label ?? '').matchAll(/(\w+(?:\[[^\]]*\])?)\.(\w+)/g)].map(([, id, field]) => ({ kind: state.get(id)?.kind, field, value: state.get(id)?.fields[field] }));
   // Something new or changed: how each value it was given was worked out, and whose data that took.
   const { born, changed } = event;
   const given = born ?? (changed && { ...changed, fields: changed.fields.map(({ name, text: now, was }) => ({ name, text: `${now}, was ${was}` })) });
@@ -277,7 +277,7 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
     const maker = boxes.get(event.module ?? event.device ?? '');
     const by: P = maker ? center(maker) : [width / 2, height / 2];
     const { name, kind, from } = (event.born ?? event.changed)!;
-    box(`${event.born ? `new ${kind}` : 'change'} ${name}${from ? ` from ${from.join(', ')}` : ''}`, [by, by]);
+    box(`${event.born ? 'new ' : 'change '}${event.born && !run.model.kinds.get(kind)?.per ? `${kind} ` : ''}${name}${from ? ` from ${from.join(', ')}` : ''}`, [by, by]);
   }
 
   for (const name of people(run)) {

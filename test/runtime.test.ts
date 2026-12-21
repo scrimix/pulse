@@ -59,21 +59,21 @@ describe('furniture line', () => {
   });
 
   test('a robot gets a second order while it is still on the first', () => {
-    expect(violated(shipped((s) => s.replace('story StoreTop at 35s', 'story StoreTop at 15s')))).toContain('OneOrderAtATime/MllRobot');
+    expect(violated(shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 15s)')))).toContain('OneOrderAtATime/MllRobot');
   });
 
   test('PartIsGone: the warehouse notices, nobody tells Machining, and the cargo starts without the part', () => {
     const r = told(byHand('PartIsGone'));
     expect(violated(r)).toEqual(['StartsComplete/LeftRequest']);
     expect(r.violations[0].detail).toBe('r.part.location = none is not ShelfSlot');
-    expect([r.drifts, r.driftDecisions, status(r, 'LeftStored')]).toEqual([[], [], 'TakenOut']);
+    expect([r.drifts, r.driftDecisions, status(r, 'StoredPart[Left01]')]).toEqual([[], [], 'TakenOut']);
   });
 
   test('PartIsGone, and the shelf does not notice: the robot brings nothing, and the run says who waits', () => {
     const r = told(unnoticed());
     expect(violated(r)).toEqual(['StartsComplete/LeftRequest']);
-    expect(r.drifts).toMatchObject([{ entity: 'LeftStored', field: 'believedAt', believed: { ref: 'R2S1' }, actual: null, start: { time: 110 } }]);
-    expect(r.driftDecisions).toMatchObject([{ module: 'Warehouse', drifts: ['LeftStored.believedAt = R2S1, modelled world: none'] }]);
+    expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Left01]', field: 'believedAt', believed: { ref: 'R2S1' }, actual: null, start: { time: 110 } }]);
+    expect(r.driftDecisions).toMatchObject([{ module: 'Warehouse', drifts: ['StoredPart[Left01].believedAt = R2S1, modelled world: none'] }]);
     expect(r.stuck).toMatchObject([{ story: 'FeedLeft', line: 'upperCnc -> TakenIn(upperFeed.end) -> Machining', held: [] }]);
     expect(r.hops.some((h) => h.device === 'WarehouseRobot1' && h.time > 110)).toBe(false);
     expect(formatRun(r)).toContain('Stories still waiting at the end\n  FeedLeft since ');
@@ -87,8 +87,8 @@ describe('furniture line', () => {
     expect(last.get('CabinetCargo')!.fields.skipped).toEqual([{ ref: 'CAB600L' }, { ref: 'CAB600R' }]);
     expect(['Right01', 'Left01', 'Top01'].map((id) => last.get(id)!.fields.location)).toMatchObject([{ ref: 'R2S1' }, { ref: 'R1S2' }, { ref: 'Stack01' }]);
     // Both are offered to the next cargo again.
-    expect([status(r, 'LeftStored'), status(r, 'RightStored')]).toEqual(['Stored', 'Stored']);
-    expect(r.drifts.filter((d) => !d.end).map((d) => d.entity).sort()).toEqual(['LeftStored', 'RightStored']);
+    expect([status(r, 'StoredPart[Left01]'), status(r, 'StoredPart[Right01]')]).toEqual(['Stored', 'Stored']);
+    expect(r.drifts.filter((d) => !d.end).map((d) => d.entity).sort()).toEqual(['StoredPart[Left01]', 'StoredPart[Right01]']);
     // Carried by hand: the part does not jump, and no edge is needed.
     expect(r.hops.filter((h) => h.device === 'Olaf').map((h) => `${h.thing} ${h.from} -> ${h.to}`)).toEqual(['Right01 rack1 -> rack2', 'Left01 rack2 -> rack1']);
   });
@@ -101,7 +101,7 @@ describe('furniture line', () => {
     expect([status(r, 'CabinetShipment'), status(r, 'TopShipment')]).toEqual(['OnChariot', 'Stacked']);
     // A failed job stops nothing.
     expect(r.messages.some((m) => m.type === 'DeviceFailed')).toBe(false);
-    expect([last.get('Right01')!.fields.location, status(r, 'RightStored')]).toMatchObject([{ ref: 'R1S2' }, 'Stored']);
+    expect([last.get('Right01')!.fields.location, status(r, 'StoredPart[Right01]')]).toMatchObject([{ ref: 'R1S2' }, 'Stored']);
   });
 
   test('RobotFails: it stops with the part in its grip, the plant waits, and nobody finishes the move', () => {
@@ -118,7 +118,7 @@ describe('furniture line', () => {
     const restart = r.messages.find((m) => m.type === 'PlantRestarted')!.time;
     expect(r.messages.some((m) => m.type === 'transfer' && m.time > at && m.time < restart)).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'FeedRight' }]);
-    expect(r.drifts).toMatchObject([{ entity: 'RightStored', believed: { ref: 'R1S2' }, actual: { ref: 'WarehouseRobot1' } }]);
+    expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Right01]', believed: { ref: 'R1S2' }, actual: { ref: 'WarehouseRobot1' } }]);
   });
 
   test('a robot gets an order while the plant is stopped', () => {
@@ -129,7 +129,7 @@ describe('furniture line', () => {
 
 describe('furniture line: what else can go wrong', () => {
   test('a cargo starts before all its parts are there', () => {
-    const early = shipped((s) => s.replace('story StartCargo after PlanCargo, StoreRight, StoreTop, StoreLeft', 'story StartCargo after PlanCargo').replace('story FeedRight after FeedLeft', 'story FeedRight after StartCargo'));
+    const early = shipped((s) => s.replace('story StartCargo after PlanCargo, Store', 'story StartCargo after PlanCargo').replace('story FeedRight after FeedLeft', 'story FeedRight after StartCargo'));
     expect(violated(early)).toContain('StartsComplete/RightRequest');
     // Nothing is in the warehouse's record for the left side yet, so there is no place to send the robot to.
     expect(problems(early)).toContain('tells WarehouseRobot1 to transfer without saying from; nothing happens');
@@ -166,7 +166,7 @@ describe('furniture line: what else can go wrong', () => {
   });
 
   test('two parts go into one slot', () => {
-    expect(violated(shipped((s) => s.replace('TopStored by Warehouse from PartIn { part; slot: R1S1; }', 'TopStored by Warehouse from PartIn { part; slot: R1S2; }')))).toContain('OnePartPerSlot/R1S2');
+    expect(violated(shipped((s) => s.replace('(Top01, CAB600T, R1S1,', '(Top01, CAB600T, R1S2,')))).toContain('OnePartPerSlot/R1S2');
   });
 });
 
@@ -195,14 +195,14 @@ describe('stories that wait for a device', () => {
   });
 
   test('two stories that wait for the same belt: the one that began first is told first', () => {
-    const r = shipped((s) => s.replace('story StoreTop at 35s', 'story StoreTop at 25s'));
+    const r = shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 25s)'));
     expect(r.messages.filter((m) => m.type === 'Arrived' && m.from === 'rackFeed12')).toHaveLength(3);
     expect(status(r, 'CabinetShipment')).toBe('OnChariot');
   });
 
   test('a sensor that is silent: the story waits, and what follows it never starts', () => {
     const silent = shipped((s) => s.replace('emit Ready();', 'forall m in Entity where m.location == from: emit Ready();'));
-    expect(silent.stuck.map((x) => [x.story, x.held])).toEqual(expect.arrayContaining([['StoreLeft', expect.arrayContaining(['StartCargo', 'LayShield', 'MillLeft', 'StackLeft', 'MillRight', 'MillTop', 'Ship'])]]));
+    expect(silent.stuck.map((x) => [x.story, x.held])).toEqual(expect.arrayContaining([['Store[Left01]', expect.arrayContaining(['StartCargo', 'LayShield', 'MillLeft', 'StackLeft', 'MillRight', 'MillTop', 'Ship'])]]));
     expect(silent.hops.some((h) => h.thing === 'Shield01')).toBe(false);
     // A device that never says it at all is a mistake in the model.
     expect(shipped((s) => s.replace('emit Ready();', '')).model.problems.map((f) => f.detail)).toContain('Arm never says Ready; it says TransferDone, DeviceFailed');
@@ -224,14 +224,14 @@ describe('stories that wait for a device', () => {
 
 describe('what a module can know', () => {
   test('a module that sees only signals cannot look where a part is', () => {
-    const r = shipped((s) => s.replace('transfer(LeftStored.believedAt, upperFeed.entry)', 'transfer(Left01.location, upperFeed.entry)'));
+    const r = shipped((s) => s.replace('transfer(StoredPart[Left01].believedAt, upperFeed.entry)', 'transfer(Left01.location, upperFeed.entry)'));
     expect(problems(r)).toEqual(['reads Left01.location = R2S1, which is the world: a device tells it']);
   });
 
   test('a module cannot name what nobody told it about, nor quote another module\'s record', () => {
     const start = 'Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse';
-    expect(problems(shipped(without(/PartReserved\(LeftRequest/)))).toContain('names Left01, which nobody told Machining about');
-    expect(problems(shipped((s) => s.replace(start, start.replace('Left01', 'LeftStored.part'))))).toContain('reads LeftStored.part = Left01, which is Warehouse\'s: it is sent a copy, or asks');
+    expect(problems(shipped(without(/PartReserved\(request/)))).toContain('names Left01, which nobody told Machining about');
+    expect(problems(shipped((s) => s.replace(start, start.replace('Left01', 'StoredPart[Left01].part'))))).toContain('reads StoredPart[Left01].part = Left01, which is Warehouse\'s: it is sent a copy, or asks');
   });
 
   test('being sent a list of things is being told what is in them', () => {
@@ -248,7 +248,7 @@ describe('what a module can know', () => {
 
   test('the warehouse keeps its record from its own robots, not from the pallet robot', () => {
     const r = shipped();
-    expect(r.transitions.filter((t) => t.entity === 'LeftStored').map((t) => [t.from, t.to])).toEqual([['OnItsWay', 'Stored'], ['Stored', 'TakenOut']]);
+    expect(r.transitions.filter((t) => t.entity === 'StoredPart[Left01]').map((t) => [t.from, t.to])).toEqual([['OnItsWay', 'Stored'], ['Stored', 'TakenOut']]);
     expect([...r.usage.used.get('Shipping')!]).toEqual([]); // it needs nobody's data
   });
 });

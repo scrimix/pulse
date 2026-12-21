@@ -134,6 +134,7 @@ system FurnitureLine {
 
     // The warehouse's own record of a part: it sees no shelf, only what its robots report.
     entity StoredPart {
+      one per part;
       part: id Part;
       slot: id ShelfSlot;
       status: lifecycle;

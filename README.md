@@ -544,6 +544,7 @@ story CheckStock at 8h every 1h {
 
 - `at`: at a moment, and with `every` again and again.
 - `after`: when other stories are finished.
+- `for`: the same story for each item of a list, or for each pair: `story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }`. The run calls them `Store[Part1]` and `Store[Part2]`, and `after Store` waits for both. Inside a story, `for part in [Part1, Part2] { … }` repeats lines, one pass after the other.
 - A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.
 
 ## Data formation
@@ -579,6 +580,7 @@ These are questions of **ontology**: what exists, and what makes it that thing a
 
 - **Who makes it?** The supplier says that there is a new lamp, but the catalog makes the product.
 - **Is it still the same one?** When the price goes up, it's the same lamp, changed. It isn't a second lamp.
+- **What is there one of?** A warehouse has one record for each part it stores: `entity StoredPart { one per part; … }`. It needs no name of its own: it is `StoredPart[Part1]`, in stories and in rules. If the design makes a second one, the run reports it.
 - **The thing, or only which one?** A cart that adds up prices needs a copy of the products (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
 - **Does it exist by itself?** A cart's total is worked out from its items. It can't be set, only the items can.
 

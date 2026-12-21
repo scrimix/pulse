@@ -29,22 +29,22 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after Swap, StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedTop after FeedRight {
       Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(TopStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(TopStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Top01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
@@ -66,8 +66,8 @@ scenarios for "../furniture-line.pulse" {
       centralReturn -> Arrived(centralReturn.end) -> Warehouse
       // Still back from bringing the top.
       WarehouseRobot1 -> Ready() -> Warehouse
-      Warehouse -> transfer(centralReturn.end, LeftStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(centralReturn.end, LeftStored.slot) -> Warehouse
+      Warehouse -> transfer(centralReturn.end, StoredPart[Left01].slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, StoredPart[Left01].slot) -> Warehouse
       WarehouseRobot1 -> Ready() -> Warehouse
     }
 
@@ -86,8 +86,8 @@ scenarios for "../furniture-line.pulse" {
       PalletRobot1 -> TransferDone(upperCnc.end, centralReturn.entry) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
       centralReturn -> Arrived(centralReturn.end) -> Warehouse
-      Warehouse -> transfer(centralReturn.end, RightStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(centralReturn.end, RightStored.slot) -> Warehouse
+      Warehouse -> transfer(centralReturn.end, StoredPart[Right01].slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, StoredPart[Right01].slot) -> Warehouse
       WarehouseRobot1 -> Ready() -> Warehouse
     }
 
@@ -114,22 +114,22 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedTop after FeedRight {
       Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(TopStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(TopStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Top01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
@@ -161,8 +161,8 @@ scenarios for "../furniture-line.pulse" {
       PalletRobot1 -> TransferDone(upperCnc.end, centralReturn.entry) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
       centralReturn -> Arrived(centralReturn.end) -> Warehouse
-      Warehouse -> transfer(centralReturn.end, RightStored.slot) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(centralReturn.end, RightStored.slot) -> Warehouse
+      Warehouse -> transfer(centralReturn.end, StoredPart[Right01].slot) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(centralReturn.end, StoredPart[Right01].slot) -> Warehouse
       WarehouseRobot1 -> Ready() -> Warehouse
     }
 
@@ -223,16 +223,16 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(LeftStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(LeftStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     // Hole: who finishes this move after the restart.
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(RightStored.believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(RightStored.slot, upperFeed.entry) -> Warehouse
+      Warehouse -> transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
     }
 
     story MillLeft after StartCargo {

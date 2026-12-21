@@ -1,6 +1,7 @@
 // Pulse runtime: executes a model's world (device actions and physics) and a scenario's example
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
+import { keyed, keysIn } from '../language/keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
   fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, moduleItems, refersTo, type Model,
@@ -594,11 +595,13 @@ class Runtime {
     const { kind, name, by, from } = instance;
     const { model } = this;
     const maker = by !== undefined && model.modules.has(by) ? by : undefined;
-    this.schedule(time, { kind: 'new', label: `${kind} ${name}`, module: maker, device: maker ? undefined : by, line: instance.loc.line, file: telling.story.file }, () => {
+    const per = model.kinds.get(kind)?.per;
+    const called = per ? name : `${kind} ${name}`;
+    this.schedule(time, { kind: 'new', label: called, module: maker, device: maker ? undefined : by, line: instance.loc.line, file: telling.story.file }, () => {
       const event = this.current!;
       this.halfway = Boolean(line);
       if (this.state.has(name)) {
-        this.knowledgeViolations.push({ module: maker ?? name, rule: event.label, time: this.now, event: event.index, problems: [`${name} already exists`] });
+        this.knowledgeViolations.push({ module: maker ?? name, rule: event.label, time: this.now, event: event.index, problems: [`${name} already exists${per ? `: there is one ${kind} per ${per.join(', ')}` : ''}`] });
         return;
       }
       // What it is made of is as it is now.
@@ -610,8 +613,8 @@ class Runtime {
       if (by !== undefined) this.makers.set(name, by);
       for (const w of event.writes) if (w.entity === name) w.module = maker ?? this.ownerOf(kind, w.field);
       event.born = { name, kind, from, fields: fields.map((field) => ({ name: field.name, text: this.workedOut(name, field) })) };
-      event.label = `${kind} ${name}${fields.length ? ` { ${event.born.fields.map((field) => `${field.name}: ${field.text}`).join(', ')} }` : ''}${from ? ` from ${from.join(', ')}` : ''}`;
-      const rule = `new ${kind} ${name}`;
+      event.label = `${called}${fields.length ? ` { ${event.born.fields.map((field) => `${field.name}: ${field.text}`).join(', ')} }` : ''}${from ? ` from ${from.join(', ')}` : ''}`;
+      const rule = `new ${called}`;
       if (ctx) this.checkKnowledge(rule, ctx, []);
       for (const field of model.kinds.get(kind)?.fields ?? []) {
         if (field.init && !isCalculated(field) && !fields.some((f) => f.name === field.name)) this.checkFormula(name, field.name);
@@ -953,7 +956,7 @@ class Runtime {
       this.judgeTelling(from, to, type, payload, ctx, said || alone ? [] : problems, told);
       // Quoting a fact (`AskForPayment(AnnOrder, AnnOrder.total)`) tells it to who hears the line.
       line.values.forEach((value, k) => {
-        const [, id, field] = /^(\w+)\.(\w+)$/.exec(value.src) ?? [];
+        const [, id, field] = /^(\w+(?:\[.*\])?)\.(\w+)$/.exec(value.src) ?? [];
         if (id && this.state.has(id)) for (const party of to) this.told.set(`${party}|${id}.${field}`, payload[def?.fields[k]?.name ?? `value${k + 1}`]);
       });
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
@@ -1771,6 +1774,13 @@ class Runtime {
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
       case 'index': {
+        const per = e.target.k === 'name' && !env.vars.has(e.target.name) ? this.model.kinds.get(e.target.name)?.per : undefined;
+        if (per && e.target.k === 'name') {
+          // `StoredPart[r.part]`: that one, or none while there is no such thing.
+          const keys = keysIn(e.index).map((key) => this.eval(key, env));
+          const name = keyed(e.target.name, keys.map((key) => show(key)));
+          return keys.includes(null) || !env.view.state.has(name) ? null : this.resolve(name, env);
+        }
         const reads = env.ctx?.reads.length ?? 0;
         const target = this.eval(e.target, env);
         const read = env.ctx && e.target.k === 'member' && env.ctx.reads.length === reads + 1 ? env.ctx.reads[reads] : undefined;

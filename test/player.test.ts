@@ -94,7 +94,7 @@ describe('views for any model', () => {
     test('the state view shows the copy that is wrong, and keeps physical things with the world', () => {
       const el = { innerHTML: '' };
       renderState(run, el as HTMLElement, 112);
-      expect(el.innerHTML).toMatch(/class="[^"]*drift" title="LeftStored.believedAt"><span>R2S1<\/span> <small>modelled world: none/);
+      expect(el.innerHTML).toMatch(/class="[^"]*drift" title="StoredPart\[Left01\]\.believedAt"><span>R2S1<\/span> <small>modelled world: none/);
       expect(el.innerHTML.match(/<h3>The modelled world<\/h3>.*?<\/section>/s)![0]).toContain('Left01');
     });
   });

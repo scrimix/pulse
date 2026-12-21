@@ -5,6 +5,7 @@ import type {
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 import type { SourceLocation } from '../language/lexer.ts';
+import { placeKeys } from './keys.ts';
 import { checkBoundaries } from './boundaries.ts';
 import { checkUnits, measureKey, type Known } from './units.ts';
 
@@ -20,6 +21,8 @@ export interface Kind {
   carries?: string[] | 'many';
   /** A place that takes several things. */
   holds?: string[] | 'many';
+  /** `one per battery, quarter;`: the fields that say which one it is (`keys.ts`). */
+  per?: string[];
   fields: FieldDecl[];
   /** Nodes a device brings with it (`node entry at first(path);`). */
   nodes: DeviceNodeDecl[];
@@ -151,7 +154,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         break;
       case 'node': case 'device': case 'entity':
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, fields: decl.fields, nodes: decl.nodes,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, fields: decl.fields, nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), rules: decl.rules,
         });
         break;
@@ -180,6 +183,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   for (const kind of model.kinds.values()) if (kind.fields.some((f) => f.lifecycle) && !model.lifecycles.has(`${kind.name}.status`)) {
     model.problems.push({ kind: 'error', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
   }
+  placeKeys(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
   // `writes: Order, Parcel.status;`: each is an item of data, owned by the writer.
   const there = (name: string) => model.kinds.has(name.split('.')[0]);
@@ -250,6 +254,7 @@ function valueType(model: Model, value: Expr): TypeRef {
     return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'word' };
   }
   if (value.k === 'call' && ['now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
+  if (value.k === 'index' && value.target.k === 'name' && model.kinds.get(value.target.name)?.per) return { t: 'named', name: value.target.name };
   if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'word' };
   // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
   if (value.k === 'member') {
@@ -444,7 +449,13 @@ function resolveScenario(played: ScenarioFile, name: string | undefined, open: O
       stories: [...parent.stories, ...scenario.stories],
     };
   };
-  return resolve(chosen, played, undefined, new Set());
+  const scenario = resolve(chosen, played, undefined, new Set());
+  // `after Store`: after every `Store[…]`.
+  const named = (name: string) => {
+    const passes = scenario.stories.filter((story) => story.of === name).map((story) => story.name);
+    return passes.length ? passes : [name];
+  };
+  return { ...scenario, stories: scenario.stories.map((story) => ({ ...story, after: story.after.flatMap(named) })) };
 }
 
 // ------------------------------------------------------------------ types and knowledge coverage
@@ -806,6 +817,15 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
   }
   for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new') {
     report(lineOf(story, line.instance.loc), `${line.instance.name} would come into being again each time the story repeats`);
+  }
+  // The same line, unrolled from a `for`, makes the same name again.
+  const born = new Map<string, SourceLocation>();
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new') {
+    const { name, loc } = line.instance;
+    const before = born.get(name);
+    // Something with a key is a matter for the run: there is one of it, and the design makes a second.
+    if (!line.instance.keys && before?.line === loc.line && before.column === loc.column) report(lineOf(story, loc), `${name} would come into being again in each pass of the loop: its name has to come from the list`);
+    born.set(name, loc);
   }
   for (const story of model.scenario.stories) for (const other of story.after) {
     if (!model.scenario.stories.some((s) => s.name === other)) report(lineOf(story), `starts after ${other}, which is not a story`);
