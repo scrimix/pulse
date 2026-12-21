@@ -36,11 +36,11 @@ function rows(lines: SceneLine[], things: Set<string>, under: string, further: n
     const indent = text.search(/\S|$/);
     const key = `${under}${line}`;
     const scene = starts.get(line);
-    const row = `<div class="line${scene ? ' plays' : ''}" data-line="${line}" data-key="${key}" style="--in: ${further + indent + 4}ch"${scene ? ` title="Show or hide the lines of ${scene.name}"` : ''}>${' '.repeat(further + indent)}<span class="text">${highlight(text.slice(indent), things)}</span>`
+    const row = `<div class="line${scene ? ' plays' : ''}" data-line="${line}" data-key="${key}" style="--in: ${further + indent + 4}ch"${scene ? ` title="Show or hide its lines${scene.file ? `, from ${escape(scene.file.replace(/^.*\//, ''))}` : ''}"` : ''}>${' '.repeat(further + indent)}<span class="text">${highlight(text.slice(indent), things)}</span>`
       + `${scene ? `<span class="who">${escape(scene.who.join(', '))}</span>` : ''}\n</div>`;
     return row + plays.map((play) => {
       const from = lines.find((other) => other.line === play.line)!.text.search(/\S|$/);
-      return `<div class="scene" data-scene="${under}${play.line}" hidden><div class="from" style="--in: ${further + from + 2}ch">${escape(play.scene.name)}${play.scene.file ? `, ${escape(play.scene.file.replace(/^.*\//, ''))}` : ''}</div>${rows(play.scene.lines, things, `${under}${play.line}/`, further + from + 2)}</div>`;
+      return `<div class="scene" data-scene="${under}${play.line}" hidden>${rows(play.scene.lines, things, `${under}${play.line}/`, further + from + 2)}</div>`;
     }).join('');
   }).join('');
 }

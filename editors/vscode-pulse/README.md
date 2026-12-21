@@ -27,6 +27,8 @@ For grammar development, open this folder in VS Code and press **F5** to start a
 
 Ctrl+click (or F12) on a name opens where it is defined, also in another file: a scene in `play` or `import`, a message, a module, a thing, a story, or the file in `import … from` and `scenarios for`. A thing that a scene makes is defined where it is given to the scene. Fields are not found.
 
+Ctrl+click on the definition itself (or Shift+F12 on any of its names) lists where it is used, in all the `.pulse` files of the workspace.
+
 ## Formatting
 
 **Format Document** (Shift+Alt+F) and format-on-save use the repository formatter (`src/language/format.ts`), copied with the shared lexer into `out/format.js` by `node build.mjs` during packaging. Rebuild and reinstall after changing the formatter. On a syntax error the file is left unchanged and the reason appears in the status bar.

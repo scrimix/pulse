@@ -1,4 +1,4 @@
-// Where a name in a Pulse file is defined, in this file or another: for ctrl+click in VS Code. It reads the words only, so it
+// Where a name in a Pulse file is defined, in this file or another, and where else it is used: for ctrl+click in VS Code. It reads the words only, so it
 // also works while a file is being typed.
 
 import { seenFrom } from './files.ts';
@@ -25,16 +25,36 @@ export function definitionAt(file: string, line: number, column: number, read: (
   return param ? at(file, param) : find(token.text, file, k, read, new Set());
 }
 
+/** Every place that names the same thing as the one at this place, its definition too. `files`: where to look. */
+export function referencesTo(file: string, line: number, column: number, files: string[], read: (file: string) => string | undefined): Definition[] {
+  const target = definitionAt(file, line, column, read);
+  const name = target && wordsOf(target.file, read).find((t) => t.line === target.line && t.column === target.column)?.text;
+  if (!target || !target.length || !name) return [];
+  return [...new Set([file, target.file, ...files])].flatMap((other) => wordsOf(other, read).filter((t) => t.kind === 'name' && t.text === name).flatMap((t) => {
+    const found = definitionAt(other, t.line, t.column, read);
+    return found && found.file === target.file && found.line === target.line && found.column === target.column ? [at(other, t)] : [];
+  }));
+}
+
 /** Looks in the file itself, then in what it imports, then in the system and its layout. */
 function find(name: string, file: string, from: number | undefined, read: (file: string) => string | undefined, seen: Set<string>): Definition | undefined {
   if (seen.has(file)) return undefined;
   seen.add(file);
   const tokens = wordsOf(file, read);
   const here = declaredAt(tokens, name);
-  // Two scenarios of a file can each have their own Ann.
-  const near = from === undefined ? undefined : here.find((k) => scenarioOf(tokens, k) === scenarioOf(tokens, from));
-  const best = near ?? here[0];
-  if (best !== undefined) return at(file, tokens[best]);
+  // Two scenarios of a file can each have their own Ann: it is the one of this scenario, or of the one it extends.
+  let scenario = from === undefined ? -1 : scenarioOf(tokens, from);
+  let imported = false;
+  for (const passed = new Set<number>(); scenario >= 0 && !passed.has(scenario);) {
+    const near = here.find((k) => scenarioOf(tokens, k) === scenario);
+    if (near !== undefined) return at(file, tokens[near]);
+    passed.add(scenario);
+    if (!isWord(tokens[scenario + 2], 'extends')) break;
+    const base = tokens[scenario + 3]?.text;
+    scenario = tokens.findIndex((t, k) => isWord(t, 'scenario') && tokens[k + 1]?.text === base);
+    imported = scenario < 0;
+  }
+  if (here.length && !imported) return at(file, tokens[here[0]]);
   const others = tokens.flatMap((t, k) => (t.kind === 'string' && isWord(tokens[k - 1], 'from', 'for') ? [seenFrom(file, t.text.slice(1, -1))] : []));
   if (/\.layout\.pulse$/.test(file)) others.push(file.replace(/\.layout\.pulse$/, '.pulse'));
   else if (isWord(tokens[0], 'system')) others.push(file.replace(/\.pulse$/, '.layout.pulse'));
@@ -42,7 +62,7 @@ function find(name: string, file: string, from: number | undefined, read: (file:
     const found = find(name, other, undefined, read, seen);
     if (found) return found;
   }
-  return undefined;
+  return here.length ? at(file, tokens[here[0]]) : undefined;
 }
 
 /** Where the file declares the name: `message PlaceOrder`, `Customer Ann;`, `new Cart AnnCart by …`, or a thing given to the scene that makes it. */
@@ -85,8 +105,16 @@ function scenarioOf(tokens: Token[], k: number): number {
   return k;
 }
 
+/** The words of each file as it was read last. */
+const readBefore = new Map<string, { text: string; words: Token[] }>();
 function wordsOf(file: string, read: (file: string) => string | undefined): Token[] {
-  try { return lex(read(file) ?? '').filter((token) => token.kind !== 'comment'); } catch { return []; }
+  const text = read(file) ?? '';
+  const before = readBefore.get(file);
+  if (before?.text === text) return before.words;
+  let words: Token[] = [];
+  try { words = lex(text).filter((token) => token.kind !== 'comment'); } catch { /* It is being typed. */ }
+  readBefore.set(file, { text, words });
+  return words;
 }
 const at = (file: string, { line, column, text }: Token): Definition => ({ file, line, column, length: text.length });
 const isWord = (token: Token | undefined, ...words: string[]) => token?.kind === 'name' && words.includes(token.text);

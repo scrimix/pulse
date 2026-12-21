@@ -1,6 +1,6 @@
 // Ctrl+click in VS Code: from a name to where it is defined.
 import { expect, test } from 'vitest';
-import { definitionAt } from '../src/language/definitions';
+import { definitionAt, referencesTo } from '../src/language/definitions';
 import { modelFiles } from './helpers';
 
 const root = '../src/models/';
@@ -36,6 +36,33 @@ test('things are where they are made, or given to the scene that makes them; sto
   expect(click(cabinet, 'extends PartsAreStored', 'PartsAreStored')).toBe('parts-are-stored.pulse: scenario PartsAreStored {');
   expect(click(cabinet, 'after StartCargo', 'StartCargo')).toMatch(/^parts-are-stored.pulse: story StartCargo /);
   expect(click(cabinet, 'WarehouseRobot1', 'WarehouseRobot1')).toMatch(/^furniture-line.layout.pulse: Arm WarehouseRobot1/);
+});
+
+test('from where it is defined, to every place that uses it', () => {
+  const used = (file: string, line: string, word: string) => {
+    const lines = modelFiles[root + file].split('\n');
+    const n = lines.findIndex((l) => l.includes(line));
+    return referencesTo(root + file, n + 1, lines[n].indexOf(word) + 1, Object.keys(modelFiles), (path) => modelFiles[path])
+      .map((r) => `${r.file.replace(/^.*\//, '')}: ${modelFiles[r.file].split('\n')[r.line - 1].trim()}`);
+  };
+  expect(used(lamp, 'new Cart BenCart', 'BenCart')).toEqual(['last-lamp.pulse: new Cart BenCart by Ben { items: [Lamp]; }', 'last-lamp.pulse: Ben -> PlaceOrder(BenCart, "Ben\'s home") -> Checkout']);
+  expect(used('shop/scenarios/scenes.pulse', 'scene PrepareOrder', 'PrepareOrder').filter((l) => l.includes('play'))).toHaveLength(4);
+  // Another file has a Ben of its own.
+  expect(new Set(used(lamp, 'Customer Ben;', 'Ben').map((l) => l.split(':')[0]))).toEqual(new Set(['last-lamp.pulse']));
+  const ofProduct = used('shop/shop.pulse', 'entity Product', 'Product');
+  expect(ofProduct).toContain('shop.pulse: entity Product { description: Text; price: EUR; }');
+  expect(ofProduct.some((l) => l.startsWith('ann-buys.pulse: new Product Lamp'))).toBe(true);
+});
+
+test('a thing of the same name in another scenario of the file is another thing', () => {
+  const text = `scenarios for "x.pulse" {
+  scenario A { Person Ann; }
+  scenario B { Person Ann; }
+  scenario C extends B { story S at 1s { Ann -> Hi() -> Ann } }
+}`;
+  const read = (file: string) => (file === 's.pulse' ? text : undefined);
+  expect(definitionAt('s.pulse', 4, 43, read)?.line).toBe(3);
+  expect(referencesTo('s.pulse', 3, 24, [], read).map((r) => r.line)).toEqual([3, 4, 4]);
 });
 
 test('a field leads nowhere, and neither does a name that is not defined', () => {

@@ -153,8 +153,8 @@ svg { width: 100%; height: auto; display: block; }
 .code .line.plays.open::after { content: '▾'; }
 .code .who { margin-left: 2ch; color: #5c606a; }
 .code .line.open .who { display: none; }
-.code .scene { background: #1b1e24; box-shadow: inset 2px 0 var(--amber); }
-.code .from { padding-left: calc(58px + var(--in)); color: #5c606a; font-size: 11px; }
+.code .scene { margin: 1px 0; padding: 4px 0; background: #1b1e24; box-shadow: inset 2px 0 var(--amber); }
+.code .scene[hidden] { display: none; }
 figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 
 /* Knowledge tab. */

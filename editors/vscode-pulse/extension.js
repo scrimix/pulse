@@ -1,7 +1,7 @@
 'use strict';
 const { existsSync, readFileSync } = require('node:fs');
 const vscode = require('vscode');
-const { formatPulse, PulseFormatError, COLOURS, coloured, definitionAt } = require('./out/format.js');
+const { formatPulse, PulseFormatError, COLOURS, coloured, definitionAt, referencesTo } = require('./out/format.js');
 
 // Every word gets its colour from the rule the Pulse player uses; the grammar only colours a file until this has run.
 const kinds = Object.keys(COLOURS);
@@ -17,21 +17,36 @@ const colours = {
   },
 };
 
-// Ctrl+click on a name. A file that is open is read as it stands in the editor, saved or not.
+// Ctrl+click on a name goes to its definition, and on the definition itself VS Code shows where it is used.
+const pathOf = (uri) => uri.fsPath.replaceAll('\\', '/');
+/** Reads files for one question, each once. A file that is open is read as it stands in the editor, saved or not. */
+function reader() {
+  const texts = new Map(vscode.workspace.textDocuments.map((open) => [pathOf(open.uri), open.getText()]));
+  return (file) => {
+    if (!texts.has(file)) texts.set(file, existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+    return texts.get(file);
+  };
+}
+const locationOf = ({ file, line, column, length }) => {
+  const start = new vscode.Position(line - 1, column - 1);
+  return new vscode.Location(vscode.Uri.file(file), new vscode.Range(start, start.translate(0, length)));
+};
 const definitions = {
   provideDefinition(document, position) {
-    const pathOf = (uri) => uri.fsPath.replaceAll('\\', '/');
-    const read = (file) => vscode.workspace.textDocuments.find((open) => pathOf(open.uri) === file)?.getText()
-      ?? (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
-    const found = definitionAt(pathOf(document.uri), position.line + 1, position.character + 1, read);
-    if (!found) return undefined;
-    const start = new vscode.Position(found.line - 1, found.column - 1);
-    return new vscode.Location(vscode.Uri.file(found.file), new vscode.Range(start, start.translate(0, found.length)));
+    const found = definitionAt(pathOf(document.uri), position.line + 1, position.character + 1, reader());
+    return found && locationOf(found);
+  },
+};
+const references = {
+  async provideReferences(document, position) {
+    const files = (await vscode.workspace.findFiles('**/*.pulse', '**/node_modules/**')).map(pathOf);
+    return referencesTo(pathOf(document.uri), position.line + 1, position.character + 1, files, reader()).map(locationOf);
   },
 };
 
 function activate(context) {
   context.subscriptions.push(vscode.languages.registerDefinitionProvider('pulse', definitions));
+  context.subscriptions.push(vscode.languages.registerReferenceProvider('pulse', references));
   context.subscriptions.push(vscode.languages.registerDocumentSemanticTokensProvider('pulse', colours, legend));
   context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider('pulse', {
     provideDocumentFormattingEdits(document) {
