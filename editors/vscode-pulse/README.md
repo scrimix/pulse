@@ -3,7 +3,8 @@
 Registers `.pulse` files (system, layout and scenario files) as the Pulse language and highlights:
 
 - declarations (`entity`, `node`, `device`, `knowledge`, `module`, `message`, `constraint`, `scenario … extends …`, `action`) with their names
-- stories (`Ann -> PlaceOrder(AnnCart) -> Checkout`), `$bindings`, durations (`50ms`, `1.2s`, `4h`)
+- stories (`Ann -> PlaceOrder(AnnCart) -> Checkout`), `$bindings`, durations (`50ms`, `1.2s`, `4h`), moments and intervals (`12:45`, `12:53..13:20`)
+- loops (`for (part, start) in [(Left01, 5s), (Right01, 35s)]`), with the things they make, and things known by a key (`Command[North, 12:45]`)
 - formulas: `forall`, `exists`, `let … in`, `for 30d`, logic, comparisons (`~=`), calls, member access
 - PascalCase names (kinds, modules, messages, instances) vs lowercase (fields, nodes, symbols)
 

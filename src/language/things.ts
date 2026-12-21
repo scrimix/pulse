@@ -1,6 +1,51 @@
 // Which names in a file are things of the world (Mia, Lamp, BigBattery): for colouring, here and in VS Code.
 
-/** Declared as `Customer Ann;`, `new Product Lamp by …` or `Arm WarehouseRobot1 { … }`. Other capitalised names are modules, types and messages. */
+/**
+ * Declared as `Customer Ann;`, `new Product Lamp by …` or `Arm WarehouseRobot1 { … }`, or named in the list of a loop
+ * that makes them (`for part in [Left01, Right01] { new Part part … }`). Other capitalised names are modules, types and messages.
+ */
 export function thingsIn(text: string): Set<string> {
-  return new Set([...text.matchAll(/^\s*(?:new\s+)?[A-Z]\w*\s+([A-Z]\w*)(?=\s*(?:[{;]|(?:at|in|by)\b))/gm)].map((m) => m[1]));
+  const code = text.replace(/\/\/.*/g, '');
+  return new Set([...declared(code)].filter((name) => /^[A-Z]/.test(name)).concat(inLoops(code)));
+}
+
+const declared = (code: string): Set<string> =>
+  new Set([...code.matchAll(/(?:^|[{;}])\s*(?:new\s+)?[A-Z]\w*\s+([A-Za-z]\w*)(?=\s*(?:[{;]|(?:at|in|by)\b))/gm)].map((m) => m[1]));
+
+/** The names in the lists of loops, where the loop makes a thing with that name. */
+function inLoops(code: string): string[] {
+  return [...code.matchAll(/\bfor\s+(\w+|\([^()]*\))[^[\]{}();]*?\bin\s*(?=\[)/g)].flatMap((loop) => {
+    const list = inside(code, loop.index + loop[0].length);
+    const body = list && inside(code, code.indexOf('{', list.end));
+    if (!body) return [];
+    const made = declared(body.text);
+    const variables = loop[1].replace(/[()]/g, '').split(',').map((v) => v.split(':')[0].trim());
+    return items(list.text).flatMap((item) => {
+      const values = variables.length > 1 ? items(item.replace(/^\(|\)$/g, '')) : [item];
+      return values.filter((value, k) => made.has(variables[k]) && /^[A-Z]\w*$/.test(value));
+    });
+  });
+}
+
+/** What is between the bracket at `open` and the one that closes it; nothing while it is still being typed. */
+function inside(code: string, open: number): { text: string; end: number } | undefined {
+  if (open < 0) return undefined;
+  for (let k = open, depth = 0; k < code.length; k++) {
+    if ('([{'.includes(code[k])) depth++;
+    if (')]}'.includes(code[k]) && --depth === 0) return { text: code.slice(open + 1, k), end: k + 1 };
+  }
+  return undefined;
+}
+
+/** The parts between the commas, but not the commas inside brackets. */
+function items(list: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const c of list) {
+    if ('([{'.includes(c)) depth++;
+    if (')]}'.includes(c)) depth--;
+    if (c === ',' && depth === 0) parts.push('');
+    else parts[parts.length - 1] += c;
+  }
+  return parts.map((part) => part.trim()).filter((part) => part !== '');
 }

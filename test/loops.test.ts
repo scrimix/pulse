@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
+import { coloured } from '../src/language/colours';
 import { formatPulse } from '../src/language/format';
 import { parseScenarios } from '../src/language/parser';
 
@@ -120,4 +121,16 @@ test('formatting a loop changes only whitespace, twice the same', () => {
   expect(once.replace(/\s/g, '')).toBe(text.replace(/\s/g, ''));
   expect(formatPulse(once)).toBe(once);
   expect(once).toContain('    story Asks for (person, start) in [(Ben, 10min), (Ann, 5s)] at start {\n      for price in [1, 2] { Bank -> Ask(person, price) -> Shop }\n    }');
+});
+
+describe('colours', () => {
+  const colourOf = (code: string, word: string) => coloured(code).find((c) => c.text === word)?.colour;
+  test('a name in the list is a thing where the loop makes one of it', () => {
+    const code = 'story Store for (part, article) in [\n  (Left01, Door), // (Old01, Door)\n  (Right01, Side)\n] at 5s { new Part part by Shop { article: article; } }';
+    expect(['Left01', 'Right01', 'Door', 'Side', 'Part', 'Shop'].map((word) => colourOf(code, word))).toEqual(['thing', 'thing', 'type', 'type', 'type', 'type']);
+    expect(colourOf('for name in [Ann, Ben] { Person name; }', 'Ben')).toBe('thing');
+  });
+  test('a loop that is still being typed is coloured too', () => {
+    for (const code of ['for part in [Left01', 'for part in [Left01]', 'for part in [Left01] { new Part part']) expect(colourOf(code, 'Left01')).toBe('type');
+  });
 });

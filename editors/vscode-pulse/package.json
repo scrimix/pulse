@@ -2,7 +2,7 @@
   "name": "pulse-language",
   "displayName": "Pulse Language",
   "description": "Syntax highlighting and formatting for Pulse system and scenario files",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "pulse-local",
   "engines": {
     "vscode": "^1.85.0"
