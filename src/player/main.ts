@@ -1,7 +1,7 @@
 // Player: replays a finished run. The runtime does not know the player exists.
 
 import { fmt } from './time.ts';
-import { knownIssues, silencedGroups, staleText } from '../core/report.ts';
+import { knownIssues, silencedGroups, staleText, startText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
 import { codeFiles, codeLines, sceneLines, type CodeFile } from './code.ts';
@@ -151,6 +151,7 @@ function renderTrace() {
   $('count').textContent = String(run.events.length);
   $('tab-trace').innerHTML = run.events.map((e) => {
     const flags = [
+      ...(e.index ? [] : run.model.startsWith).map((x) => `<div class="muted">different at the start: ${esc(startText(x))}</div>`),
       ...(e.index ? [] : run.model.problems).map((f) => `<div class="${f.kind === 'error' ? 'bad">⚠' : 'odd">?'} ${esc(f.subject)}: ${esc(f.detail)}</div>`),
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${esc(v.detail)}</div>`),
       ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),

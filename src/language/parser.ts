@@ -2,7 +2,7 @@
 
 import type {
   ActionDecl, BinaryOp, Change, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
+  DeviceNodeDecl, Rule, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
@@ -873,10 +873,41 @@ class Parser {
         this.punct(';');
       } else if (this.isW('story') && this.peek()?.kind === 'name' && (this.isW('at', 2) || this.isW('after', 2) || this.isW('for', 2))) {
         scenario.stories.push(...this.story());
-      } else scenario.instances.push(...this.things());
+      } else if (this.isW('start') && this.isP('{', 1)) {
+        if (scenario.start) this.fail('there is one start { … } in a scenario');
+        this.i++;
+        scenario.start = this.startChanges();
+      } else if (this.isW('change')) this.fail('what is different at the start is written start { change … { … } }, and what changes later in a story');
+      else scenario.instances.push(...this.things());
     }
     this.punct('}');
     return scenario;
+  }
+
+  /** `{ change Bess { charge: 1.5; } }`, with `for` too. */
+  private startChanges(): StartChange[] {
+    const all: StartChange[] = [];
+    this.punct('{');
+    while (!this.isP('}')) {
+      if (this.optW('for')) {
+        const passes = this.passes();
+        const start = this.i;
+        this.skipBlock();
+        for (const pass of passes) all.push(...this.inPass(start, pass, (parser) => parser.startChanges()));
+        continue;
+      }
+      const loc = this.loc();
+      if (!this.isW('change')) this.fail(`at the start something that is there is different: change Lamp { price: 60; }, not ${this.describe()}`);
+      this.i++;
+      const name = this.thing();
+      if (this.isW('by') || this.isW('from')) this.fail(`nobody does it: ${name} is like that from the start`);
+      const change: StartChange = { name, ...(this.optW('in') && { in: this.postfix() }), fields: [], loc };
+      if (!(change.in && this.optP(';'))) change.fields = this.recordFields();
+      if (!change.in && !change.fields.length) this.fail(`say what is different: change ${name} { field: value; }`);
+      all.push(change);
+    }
+    this.punct('}');
+    return all;
   }
 
   /** One thing that is there from the start, or with `for` one for each item of a list. */

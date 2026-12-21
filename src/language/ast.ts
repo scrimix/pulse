@@ -160,6 +160,9 @@ export type StoryLine =
  */
 export interface Story { name: string; of?: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
 
+/** `start { change Bess { charge: 1.5; } }`: what is different from the start on, for something that is declared elsewhere. `in`: its place. */
+export interface StartChange { name: string; in?: Expr; fields: { name: string; value: Expr }[]; loc: SourceLocation; /** As for a story. */ file?: string }
+
 export interface Scenario {
   name: string;
   extends?: string;
@@ -168,6 +171,7 @@ export interface Scenario {
   doc: string;
   until?: Expr;
   instances: Instance[];
+  start?: StartChange[];
   stories: Story[];
 }
 

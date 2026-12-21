@@ -100,6 +100,8 @@ export interface Model {
   keyFields: Set<string>;
   /** Things the stories bring into being, by name → kind. Until created, the name is none. */
   created: Map<string, string>;
+  /** What the scenario says is different at the start (`start { change … }`), as written: the value and the one it replaces, if it had one. */
+  startsWith: { name: string; field: string; value: string; was?: string }[];
   /** Layout and scenario instances, in declaration order (layout first). */
   instances: Instance[];
   /** The layout's logical map (unresolved; the runtime resolves names to nodes and devices). */
@@ -135,7 +137,8 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     lifecycles: new Map(),
     keyFields: new Set(),
     created: new Map(),
-    instances: [...layout.instances, ...scenario.instances],
+    instances: [...layout.instances, ...scenario.instances].map((instance) => ({ ...instance })),
+    startsWith: [],
     edges: layout.edges ?? [],
     nodeGroups: layout.groups ?? [],
     places: new Map(layout.places.map((p) => [p.name, p.at])),
@@ -184,6 +187,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   for (const kind of model.kinds.values()) if (kind.fields.some((f) => f.lifecycle) && !model.lifecycles.has(`${kind.name}.status`)) {
     model.problems.push({ kind: 'error', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
   }
+  changeStart(model);
   placeKeys(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
   // `writes: Order, Parcel.status;`: each is an item of data, owned by the writer.
@@ -441,7 +445,7 @@ function resolveScenario(played: ScenarioFile, name: string | undefined, open: O
   if (!chosen) throw new Error(`unknown scenario ${name}; known: ${played.scenarios.map((scenario) => scenario.name).join(', ')}`);
   // `path`: the file the scenario is in, when it is not the one that is played.
   const resolve = (written: Scenario, file: ScenarioFile, path: string | undefined, seen: Set<string>): Scenario => {
-    const scenario = path ? { ...written, stories: written.stories.map((story) => ({ ...story, file: path })) } : written;
+    const scenario = path ? { ...written, stories: written.stories.map((story) => ({ ...story, file: path })), start: written.start?.map((change) => ({ ...change, file: path })) } : written;
     if (!scenario.extends) return scenario;
     const key = `${path ?? ''} ${scenario.name}`;
     if (seen.has(key)) throw new Error(`scenario ${scenario.name} extends itself`);
@@ -449,21 +453,15 @@ function resolveScenario(played: ScenarioFile, name: string | undefined, open: O
     const base = other.file.scenarios.find((s) => s.name === scenario.extends);
     if (!base) throw new Error(`scenario ${scenario.name} extends unknown ${scenario.extends}${scenario.from ? ` from ${scenario.from}` : ''}`);
     const parent = resolve(base, other.file, other.path, new Set([...seen, key]));
-    // A variation can start from another state: an instance it declares under a name the base
-    // already has replaces the base's (same kind), in the base's place.
-    const own = new Map(scenario.instances.map((instance) => [instance.name, instance]));
-    for (const instance of parent.instances) {
-      const replacement = own.get(instance.name);
-      if (replacement && replacement.kind !== instance.kind) {
-        throw new Error(`scenario ${scenario.name}: ${instance.name} is a ${instance.kind} in ${parent.name}, not a ${replacement.kind}`);
-      }
+    // Something of the base is changed at the start, and not declared again: the reader could not tell the two apart.
+    for (const { name } of scenario.instances) if (parent.instances.some((instance) => instance.name === name)) {
+      throw new Error(`scenario ${scenario.name}: ${name} is already there in ${parent.name}. Say what is different: start { change ${name} { … } }`);
     }
-    const replaced = parent.instances.map((instance) => own.get(instance.name) ?? instance);
-    const added = scenario.instances.filter((instance) => !parent.instances.some((p) => p.name === instance.name));
     return {
       ...scenario,
       until: scenario.until ?? parent.until,
-      instances: [...replaced, ...added],
+      instances: [...parent.instances, ...scenario.instances],
+      start: [...(parent.start ?? []), ...(scenario.start ?? [])],
       stories: [...parent.stories, ...scenario.stories],
     };
   };
@@ -474,6 +472,44 @@ function resolveScenario(played: ScenarioFile, name: string | undefined, open: O
     return passes.length ? passes : [name];
   };
   return { ...scenario, stories: scenario.stories.map((story) => ({ ...story, after: story.after.flatMap(named) })) };
+}
+
+/** `self.price / 2` in a change is half of what it was: the value that was given stands in the place of `self.price`. */
+function withOld(value: Expr, old: Map<string, Expr>): Expr {
+  const put = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(put);
+    if (typeof node !== 'object' || node === null) return node;
+    const e = node as Expr;
+    if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self' && old.has(e.field)) return old.get(e.field)!;
+    return Object.fromEntries(Object.entries(node).map(([key, part]) => [key, put(part)]));
+  };
+  return put(value) as Expr;
+}
+
+/** Puts what is different at the start into the things that are there. Everything that is worked out from them follows. */
+function changeStart(model: Model): void {
+  const { scenario } = model;
+  for (const change of scenario.start ?? []) {
+    const instance = model.instances.find(({ name }) => name === change.name);
+    if (!instance) {
+      model.problems.push({ kind: 'error', subject: `start, ${change.file ? `${change.file} ` : ''}line ${change.loc.line}`, detail: `changes ${change.name}, but no such thing is there from the start` });
+      continue;
+    }
+    const say = (field: string, value: Expr, was?: Expr) => {
+      const before = model.startsWith.findIndex((x) => x.name === change.name && x.field === field);
+      if (before >= 0) model.startsWith.splice(before, 1);
+      model.startsWith.push({ name: change.name, field, value: value.src, ...(was && { was: was.src }) });
+    };
+    if (change.in) { say('location', change.in, instance.in); instance.in = change.in; }
+    // All are worked out from what was there, before any is given.
+    const old = new Map(instance.fields.map((field) => [field.name, field.value]));
+    for (const { name, value: written } of change.fields) {
+      const value = withOld(written, old);
+      say(name, value, instance.fields.find((field) => field.name === name)?.value);
+      const given = instance.fields.some((field) => field.name === name);
+      instance.fields = given ? instance.fields.map((field) => (field.name === name ? { name, value } : field)) : [...instance.fields, { name, value }];
+    }
+  }
 }
 
 // ------------------------------------------------------------------ types and knowledge coverage
@@ -636,6 +672,10 @@ export function issueFor(model: Model, reader: string, readerKind: string | unde
 /** A calculated field is worked out; nobody gives it a value. */
 function checkCalculated(model: Model, report: (subject: string, detail: string) => void): void {
   const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
+  // In a story, the line itself is reported.
+  for (const { name, kind, fields } of model.instances) for (const field of fields) {
+    if (model.kinds.has(kind) && !fieldType(model, kind, field.name)) report(name, `${kind} has no ${field.name}`);
+  }
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
     if (field && isCalculated(field)) report(`${instance.name}.${given.name}`, `is calculated (${field.init!.src}); it cannot be given`);

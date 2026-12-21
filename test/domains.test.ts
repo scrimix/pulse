@@ -229,10 +229,10 @@ $&`));
     expect(JSON.stringify(r.events)).toBe(JSON.stringify(again.events));
   });
 
-  test('a variation can start from another state: its instance replaces the base\'s', () => {
+  test('a variation can start from another state, and says only what is different', () => {
     const r = runFile(file, 'StartsAlmostFull', (text) => (text.includes('scenarios for') ? text.replace(/\}\s*$/, `
   scenario StartsAlmostFull extends SummerDayGoesWrong {
-    Battery BigBattery { capacity: 6; charge: 3.5; canGive: 3; }
+    start { change BigBattery { charge: 3.5; } }
   }
 }`) : text));
     // Full after an hour, an hour before it was told to stop.

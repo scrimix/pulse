@@ -256,7 +256,18 @@ scenarios for "../shop.pulse" {
 - Lines follow each other one second apart; stories run side by side on one clock. Story lines need no `;`. Several receivers: `A -> M(x) -> B, C`.
 - The same lines for several things are a loop, inside a story too: `for (order, filled) in [(FirstOrder, 1), (SecondOrder, 2)] { Market -> OrderFilled(order, filled) -> Trader }`. `for q: Quarter in 12:00..13:00` goes through the quarters of an interval, `(q: Quarter, power) in [(12:00, 2), …]` through pairs; `story Measured for q: Quarter in 12:00..13:00 at q.end` is told when each one ends. Outside the stories `for` declares what is there from the start. The passes follow each other; stories with `for` run side by side, each from its own start. The list is written out, with the values that differ, and the run shows every line as if written by hand. A new thing takes its name or its key from the list. Stories that differ in what happens, not only in names and values, stay separate.
 - `new` and `change` in a story are steps of their own, judged together with the message after it. Outside the stories it is there from the start: right for people and equipment, not for orders.
-- Values fill the message's fields in their order, or by name: `SupplyDelivered(Lamp, 10)`, `SupplyDelivered(quantity: 10, product: Lamp)`. A variation can replace an instance of its base by declaring one with the same name and kind, and can set another horizon.
+- Values fill the message's fields in their order, or by name: `SupplyDelivered(Lamp, 10)`, `SupplyDelivered(quantity: 10, product: Lamp)`. A variation can set another horizon, and says what is different at the start, and nothing else, in a `start` block:
+
+  ```pulse
+  scenario TheBatteryIsAlmostEmpty extends SetUp {
+    start {
+      change Bess { charge: 1.5; }                       // the rest of Bess is as in SetUp
+      change Right01 in R2S1;                            // starts in another place
+    }
+  }
+  ```
+
+  It holds before any story begins. Nobody does it, so there is no `by`. `charge: self.charge / 2` is half of what it was. What is worked out from the value follows, so let things that must agree refer to each other (`socEnd: Bess.charge`). The run lists what is different, with what it was.
 - Keep one rich case through every module, then a few failures, in files whose names say what goes right or wrong. A small cast whose habits say what will happen (Ben is always late).
 
 The run reports lines that do not fit their message type, messages that arrive in the wrong state, senders that name something nobody told them about, and values that contradict the record.

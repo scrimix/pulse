@@ -1,6 +1,6 @@
 // Text reports of a run: trace, violations, and the module × knowledge matrix.
 
-import { isSubtype, itemFor, moduleItems, mustKnow, type IssueDef } from './model.ts';
+import { isSubtype, itemFor, moduleItems, mustKnow, type IssueDef, type Model } from './model.ts';
 import type { Run, Silenced } from './runtime.ts';
 import { showField } from './units.ts';
 import { show, type Value } from './values.ts';
@@ -143,11 +143,15 @@ export const staleText = (run: Run, c: Run['staleCopies'][number]['copies'][numb
   return `${c.holder ? `${c.holder} has ` : ''}${c.thing}.${c.field} ${c.copied}, copied at ${at(c.at)}; ${changed}`;
 };
 
+/** `Bess.charge is 1.5, was 4`. */
+export const startText = ({ name, field, value, was }: Model['startsWith'][number]): string => `${name}.${field} is ${value}, ${was === undefined ? 'was not given' : `was ${was}`}`;
+
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
   const { model } = run;
   out.push(`${model.name} · scenario ${model.scenario.name} · until ${run.until}s`);
   if (model.scenario.doc) out.push(model.scenario.doc);
+  if (model.startsWith.length) out.push('', 'Different at the start', ...model.startsWith.map((x) => `  ${startText(x)}`));
   const errors = model.problems.filter((p) => p.kind === 'error');
   const before = model.problems.filter((p) => p.kind !== 'error');
   if (errors.length) {

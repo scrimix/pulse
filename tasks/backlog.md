@@ -33,7 +33,6 @@ Only if design sessions show a need; each adds constructs, and constructs are ma
 - "Layout" is a floor word; without geometry it is the installed base and its partitions.
 - A story that waits for whichever comes first, or gives up after a time.
 - **Composing stories. Decision:** a story that starts in the middle of another (today only `after` whole ones), several that run at the same time within a larger behaviour, and what happens "on" something. A played scene is a named moment in a story, so `story Audit after BenCannotPay.PrepareOrder` could start there and still say what it follows. Stories that start on a message were rejected: the cause is somewhere else. Waits for a real example.
-- **`start { … }`:** a variation that says which values differ at the start (`change Bess { charge: 1.5; }`), instead of declaring the whole thing again.
 
 ## Code
 

@@ -146,6 +146,14 @@
           }
         },
         {
+          "match": "^\\s*(start)\\s*(?=\\{)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.pulse"
+            }
+          }
+        },
+        {
           "match": "^\\s*(import)\\b",
           "captures": {
             "1": {
