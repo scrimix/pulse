@@ -92,8 +92,7 @@ system Shop {
 
     entity Stock {
       product: id Product;
-      // One entry per delivery.
-      supplied: list of Number;
+      supplied: Number;
       held: Number =
         sum(p in Packing where p.status == Held: count(x in p.items where x == product));
       // What came back stays here: it is not for sale again.
@@ -101,7 +100,7 @@ system Shop {
         p in Packing where p.status in [Confirmed, Packed, HandedOver]:
           count(x in p.items where x == product)
       );
-      left: Number = sum(supplied) - held - confirmed;
+      left: Number = supplied - held - confirmed;
       availability: Availability =
         if left <= 0 then NoneLeft else if left < 3 then FewLeft else InStock;
     }

@@ -109,7 +109,7 @@ The rules that the rest follows from:
 - **Everything is a copy or an id.** A field of a whole thing (`cart: Cart`, `items: list of Product`) holds a copy, made when the field is set. It belongs to its holder, can be read at any time, and is old once the original changes. `order: id Order` says only which one. To know what is in it, ask the owner in a message. Things of the world (devices, nodes, whatever is `located`) are not copied: a field that names one points at it.
 - **Whoever makes a thing owns it, and only the owner changes it.** A module lists what it makes or changes under `writes`; a person or a device declares nothing. A status can have a writer of its own (`writes: Payment.status;`): it is moved by messages.
 - **There is no looking into another module's data.** It asks the owner in a message and gets an answer, or is sent a copy. The same goes for people: copying a thing one was never sent is an error.
-- **A formula uses only what its thing holds**: its own fields, the copies in it, and the things its owner made. It never follows an id. A formula in the system file uses its own fields by their names (`left: Number = sum(supplied) - reserved`), and cannot name a thing of a scenario (`North.limit`): it goes through a field, or through every one of a kind (`b in Battery`). Constraints may look through everything.
+- **A formula uses only what its thing holds**: its own fields, the copies in it, and the things its owner made. It never follows an id. A formula in the system file uses its own fields by their names (`left: Number = supplied - reserved`), and cannot name a thing of a scenario (`North.limit`): it goes through a field, or through every one of a kind (`b in Battery`). Constraints may look through everything.
 - **The owner sees its thing as it is now; everybody else uses the last copy they were sent**, also in a later story.
 - **A copy kept as a record is fine when old.** An order says what was agreed, and is not changed afterwards. A thing that is changed, such as a cart, is used as if everything in it were current. When it is used while a copy in it is old, the run reports **use after change**: what was copied and when, who changed it, and who used it. Ways out: ask the owner again before relying on it, refuse what is out of date and say why, or hold the value for a while.
 
@@ -133,9 +133,9 @@ Before adding `id Order` to a message, ask whether that module should hear of or
 ```pulse
 entity Stock {
   product: id Product;
-  supplied: list of Number;
+  supplied: Number;
   reserved: Number = sum(p in Packing where p.status == Held: count(x in p.items where x == product));
-  left: Number = sum(supplied) - reserved;
+  left: Number = supplied - reserved;
 }
 constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }
 ```
@@ -150,7 +150,7 @@ A `new` or `change` line says everything it sets: nothing is filled in without t
 Mia -> AddProduct(80 EUR, "a desk lamp") -> Catalog
 new Product Lamp by Catalog from AddProduct { price; description; }       // taken from the message
 Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
-new Stock LampStock by Warehouse from SupplyDelivered { product; supplied: [SupplyDelivered.quantity]; }
+new Stock LampStock by Warehouse from SupplyDelivered { product; supplied: SupplyDelivered.quantity; }
 Mia -> ChangeProduct(Lamp, 95 EUR, "a desk lamp") -> Catalog
 change Lamp by Catalog from ChangeProduct { price; }                      // the same lamp
 change AnnCart by Ann { items: self.items + [Chair]; }                    // `items: [Chair]` would throw the rest away

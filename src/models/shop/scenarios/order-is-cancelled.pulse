@@ -10,7 +10,7 @@ scenarios for "../shop.pulse" {
     Customer Dan;
 
     Product Lamp { description: "a desk lamp"; price: 80; }
-    Stock LampStock { product: Lamp; supplied: [2]; }
+    Stock LampStock { product: Lamp; supplied: 2; }
 
     Cart CaraCart { items: [Lamp]; }
     Packing CaraPacking { items: [Lamp]; heldUntil: 10h + 20min; status: Held; }

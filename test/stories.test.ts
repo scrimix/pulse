@@ -153,7 +153,7 @@ describe('stories', () => {
     const r = shop();
     expect(odd(r)).toEqual([]);
     expect(made(r, 'Lamp')).toBe('Product Lamp { price: 80 EUR, description: a desk lamp } from AddProduct');
-    expect(made(r, 'LampStock')).toBe('Stock LampStock { product: Lamp, supplied: [10] } from SupplyDelivered');
+    expect(made(r, 'LampStock')).toBe('Stock LampStock { product: Lamp, supplied: SupplyDelivered.quantity = 10 } from SupplyDelivered');
     expect(made(r, 'AnnPacking')).toBe('Packing AnnPacking { items: [Lamp, Chair] } from HoldItems');
     // A computation on what the message said.
     const line = 'Product Lamp by Catalog from AddProduct { price; description; }';

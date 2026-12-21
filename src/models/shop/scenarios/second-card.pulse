@@ -10,7 +10,7 @@ scenarios for "../shop.pulse" {
     Customer Ben;
 
     Product Lamp { description: "a desk lamp"; price: 80; }
-    Stock LampStock { product: Lamp; supplied: [1]; }
+    Stock LampStock { product: Lamp; supplied: 1; }
 
     story BenBuysTheLamp at 10h {
       Catalog -> ShowProducts([Lamp]) -> Ben

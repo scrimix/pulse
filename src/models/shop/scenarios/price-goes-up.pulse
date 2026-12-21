@@ -17,7 +17,7 @@ scenarios for "../shop.pulse" {
       Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
       new Stock LampStock by Warehouse from SupplyDelivered {
         product;
-        supplied: [SupplyDelivered.quantity];
+        supplied: SupplyDelivered.quantity;
       }
     }
 
