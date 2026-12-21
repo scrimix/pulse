@@ -80,7 +80,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `one per battery, quarter;`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; rules: Rule[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
   | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[] }
@@ -98,7 +98,7 @@ export interface Instance {
   kind: string;
   /** Declared inside the layout's `map` (node instances are, everything else is not). */
   inMap?: boolean;
-  /** Its own, or `StoredPart[Right01]` for a kind that is `one per part`. */
+  /** Its own, or `StoredPart[Right01]` for a kind with a key. */
   name: string;
   /** What is in the brackets. */
   keys?: Expr[];

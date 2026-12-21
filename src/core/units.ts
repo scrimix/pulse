@@ -428,7 +428,7 @@ class UnitCheck {
         const kind = e.target.k === 'name' && !scope.vars.has(e.target.name) ? model.kinds.get(e.target.name) : undefined;
         if (kind?.per) {
           const keys = keysIn(e.index);
-          if (keys.length !== kind.per.length) this.say(`${e.src}: ${kind.name} is one per ${kind.per.join(', ')}`);
+          if (keys.length !== kind.per.length) this.say(`${e.src}: the key of ${kind.name} is ${kind.per.join(', ')}`);
           else keys.forEach((key, k) => {
             const wanted = knownField(model, kind.name, kind.per![k]);
             this.give(key, wanted, scope, `${kind.name}.${kind.per![k]}`);

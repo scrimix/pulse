@@ -1,18 +1,14 @@
-// `one per battery, slot;`: a thing known by its key, `Command[North, 3]`, in stories and in formulas.
+// `entity Command[battery: id Battery, slot: Number]`: a thing known by its key, `Command[North, 3]`, in stories and in formulas.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
-import { coloured } from '../src/language/colours';
 import { formatPulse } from '../src/language/format';
 
 const system = (patch: (s: string) => string = String) => patch(`system Fleet {
   unit MW;
   knowledge Steering {
     entity Battery { limit: MW; }
-    entity Command {
-      one per battery, slot;
-      battery: id Battery;
-      slot: Number;
+    entity Command[battery: id Battery, slot: Number] {
       power: MW;
     }
     message Follow { command: Command; }
@@ -73,25 +69,24 @@ describe('a thing known by its key', () => {
 describe('what is wrong with a key', () => {
   const errors = (lines: string, patch?: (s: string) => string) => play(story(lines), patch).errors;
   test('in a scenario', () => {
-    expect(errors('new Command First by Planner { power: 1; } Planner -> Follow(First) -> Site')).toContain('Command is one per battery, slot: write Command[battery, slot] with their values, not the name First');
-    expect(errors(command('North', 1))).toContain('Command is one per battery, slot; given 1 value');
-    expect(errors(command('Nort, 1', 1))).toContain('Command is one per battery, a Battery; there is no Nort');
-    expect(errors(command('Planner, 1', 1))).toContain('Command is one per battery, a Battery; there is no Planner');
+    expect(errors('new Command First by Planner { power: 1; } Planner -> Follow(First) -> Site')).toContain('Command is known by its key: write Command[battery, slot] with the values, not the name First');
+    expect(errors(command('North', 1))).toContain('the key of Command is battery, slot; given 1 value');
+    expect(errors(command('Nort, 1', 1))).toContain('Command.battery is a Battery; there is no Nort');
+    expect(errors(command('Planner, 1', 1))).toContain('Command.battery is a Battery; there is no Planner');
     expect(errors('new Command[North, 1] by Planner { slot: 1; power: 1; } Planner -> Follow(Command[North, 1]) -> Site')).toContain('Command[North, 1] is given slot twice: it is in the brackets');
     expect(errors(`${command('North, 1', 1)} change Command[North, 1] by Planner { slot: 2; }`)).toContain('Command[North, 1].slot says which one it is: it does not change');
     expect(errors(`${command('North, 1', 1)} Planner -> Follow(Command[North, 2]) -> Site`)).toContain('Command[North, 2] never comes into being');
-    expect(play('Battery[1] { limit: 5; }').errors).toContain('Battery[1]: Battery has no key. Give it a name, or say in the entity what there is one of: one per …;');
+    expect(play('Battery[1] { limit: 5; }').errors).toContain('Battery[1]: Battery has no key. Give it a name, or the entity a key: entity Battery[…]');
     expect(() => errors('new Command[North, now()] by Planner { power: 1; }')).toThrow(/a key is written out here.*not now\(\)/);
   });
 
   test('in the system', () => {
     const none = 'wait 1s;';
-    expect(errors(none, (s) => s.replace('one per battery, slot;', 'one per battery, hour;'))).toContain('is one per hour, but has no hour');
-    expect(errors(none, (s) => s.replace('slot: Number;', 'slot: Number = 1 + 1;'))).toContain('is one per slot, which does not stay the same: a key is given when it is made');
-    expect(errors(none, (s) => s.replace('slot: Number;', 'slot: Time;'))).toContain('is one per slot: a key is a thing, a choice, a Number or a Text');
-    expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c.battery] != none'))).toContain('Command[c.battery]: Command is one per battery, slot');
+    expect(errors(none, (s) => s.replace('slot: Number]', 'slot: list of Number]'))).toContain('slot cannot be in a key: a key is a thing, a choice, a Number or a Text');
+    expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c.battery] != none'))).toContain('Command[c.battery]: the key of Command is battery, slot');
     expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c, c.slot] != none'))).toContain('Command[c, c.slot]: Command.battery is a Battery; c is a Command');
-    expect(() => play('', (s) => s.replace('one per battery, slot;', 'one per battery; one per slot;'))).toThrow(/already one per battery/);
+    expect(() => play('', (s) => s.replace('power: MW;\n    }', 'power: MW; slot: Number;\n    }'))).toThrow(/slot is already in the key of Command/);
+    expect(() => play('', (s) => s.replace('  module Planner', '  knowledge K { device D[a: Number]; }\n  module Planner'))).toThrow(/only an entity has a key/);
   });
 });
 
@@ -100,10 +95,8 @@ test('another knowledge block has to say that it knows what it looks up', () => 
   expect(r.errors).toContainEqual(expect.stringMatching(/^does not know Steering, but uses it: .*looks up Command/));
 });
 
-test('formatting and colours', () => {
-  const text = 'entity Command { one per battery, slot; one: Number; }';
-  expect(coloured(text).filter((w) => ['one', 'per'].includes(w.text)).map((w) => w.colour)).toEqual(['declare', 'declare', 'field']);
+test('formatting', () => {
   const once = formatPulse(system());
   expect(formatPulse(once)).toBe(once);
-  expect(once).toContain('      one per battery, slot;\n');
+  expect(once).toContain('    entity Command[battery: id Battery, slot: Number] {\n');
 });

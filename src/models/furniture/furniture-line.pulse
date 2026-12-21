@@ -133,9 +133,7 @@ system FurnitureLine {
     node ShelfSlot;
 
     // The warehouse's own record of a part: it sees no shelf, only what its robots report.
-    entity StoredPart {
-      one per part;
-      part: id Part;
+    entity StoredPart[part: id Part] {
       slot: id ShelfSlot;
       status: lifecycle;
       believedAt: id ShelfSlot? = if status == Stored then slot else none replica of part.location;

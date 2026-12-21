@@ -1,4 +1,4 @@
-// `entity StoredPart { one per part; … }`: a thing that is known by its key, `StoredPart[Right01]`, and not by a name of its own.
+// `entity StoredPart[part: id Part] { … }`: a thing that is known by its key, `StoredPart[Right01]`, and not by a name of its own.
 
 import type { Expr } from './ast.ts';
 

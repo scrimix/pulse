@@ -580,7 +580,7 @@ These are questions of **ontology**: what exists, and what makes it that thing a
 
 - **Who makes it?** The supplier says that there is a new lamp, but the catalog makes the product.
 - **Is it still the same one?** When the price goes up, it's the same lamp, changed. It isn't a second lamp.
-- **What is there one of?** A warehouse has one record for each part it stores: `entity StoredPart { one per part; … }`. It needs no name of its own: it is `StoredPart[Part1]`, in stories and in rules. If the design makes a second one, the run reports it.
+- **What is there one of?** A warehouse has one record for each part it stores: `entity StoredPart[part: id Part] { … }`. It needs no name of its own: it is `StoredPart[Part1]`, in stories and in rules. If the design makes a second one, the run reports it.
 - **The thing, or only which one?** A cart that adds up prices needs a copy of the products (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
 - **Does it exist by itself?** A cart's total is worked out from its items. It can't be set, only the items can.
 

@@ -307,6 +307,19 @@ class Parser {
   }
 
   private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
+    // `entity Command[battery: id Battery, slot: Number]`: there is at most one for each combination of these.
+    const key: FieldDecl[] = [];
+    if (this.isP('[')) {
+      if (tag !== 'entity') this.fail('only an entity has a key');
+      this.i++;
+      key.push(...this.list(() => {
+        const at = this.loc();
+        const name = this.ident();
+        this.punct(':');
+        return { name, type: this.type(), state: false, key: true, at };
+      }));
+      this.punct(']');
+    }
     // Traits: `located` (has a location and moves continuously), `carries …` (other entities can be
     // located on it; a device that carries says at which point: `carries Entity at tool`), `holds …`
     // (a node that takes several things).
@@ -323,9 +336,8 @@ class Parser {
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located, carries, carryAt, holds, fields: [] as FieldDecl[], nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
+    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], rules: [] as Rule[] };
     if (this.optP(';')) return decl;
-    let per: string[] | undefined;
     this.punct('{');
     while (!this.isP('}')) {
       if (this.isW('node') && this.peek()?.kind === 'name') {
@@ -347,20 +359,17 @@ class Parser {
         });
         this.punct(')');
         decl.actions.push({ name, params, body: this.block() });
-      } else if (this.isW('one') && this.isW('per', 1)) {
-        if (tag !== 'entity') this.fail('only an entity is one per something');
-        if (per) this.fail(`it is already one per ${per.join(', ')}: put all of the key on one line`);
-        this.i += 2;
-        per = this.names();
-        this.punct(';');
       } else if (this.isW('when')) {
         decl.rules.push(this.rule());
       } else {
-        decl.fields.push(this.field());
+        const at = this.i;
+        const field = this.field();
+        if (decl.fields.some((other) => other.key && other.name === field.name)) { this.i = at; this.fail(`${field.name} is already in the key of ${base.name}`); }
+        decl.fields.push(field);
       }
     }
     this.punct('}');
-    return per ? { ...decl, per } : decl;
+    return decl;
   }
 
   private fieldBlock(): FieldDecl[] {

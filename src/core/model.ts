@@ -21,7 +21,7 @@ export interface Kind {
   carries?: string[] | 'many';
   /** A place that takes several things. */
   holds?: string[] | 'many';
-  /** `one per battery, quarter;`: the fields that say which one it is (`keys.ts`). */
+  /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is (`keys.ts`). */
   per?: string[];
   fields: FieldDecl[];
   /** Nodes a device brings with it (`node entry at first(path);`). */

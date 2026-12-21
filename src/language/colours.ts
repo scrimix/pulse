@@ -24,8 +24,6 @@ export function coloured(code: string, things: Set<string> = thingsIn(code)): { 
       : /\.$/.test(before) ? 'field'
       // A field can have the name of a keyword.
       : /^[a-z]/.test(word) && /^\??:/.test(after) && !/^(knows|writes|reads|by|receives|sends|kind)$/.test(word) ? 'field'
-      // `one per part;`: words only there, so a field can be called `one`.
-      : (word === 'one' && /^ per\b/.test(code.slice(at + 3))) || (word === 'per' && /\bone $/.test(before)) ? 'declare'
       : DECLARE.has(word) ? 'declare'
       : CONTROL.has(word) ? 'control'
       : /^[A-Z]/.test(word) ? (things.has(word) ? 'thing' : 'type')
