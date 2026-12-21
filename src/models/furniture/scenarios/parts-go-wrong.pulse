@@ -1,7 +1,9 @@
+import PartsAreStored from "parts-are-stored.pulse";
+
 // Failures: parts are moved by hand or cannot be milled, or a machine fails.
 scenarios for "../furniture-line.pulse" {
   // Olaf takes the left side away; the warehouse knows, but Machining starts the cargo.
-  scenario PartIsGone extends PartsAreStored from "parts-are-stored.pulse" {
+  scenario PartIsGone extends PartsAreStored {
     run until 400s;
 
     story TakeAway at 110s {
@@ -16,7 +18,7 @@ scenarios for "../furniture-line.pulse" {
   }
 
   // Olaf swaps the two sides. Both fail in the CNC line, and go back as the part they are not.
-  scenario PartsAreSwapped extends PartsAreStored from "parts-are-stored.pulse" {
+  scenario PartsAreSwapped extends PartsAreStored {
     run until 600s;
 
     story Swap at 110s {
@@ -106,7 +108,7 @@ scenarios for "../furniture-line.pulse" {
   }
 
   // The right side cannot be milled, and the top would not hold without it: the top gets a cargo of its own.
-  scenario CargoIsSplit extends PartsAreStored from "parts-are-stored.pulse" {
+  scenario CargoIsSplit extends PartsAreStored {
     run until 700s;
 
     Shield Shield02 in ShieldZone2;
@@ -218,7 +220,7 @@ scenarios for "../furniture-line.pulse" {
   }
 
   // A warehouse robot fails while it carries the right side. The plant stops until Olaf restarts it.
-  scenario RobotFails extends PartsAreStored from "parts-are-stored.pulse" {
+  scenario RobotFails extends PartsAreStored {
     run until 700s;
 
     story FeedLeft after StartCargo {

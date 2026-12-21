@@ -1,0 +1,16 @@
+// What happens the same way in several stories of the shop.
+scenarios for "../shop.pulse" {
+  // The customer has placed the order: Checkout has the items held, then asks for the money.
+  scene PrepareOrder(order, packing, payment) {
+    new Order order by Checkout from PlaceOrder { cart; address; }
+    Checkout -> AskForProducts(order.cart.items) -> Catalog
+    Catalog -> ShowProducts(AskForProducts.products) -> Checkout
+    Checkout -> HoldItems(order.cart.items) -> Warehouse
+    new Packing packing by Warehouse from HoldItems { items; }
+    Warehouse -> ItemsHeld(packing, packing.heldUntil) -> Checkout
+    change order by Checkout from ItemsHeld { packing; }
+    Checkout -> AskForPayment(order.total, ItemsHeld.until) -> Payments
+    Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
+    new Payment payment by PaymentProvider from HoldMoney { total; until; }
+  }
+}

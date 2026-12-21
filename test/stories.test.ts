@@ -140,10 +140,10 @@ describe('stories', () => {
     // The warehouse is asked before it holds anything.
     const order = shop('', '').events.map((e) => e.label);
     expect(order.findIndex((l) => l.startsWith('Packing'))).toBeGreaterThan(order.findIndex((l) => l.includes('HoldItems')));
-    expect(staticProblems(shop('AnnPayment by PaymentProvider', 'AnnPayment by Checkout'))).toContain('makes AnnPayment and gives it total, which PaymentProvider writes');
-    expect(staticProblems(shop('AnnPayment by PaymentProvider', 'AnnPayment by Nobody'))).toContain('AnnPayment is made by Nobody, which is not a module, a person or a device');
+    expect(staticProblems(shop('payment by PaymentProvider', 'payment by Checkout'))).toContain('makes AnnPayment and gives it total, which PaymentProvider writes');
+    expect(staticProblems(shop('payment by PaymentProvider', 'payment by Nobody'))).toContain('AnnPayment is made by Nobody, which is not a module, a person or a device');
     // Nobody is guessed when the story does not say.
-    expect(maker(shop('AnnPayment by PaymentProvider from HoldMoney { total; until; }', 'AnnPayment { total: 180; until: 11h; }'), 'AnnPayment')).toBeUndefined();
+    expect(maker(shop('payment by PaymentProvider from HoldMoney { total; until; }', 'payment { total: 180; until: 11h; }'), 'AnnPayment')).toBeUndefined();
   });
 
   test('a new thing is made from the message that its maker heard', () => {

@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { layoutBeside, startedFrom } from '../src/core/compile.ts';
+import { layoutBeside, importedBy } from '../src/core/compile.ts';
 import { parseScenarios } from '../src/language/parser.ts';
 
-/** Reads a scenario file, the system it names, the layout beside that, if any, the scenario files next to it, and those it starts from. */
+/** Reads a scenario file, the system it names, the layout beside that, if any, the scenario files next to it, and those it imports from. */
 export function readSources(scenarioPath) {
   const text = readFileSync(scenarioPath, 'utf8');
   const { system } = parseScenarios(text, scenarioPath);
@@ -11,7 +11,7 @@ export function readSources(scenarioPath) {
   const scenarioFile = basename(scenarioPath);
   const beside = layoutBeside(system);
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : undefined);
-  const starts = startedFrom(scenarioFile, read).filter((name) => read(name) !== undefined);
+  const starts = importedBy(scenarioFile, read).filter((name) => read(name) !== undefined);
   const layout = existsSync(join(dir, beside)) ? beside : undefined;
   return {
     scenarioFile,

@@ -2,12 +2,17 @@
 
 /**
  * Declared as `Customer Ann;`, `new Product Lamp by …` or `Arm WarehouseRobot1 { … }`, or named in the list of a loop
- * that makes them (`for part in [Left01, Right01] { new Part part … }`). Other capitalised names are modules, types and messages.
+ * that makes them (`for part in [Left01, Right01] { new Part part … }`), or given to a scene. Other capitalised names are modules, types and messages.
  */
 export function thingsIn(text: string): Set<string> {
   const code = text.replace(/\/\/.*/g, '');
-  return new Set([...declared(code)].filter((name) => /^[A-Z]/.test(name)).concat(inLoops(code)));
+  return new Set([...declared(code)].filter((name) => /^[A-Z]/.test(name)).concat(inLoops(code), inScenes(code)));
 }
+
+/** The names given to the scenes that are played: `play PrepareOrder(AnnOrder, AnnPacking)`. */
+const inScenes = (code: string): string[] => [...code.matchAll(/\bplay\s+\w+\s*(?=\()/g)]
+  .flatMap((play) => items(inside(code, play.index + play[0].length)?.text ?? ''))
+  .map((value) => value.replace(/^\w+\s*:\s*/, '')).filter((value) => /^[A-Z]\w*$/.test(value));
 
 const declared = (code: string): Set<string> =>
   new Set([...code.matchAll(/(?:^|[{;}])\s*(?:new\s+)?[A-Z]\w*\s+([A-Za-z]\w*)(?=\s*(?:[{;]|(?:at|in|by)\b))/gm)].map((m) => m[1]));

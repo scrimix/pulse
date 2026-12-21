@@ -214,9 +214,43 @@ scenarios for "../shop.pulse" {
   }
   // The same beginning, then Ann cancels.
   scenario AnnCancels extends AnnBuysALamp { story Cancel at 2h { … } }
-  // scenario AnnReturns extends AnnBuysALamp from "ann-buys.pulse" { … }   when it is in another file: never copy a beginning
 }
 ```
+
+Lines that several stories share are a **scene**, beside the scenarios or in a file of its own. A file imports the scenes and scenarios it uses from others:
+
+```pulse
+// scenes.pulse
+scenarios for "../shop.pulse" {
+  // The customer has placed the order: Checkout has the items held.
+  scene HoldTheItems(order, packing) {
+    new Order order by Checkout from PlaceOrder { cart; address; }
+    Checkout -> HoldItems(order.cart.items) -> Warehouse
+    new Packing packing by Warehouse from HoldItems { items; }
+    Warehouse -> ItemsHeld(packing, packing.heldUntil) -> Checkout
+  }
+}
+```
+
+```pulse
+import HoldTheItems from "scenes.pulse";
+import AnnBuysALamp from "ann-buys.pulse";             // to extend it: never copy a beginning
+
+scenarios for "../shop.pulse" {
+  scenario AnnBuysAgain extends AnnBuysALamp {
+    story Again at 1d {
+      Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
+      play HoldTheItems(AnnNewOrder, AnnNewPacking)     // the lines run as if written here
+      …
+    }
+  }
+}
+```
+
+- Write the lines out first. Make a scene when they really are the same in several stories, not only similar.
+- The message that starts a scene stays in the story, so the cause can be read there. A scene is given the names of what it makes, and little else; many values are a sign that it is cut in the wrong place.
+- Name it so that the story can be followed without looking inside. End it where something can go wrong: a story that goes another way halfway through is written out.
+- Only lines in order: no conditions, no result, no start of its own. When something starts, and what runs at the same time, is said by the stories.
 
 - A story is one continuous piece of behaviour. Larger behaviour is stitched from several: `at` (and `every`) starts one at a moment, `after` when others are over, and a line that a device says holds it until the device says it.
 - Lines follow each other one second apart; stories run side by side on one clock. Story lines need no `;`. Several receivers: `A -> M(x) -> B, C`.

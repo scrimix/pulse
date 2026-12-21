@@ -49,7 +49,7 @@ test('the command line reads the files a scenario starts from, in another folder
   const files = {
     'x.pulse': 'system X { knowledge All { entity Person; message Hello { to: id Person; } } module A { knows: All; } }',
     'common/set-up.pulse': 'scenarios for "../x.pulse" { scenario SetUp { run until 1h; Person Ann; } }',
-    'scenarios/s.pulse': 'scenarios for "../x.pulse" { scenario Greet extends SetUp from "../common/set-up.pulse" { story S at 1s { A -> Hello(Ann) -> Ann } } }',
+    'scenarios/s.pulse': 'import SetUp from "../common/set-up.pulse"; scenarios for "../x.pulse" { scenario Greet extends SetUp { story S at 1s { A -> Hello(Ann) -> Ann } } }',
   };
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });

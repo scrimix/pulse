@@ -7,6 +7,7 @@ import type {
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
 import { keyText } from './keys.ts';
+import { seenFrom } from './files.ts';
 import { withValues } from './loops.ts';
 
 export { PulseSyntaxError } from './lexer.ts';
@@ -22,9 +23,34 @@ export function parseLayout(source: string, sourceName = '<input>'): LayoutFile 
 /**
  * `splits`: the types of a system whose intervals follow each other, for `for q: Quarter in 12:00..13:00`. Without it such a
  * loop has one pass: enough to see what a file is about.
+ * `others`: the other scenario files, for the scenes that are imported. Without them a scene of another file has no lines.
  */
-export function parseScenarios(source: string, sourceName = '<input>', splits?: (system: string) => Map<string, Split>): ScenarioFile {
-  return new Parser(source, sourceName, splits).scenarioFile();
+export function parseScenarios(source: string, sourceName = '<input>', splits?: (system: string) => Map<string, Split>, others?: OtherFiles): ScenarioFile {
+  return new Parser(source, sourceName, splits).scenarioFile(others);
+}
+
+/** `read` gives the text of a file, or says that it is missing. `played`: the file whose scenario is played. */
+export interface OtherFiles { read: (name: string) => string; played: string }
+
+/** The scenes of a file, without reading its stories. */
+export const outlineOf = (source: string, name: string, others: OtherFiles): Outline => new Parser(source, name).outlined(others, new Map());
+
+/** The scene that a file calls by this name, its own or an imported one. */
+export const sceneIn = (outline: Outline, name: string): Scene | undefined => (outline.imported.has(name) ? new Parser([], outline.name).opened(outline, name) : outline).scenes.get(name);
+
+/** `scene PrepareOrder(order, payment) { … }`: lines that stories play by name. */
+export interface Scene { name: string; params: { name: string; type?: string }[]; body: Token[]; at: SourceLocation; outline: Outline }
+
+/** What a scenario file has to offer, before any story is read. */
+export interface Outline {
+  name: string;
+  system: string;
+  scenes: Map<string, Scene>;
+  scenarios: Set<string>;
+  imported: Map<string, { from: string; at: SourceLocation }>;
+  others?: OtherFiles;
+  /** The files that were looked into, by name. */
+  opened: Map<string, Outline>;
 }
 
 export function parseExpression(source: string, sourceName = '<input>'): Expr {
@@ -48,6 +74,11 @@ class Parser {
   /** The system that the scenarios are for. */
   private plays: string;
   private readonly name: string;
+  private outline?: Outline;
+  /** The scenes around these lines, the outermost first. */
+  private within: Scene[] = [];
+  /** A scene is read on its own to see that it is well written: its names stand for nothing yet. */
+  private checking = false;
 
   /** `source`: the text, or the tokens of a part of it. */
   constructor(source: string | Token[], sourceName: string, splits?: (system: string) => Map<string, Split>, plays = '') {
@@ -75,7 +106,7 @@ class Parser {
   private peek(offset = 1): Token | undefined { return this.tokens[this.i + offset]; }
   private loc(): SourceLocation {
     const token = this.current ?? this.tokens[this.tokens.length - 1];
-    return token ? { line: token.line, column: token.column } : { line: 1, column: 1 };
+    return token ? { line: token.line, column: token.column, ...(token.scene && { scene: token.scene }) } : { line: 1, column: 1 };
   }
   private fail(message: string): never {
     throw new PulseSyntaxError(message, this.loc(), this.name);
@@ -669,17 +700,153 @@ class Parser {
     return fields;
   }
 
-  scenarioFile(): ScenarioFile {
-    this.word('scenarios');
-    this.word('for');
-    const system = this.string();
-    this.plays = system;
-    this.punct('{');
+  scenarioFile(others?: OtherFiles): ScenarioFile {
+    const outline = this.outlined(others, new Map());
     const scenarios: Scenario[] = [];
-    while (!this.isP('}')) scenarios.push(this.scenario());
+    while (!this.isP('}')) {
+      if (this.isW('scene')) this.checkScene();
+      else scenarios.push(this.scenario());
+    }
     this.punct('}');
     this.end();
-    return { system, scenarios };
+    if (others) for (const [name, { from, at }] of outline.imported) {
+      const other = this.opened(outline, name);
+      if (!other.scenes.has(name) && !other.scenarios.has(name)) throw new PulseSyntaxError(`${from} has no scene or scenario ${name}`, at, this.name);
+    }
+    return { system: outline.system, imports: [...new Set([...outline.imported.values()].map(({ from }) => from))], scenarios };
+  }
+
+  /** Reads the imports and finds the scenes and scenarios, and stops where the first of them begins. */
+  outlined(others: OtherFiles | undefined, opened: Outline['opened']): Outline {
+    const outline: Outline = { name: this.name, system: '', scenes: new Map(), scenarios: new Set(), imported: new Map(), others, opened };
+    this.outline = outline;
+    opened.set(this.name, outline);
+    while (this.optW('import')) {
+      const at = this.i;
+      const names = this.list(() => ({ at: this.loc(), name: this.ident() }));
+      if (!this.optW('from')) this.fail(`say which file: import ${names.map(({ name }) => name).join(', ')} from "….pulse";`);
+      const from = this.string();
+      this.punct(';');
+      for (const { name, at: where } of names) {
+        if (outline.imported.has(name)) { this.i = at; this.fail(`${name} is imported twice`); }
+        outline.imported.set(name, { from, at: where });
+      }
+    }
+    this.word('scenarios');
+    this.word('for');
+    outline.system = this.plays = this.string();
+    this.punct('{');
+    const first = this.i;
+    while (this.current && !this.isP('}')) {
+      const scene = this.isW('scene');
+      if (!scene && !this.isW('scenario')) this.fail(`expected "scenario" or "scene", found ${this.describe()}`);
+      this.i++;
+      const at = this.loc();
+      const name = this.ident();
+      if (outline.scenes.has(name) || outline.scenarios.has(name) || outline.imported.has(name)) { this.i--; this.fail(`there are two ${name}: a scene or scenario has a name of its own, also beside what is imported`); }
+      if (scene) {
+        this.punct('(');
+        const params = this.isP(')') ? [] : this.list(() => this.loopName());
+        this.punct(')');
+        const twice = params.find((param, k) => params.findIndex((p) => p.name === param.name) !== k);
+        if (twice) this.fail(`${twice.name} is named twice`);
+        const start = this.i;
+        this.skipBlock();
+        outline.scenes.set(name, { name, params, body: this.tokens.slice(start, this.i), at, outline });
+      } else {
+        outline.scenarios.add(name);
+        while (this.current && !this.isP('{')) this.i++;
+        this.skipBlock();
+      }
+    }
+    this.i = first;
+    return outline;
+  }
+
+  /** The file that a name is imported from. */
+  opened(by: Outline, name: string): Outline {
+    const path = seenFrom(by.name, by.imported.get(name)!.from);
+    const known = by.opened.get(path);
+    if (known) return known;
+    const other = new Parser(by.others!.read(path), path, this.splitsOf).outlined(by.others, by.opened);
+    if (seenFrom(path, other.system) !== seenFrom(by.name, by.system)) throw new Error(`${path} plays ${other.system}, another system than ${by.name}`);
+    return other;
+  }
+
+  /** Reads the lines of a scene, played or not. */
+  private checkScene(): void {
+    this.word('scene');
+    const scene = this.outline!.scenes.get(this.ident())!;
+    while (!this.isP('{')) this.i++;
+    this.skipBlock();
+    const parser = this.inScene(scene.body, scene);
+    parser.checking = true;
+    parser.sceneLines();
+  }
+
+  private inScene(tokens: Token[], scene: Scene): Parser {
+    const parser = new Parser(tokens, scene.outline.name, this.splitsOf, this.plays);
+    parser.outline = scene.outline;
+    parser.within = [...this.within, scene];
+    return parser;
+  }
+
+  private sceneLines(): StoryLine[] {
+    this.punct('{');
+    const lines = this.storyLines();
+    this.punct('}');
+    return lines;
+  }
+
+  /** `play PrepareOrder(BenOrder, BenPayment)`: the lines of the scene, with these names in them. */
+  private play(): StoryLine[] {
+    const at = this.loc();
+    const outline = this.outline!;
+    this.word('play');
+    const start = this.i;
+    const refuse = (why: string): never => { this.i = start; return this.fail(why); };
+    const name = this.ident();
+    const imported = outline.imported.has(name);
+    if (!imported && !outline.scenes.has(name)) refuse(`there is no scene ${name}: write one beside the scenarios (scene ${name}(…) { … }), or import it (import ${name} from "….pulse";)`);
+    this.punct('(');
+    const given = this.isP(')') ? [] : this.nested(() => this.list(() => {
+      const said = this.current?.kind === 'name' && this.isP(':', 1) ? this.ident() : undefined;
+      if (said !== undefined) this.punct(':');
+      const from = this.i;
+      this.expr();
+      return { name: said, tokens: this.tokens.slice(from, this.i) };
+    }));
+    this.punct(')');
+    this.optP(';');
+    if (imported && !outline.others) return [];
+    const scene = (imported ? this.opened(outline, name) : outline).scenes.get(name);
+    if (!scene) return refuse(`${name} is not a scene`);
+    if (this.within.includes(scene)) refuse(`scene ${name} plays itself`);
+    const asked = `scene ${name}(${scene.params.map((p) => p.name).join(', ')})`;
+    const values = new Map<string, Token[]>();
+    given.forEach(({ name: said, tokens }, k) => {
+      if (said === undefined && given.slice(0, k).some((g) => g.name !== undefined)) refuse('after a named value, every value is named');
+      const param = said === undefined ? scene.params[k] : scene.params.find((p) => p.name === said);
+      if (!param) return refuse(said === undefined ? `${asked} is given ${given.length} values` : `${asked} has no ${said}`);
+      if (values.has(param.name)) refuse(`${param.name} is given twice`);
+      values.set(param.name, param.type ? this.ofType(param.type, tokens) : tokens);
+    });
+    const missing = scene.params.filter((p) => !values.has(p.name)).map((p) => p.name);
+    if (missing.length) refuse(`${asked} is not given ${missing.join(', ')}`);
+    if (this.checking) return [];
+    const { others, name: file } = scene.outline;
+    const played = { name, ...(file !== others?.played && { file }), at };
+    const tokens = withValues(scene.body.map((token) => ({ ...token, scene: played })), values, (token) => {
+      throw new PulseSyntaxError(`${token.text} is already what scene ${name} is given`, token, file);
+    });
+    return this.inScene(tokens, scene).sceneLines();
+  }
+
+  /** `12:15` for a `q: Quarter` is the quarter that starts then, so that `q.end` can be said. */
+  private ofType(type: string, tokens: Token[]): Token[] {
+    if (tokens[0]?.hidden) return tokens;
+    const put = (kind: Token['kind'], text: string): Token => ({ kind, text, line: 0, column: 0, newlines: 0, hidden: true });
+    return [put('name', type), put('punct', '('), ...tokens, put('punct', ')')];
   }
 
   private string(): string {
@@ -695,7 +862,8 @@ class Parser {
     const scenario: Scenario = { name: this.ident(), doc, instances: [], stories: [] };
     if (this.optW('extends')) {
       scenario.extends = this.ident();
-      if (this.optW('from')) scenario.from = this.string();
+      if (this.isW('from')) this.fail(`a scenario of another file is imported at the top: import ${scenario.extends} from "….pulse";`);
+      scenario.from = this.outline!.imported.get(scenario.extends)?.from;
     }
     this.punct('{');
     while (!this.isP('}')) {
@@ -787,10 +955,11 @@ class Parser {
           parser.punct('}');
           return each;
         }));
-      } else if (this.optW('new')) lines.push({ l: 'new', instance: this.instance(true) });
+      } else if (this.isW('play')) lines.push(...this.play());
+      else if (this.optW('new')) lines.push({ l: 'new', instance: this.instance(true) });
       else if (this.isW('change')) lines.push({ l: 'change', change: this.change() });
       else if (this.current?.kind === 'name' && this.peek()?.kind === 'name') this.fail(`something new is written "new ${this.current.text} ${this.peek()!.text} …", and a change "change ${this.peek()!.text} by …"`);
-      else this.fail(`a story has messages (A -> Message() -> B), "new", "change", "wait" and "for", not ${this.describe()}`);
+      else this.fail(`a story has messages (A -> Message() -> B), "new", "change", "wait", "for" and "play", not ${this.describe()}`);
     }
     return lines;
   }
@@ -830,10 +999,9 @@ class Parser {
     this.word('in');
     const typed = (k: number, tokens: Token[]): Token[] => {
       const { type } = said[k];
-      if (!type) return tokens;
-      const put = (kind: Token['kind'], text: string): Token => ({ kind, text, line: 0, column: 0, newlines: 0, hidden: true });
-      return [put('name', type), put('punct', '('), ...tokens, put('punct', ')')];
+      return type ? this.ofType(type, tokens) : tokens;
     };
+    if (this.checking && !this.isP('[')) { this.expr(); return [{ values: new Map(), labels: [] }]; }
     if (!several && said[0].type && !this.isP('[')) return this.startsIn(said[0].type).map((text) => ({ values: new Map([[names[0], typed(0, lex(text))]]), labels: [text] }));
     if (!this.isP('[')) this.fail(`the list is written out: for ${several ? `(${names.join(', ')})` : names[0]} in [ … ], not ${this.describe()}`);
     this.punct('[');
@@ -875,7 +1043,11 @@ class Parser {
     const tokens = withValues(this.tokens.slice(start, this.i), pass.values, (token) => {
       throw new PulseSyntaxError(`${token.text} is already a variable of the loop around it`, token, this.name);
     });
-    return read(new Parser(tokens, this.name, this.splitsOf, this.plays));
+    const parser = new Parser(tokens, this.name, this.splitsOf, this.plays);
+    parser.outline = this.outline;
+    parser.within = this.within;
+    parser.checking = this.checking;
+    return read(parser);
   }
 
   /** A value of a message, in the order of its fields or named: `Lamp` or `product: Lamp`. */

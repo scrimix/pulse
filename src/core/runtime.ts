@@ -2,12 +2,13 @@
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
 import { around, clockText } from '../language/clock.ts';
+import type { SourceLocation } from '../language/lexer.ts';
 import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
   fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
- splitNamed,
+  splitNamed, writtenAt,
 } from './model.ts';
 import {
   type Copy, deepEqual, distance, isCopy, isInterval, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
@@ -35,9 +36,11 @@ export interface TraceEvent {
   message?: number;
   /** Everyone a story's message goes to. */
   to?: string[];
-  /** Where the scenario file says it, or the `file` that scenario starts from. */
+  /** Where the scenario file says it, or another `file`: one that scenario starts from, or that a scene is in. */
   line?: number;
   file?: string;
+  /** The `play` lines that brought it here, the story's own first: the line itself is in the scene. */
+  played?: { scene: string; line: number; file?: string }[];
   /** Data a module read, by item (an item of the module's, or, outside its knowledge, the item that holds the fact). */
   reads?: EventRead[];
   /** The new thing, and how each value it was given was worked out: `DanOrder.total = 80 EUR`. */
@@ -202,6 +205,13 @@ interface Telling {
 type MessageLine = Extract<StoryLine, { l: 'message' }>;
 type NewLine = Extract<StoryLine, { l: 'new' }>;
 type ChangeLine = Extract<StoryLine, { l: 'change' }>;
+/** Where the scenario files say it. */
+function playedAt(story: Story, at: SourceLocation): Pick<TraceEvent, 'line' | 'file' | 'played'> {
+  const played: NonNullable<TraceEvent['played']> = [];
+  for (let scene = at.scene; scene; scene = scene.at.scene) played.unshift({ scene: scene.name, ...writtenAt(story, scene.at) });
+  return { ...writtenAt(story, at), ...(played.length && { played }) };
+}
+
 type EventMeta = Omit<TraceEvent, 'index' | 'time' | 'writes'>;
 
 /** What a module does or says, and what it read for it. */
@@ -617,7 +627,7 @@ class Runtime {
     const maker = by !== undefined && model.modules.has(by) ? by : undefined;
     const per = model.kinds.get(kind)?.per;
     const called = per ? name : `${kind} ${name}`;
-    this.schedule(time, { kind: 'new', label: called, module: maker, device: maker ? undefined : by, line: instance.loc.line, file: telling.story.file }, () => {
+    this.schedule(time, { kind: 'new', label: called, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, instance.loc) }, () => {
       const event = this.current!;
       this.halfway = Boolean(line);
       if (this.state.has(name)) {
@@ -738,7 +748,7 @@ class Runtime {
   private alter(change: Change, time: number, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
     const maker = this.model.modules.has(by) ? by : undefined;
-    this.schedule(time, { kind: 'change', label: name, module: maker, device: maker ? undefined : by, line: change.loc.line, file: telling.story.file }, () => {
+    this.schedule(time, { kind: 'change', label: name, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, change.loc) }, () => {
       const event = this.current!;
       this.halfway = Boolean(line);
       const rule = `change ${name}`;
@@ -921,7 +931,7 @@ class Runtime {
     const alone = !line.to.length;
     const to = alone ? [from] : line.to;
     const meta: EventMeta = {
-      kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to], line: line.at.line, file: line.file,
+      kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to], ...playedAt(telling.story, line.at),
     };
     this.schedule(time, meta, () => {
       const problems: string[] = [];
@@ -1146,9 +1156,9 @@ class Runtime {
         this.write(id, lifecycle.field, target, module);
       } });
     }
-    const { line, file, index } = this.current!;
+    const { line, file, played, index } = this.current!;
     for (const { id, owner, part } of changes) {
-      this.following.push({ meta: { kind: 'change', label: id, module: owner, device: owner ? undefined : parties[0], cause: index, line, file }, run: () => {
+      this.following.push({ meta: { kind: 'change', label: id, module: owner, device: owner ? undefined : parties[0], cause: index, line, file, played }, run: () => {
         const before = this.state.get(id)!.fields;
         const problems = this.transitions.length;
         part();

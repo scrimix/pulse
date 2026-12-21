@@ -12,9 +12,15 @@ export function besides(all: Record<string, string>, folder: string): Record<str
 
 export interface ModelEntry { id: string; label: string; sources: Sources }
 
+const onlyScenes = (text: string): boolean => {
+  const code = text.replace(/\/\/.*/g, '');
+  return /\bscene\s+\w+\s*\(/.test(code) && !/\bscenario\s+\w/.test(code);
+};
+
 /** Files by path (`shop/scenarios/ann-buys.pulse`) → one entry per scenario file. */
 export const modelEntries = (files: Record<string, string>): ModelEntry[] => Object.keys(files)
-  .filter((path) => path.includes('/scenarios/'))
+  // A file with only scenes has nothing to play.
+  .filter((path) => path.includes('/scenarios/') && !onlyScenes(files[path]))
   .sort((a, b) => a.localeCompare(b))
   .map((id) => {
     const folder = id.slice(0, id.lastIndexOf('/') + 1);

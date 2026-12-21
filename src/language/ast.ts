@@ -145,7 +145,7 @@ export type StoryLine =
       values: Expr[];
       /** As written: `product: Lamp` has a name. Positional values come first. */
       given: { name?: string; value: Expr }[];
-      to: string[]; src: string; at: SourceLocation; /** As for its story. */ file?: string;
+      to: string[]; src: string; at: SourceLocation;
     }
   | { l: 'wait'; over: Expr }
   | { l: 'new'; instance: Instance }
@@ -156,14 +156,14 @@ export type StoryLine =
  * `story Name at t [every p [until u]] { … }`: messages in order, on the story's own clock, again after each p, the last time at u.
  * `story Name after A, B { … }`: once those stories are over. Stories run side by side.
  * `story Name for x in [a, b] at …`: a story for each, `Name[a]` and `Name[b]`; `of` is the name they share.
- * The parser unrolls `for`, here and between the lines of a story.
+ * The parser unrolls `for`, here and between the lines of a story, and puts the lines of a scene where it is played (`at.scene`).
  */
 export interface Story { name: string; of?: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
 
 export interface Scenario {
   name: string;
   extends?: string;
-  /** `extends SetUp from "set-up.pulse"`: the file it is in, seen from this one. */
+  /** The file it is imported from, seen from this one. */
   from?: string;
   doc: string;
   until?: Expr;
@@ -171,4 +171,5 @@ export interface Scenario {
   stories: Story[];
 }
 
-export interface ScenarioFile { system: string; scenarios: Scenario[] }
+/** `imports`: the other files it takes scenes and scenarios from, seen from this one. */
+export interface ScenarioFile { system: string; imports: string[]; scenarios: Scenario[] }

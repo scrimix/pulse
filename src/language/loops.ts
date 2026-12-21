@@ -1,5 +1,6 @@
 // `for x in [a, b]` and `for (x, y) in [(a, 1), (b, 2)]`: a story, or lines of one, for each item of a list that is
-// written out. It is unrolled while parsing: everything after the parser sees the lines as if written by hand.
+// written out. It is unrolled while parsing: everything after the parser sees the lines as if written by hand. So are the
+// lines of a scene (`play PrepareOrder(BenOrder)`), with what it is given in the place of its names.
 
 import type { Token } from './lexer.ts';
 
@@ -42,15 +43,20 @@ function isBound(tokens: Token[], k: number): boolean {
 /** The tokens with a value in the place of each variable. They keep the place they are written at. `clash`: a variable is named again inside. */
 export function withValues(tokens: Token[], values: Map<string, Token[]>, clash: (token: Token) => never): Token[] {
   return tokens.flatMap((token, k) => {
-    const value = token.kind === 'name' ? values.get(token.text) : undefined;
-    if (!value) return [token];
-    if (isBound(tokens, k)) clash(token);
-    if (isOther(tokens, k)) return [token];
-    const alone = is(tokens[k - 1], '(', '[', ',', ':', 'at', 'wait', 'every', 'until') && is(tokens[k + 1], ')', ']', ',', ';', '}', '{', 'every', 'until');
-    const punct = (text: string): Token => ({ ...token, kind: 'punct', text });
-    const put = isLoose(value) && !alone ? [punct('('), ...value, punct(')')] : value;
-    // `Quarter(12:15).end`: here it has to be said which end is meant.
-    const inside = is(tokens[k + 1], '.');
-    return put.map(({ hidden, ...part }) => (hidden && !inside ? { ...part, hidden } : part)).map((part, n) => ({ ...part, line: token.line, column: token.column, newlines: n ? 0 : token.newlines }));
+    if (token.kind === 'name' && values.has(token.text) && isBound(tokens, k)) clash(token);
+    return valueAt(tokens, k, values)?.map((part, n) => ({ ...part, line: token.line, column: token.column, scene: token.scene, newlines: n ? 0 : token.newlines })) ?? [token];
   });
+}
+
+/** What stands in the place of a token, when it is one of the names that have a value. */
+export function valueAt(tokens: Token[], k: number, values: Map<string, Token[]>): Token[] | undefined {
+  const token = tokens[k];
+  const value = token.kind === 'name' ? values.get(token.text) : undefined;
+  if (!value || isOther(tokens, k)) return undefined;
+  const alone = is(tokens[k - 1], '(', '[', ',', ':', 'at', 'wait', 'every', 'until') && is(tokens[k + 1], ')', ']', ',', ';', '}', '{', 'every', 'until');
+  const punct = (text: string): Token => ({ ...token, kind: 'punct', text });
+  const put = isLoose(value) && !alone ? [punct('('), ...value, punct(')')] : value;
+  // `Quarter(12:15).end`: here it has to be said which end is meant.
+  const inside = is(tokens[k + 1], '.');
+  return put.map(({ hidden, ...part }) => (hidden && !inside ? { ...part, hidden } : part));
 }

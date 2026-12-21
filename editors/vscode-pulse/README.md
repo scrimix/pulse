@@ -4,6 +4,7 @@ Registers `.pulse` files (system, layout and scenario files) as the Pulse langua
 
 - declarations (`entity`, `node`, `device`, `knowledge`, `module`, `message`, `constraint`, `scenario … extends …`, `action`) with their names
 - stories (`Ann -> PlaceOrder(AnnCart) -> Checkout`), `$bindings`, durations (`50ms`, `1.2s`, `4h`), moments and intervals (`12:45`, `12:53..13:20`)
+- scenes (`play PrepareOrder(AnnOrder)`) and imports
 - loops (`for (part, start) in [(Left01, 5s), (Right01, 35s)]`), with the things they make, and things known by a key (`Command[North, 12:45]`)
 - formulas: `forall`, `exists`, `let … in`, `for 30d`, logic, comparisons (`~=`), calls, member access
 - PascalCase names (kinds, modules, messages, instances) vs lowercase (fields, nodes, symbols)
@@ -21,6 +22,10 @@ pnpm editor
 Then run **Developer: Reload Window**.
 
 For grammar development, open this folder in VS Code and press **F5** to start an Extension Development Host.
+
+## Going to a definition
+
+Ctrl+click (or F12) on a name opens where it is defined, also in another file: a scene in `play` or `import`, a message, a module, a thing, a story, or the file in `import … from` and `scenarios for`. A thing that a scene makes is defined where it is given to the scene. Fields are not found.
 
 ## Formatting
 

@@ -124,6 +124,36 @@
           }
         },
         {
+          "match": "\\b(scene)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.pulse"
+            },
+            "2": {
+              "name": "entity.name.function.pulse"
+            }
+          }
+        },
+        {
+          "match": "\\b(play)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.pulse"
+            },
+            "2": {
+              "name": "entity.name.function.pulse"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(import)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.pulse"
+            }
+          }
+        },
+        {
           "match": "\\b(scenario)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(extends)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
           "captures": {
             "1": {

@@ -145,6 +145,16 @@ svg { width: 100%; height: auto; display: block; }
 .code .line { position: relative; padding: 0 12px 0 calc(58px + var(--in)); text-indent: calc(-1 * var(--in)); white-space: pre-wrap; }
 .code .line::before { content: attr(data-line); position: absolute; left: 0; width: 44px; text-indent: 0; text-align: right; color: #5c606a; }
 .code .line.now { background: #3a3018; }
+/* A line that plays a scene opens and closes it; the lines of the scene stand below, as they read there. */
+.code .line.plays { cursor: pointer; }
+.code .line.plays:hover { background: #202329; }
+.code .line.plays.now { background: #3a3018; }
+.code .line.plays::after { content: '▸'; position: absolute; left: 47px; top: 0; text-indent: 0; color: var(--amber); }
+.code .line.plays.open::after { content: '▾'; }
+.code .who { margin-left: 2ch; color: #5c606a; }
+.code .line.open .who { display: none; }
+.code .scene { background: #1b1e24; box-shadow: inset 2px 0 var(--amber); }
+.code .from { padding-left: calc(58px + var(--in)); color: #5c606a; font-size: 11px; }
 figcaption .toggle label { display: flex; gap: 6px; align-items: center; }
 
 /* Knowledge tab. */

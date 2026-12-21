@@ -123,7 +123,7 @@ class Structure {
 
   /** Tokens up to a top-level `;`, or up to a top-level `{…}` block (and a `;` right after it). */
   private statement(): Part[] {
-    if (this.atFlow()) return this.flow();
+    if (this.atFlow() || this.atPlay()) return this.flow();
     const parts: Part[] = [];
     const stack: string[] = [];
     while (this.i < this.tokens.length) {
@@ -150,8 +150,15 @@ class Structure {
     return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
   }
 
-  /** A flow has no `;`: it ends with its list of receivers, or, done unasked, with its values. */
+  /** `play PrepareOrder(…)`: a line of its own, like a message. */
+  private atPlay(): boolean {
+    const [play, name, next] = this.tokens.slice(this.i, this.i + 3);
+    return isName(play, 'play') && isName(name) && isPunct(next, '(');
+  }
+
+  /** A flow has no `;`: it ends with its list of receivers, or, done unasked, with its values. So does a scene that is played. */
   private flow(): Part[] {
+    const played = this.atPlay();
     const parts: Part[] = [];
     const take = () => {
       const token = this.tokens[this.i++];
@@ -161,7 +168,7 @@ class Structure {
     };
     take();
     take();
-    take();
+    if (!played) take();
     if (isPunct(this.tokens[this.i], '(')) for (let depth = 0; ;) {
       const token = take();
       if (isPunct(token, '(')) depth++;

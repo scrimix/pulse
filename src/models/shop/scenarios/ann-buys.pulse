@@ -1,3 +1,5 @@
+import PrepareOrder from "scenes.pulse";
+
 // Ann buys a lamp and a chair.
 scenarios for "../shop.pulse" {
   // Everything goes right, from the shop window to the door.
@@ -36,17 +38,7 @@ scenarios for "../shop.pulse" {
       change AnnCart by Ann { items: self.items + [Chair]; }
       wait 1min;
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
-
-      new Order AnnOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> AskForProducts(AnnOrder.cart.items) -> Catalog
-      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
-      Checkout -> HoldItems(AnnOrder.cart.items) -> Warehouse
-      new Packing AnnPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(AnnPacking, AnnPacking.heldUntil) -> Checkout
-      change AnnOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> AskForPayment(AnnOrder.total, ItemsHeld.until) -> Payments
-      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
-      new Payment AnnPayment by PaymentProvider from HoldMoney { total; until; }
+      play PrepareOrder(AnnOrder, AnnPacking, AnnPayment)
       PaymentProvider -> MoneyHeld(AnnPayment) -> Payments
       Payments -> PaymentSecured(AnnPayment) -> Checkout
       change AnnOrder by Checkout from PaymentSecured { payment; }

@@ -1,3 +1,5 @@
+import PrepareOrder from "scenes.pulse";
+
 // Two people want the last lamp.
 scenarios for "../shop.pulse" {
   // Ben reserves it but does not pay in time, so Cara is told it is sold out. When his reservation ends, she can buy it.
@@ -27,18 +29,8 @@ scenarios for "../shop.pulse" {
       new Cart BenCart by Ben { items: [Lamp]; }
       wait 1min;
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
-
-      new Order BenOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> AskForProducts(BenOrder.cart.items) -> Catalog
-      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
-      Checkout -> HoldItems(BenOrder.cart.items) -> Warehouse
+      play PrepareOrder(BenOrder, BenPacking, BenPayment)
       // From now on the lamp is kept for Ben.
-      new Packing BenPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(BenPacking, BenPacking.heldUntil) -> Checkout
-      change BenOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> AskForPayment(BenOrder.total, ItemsHeld.until) -> Payments
-      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
-      new Payment BenPayment by PaymentProvider from HoldMoney { total; until; }
       PaymentProvider -> HoldRefused(BenPayment, "not enough money") -> Payments
       Payments -> PaymentFailed(BenPayment, HoldRefused.reason) -> Ben
 
@@ -76,17 +68,7 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProducts([Lamp]) -> Cara
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Cara
       Cara -> PlaceOrder(CaraCart, "Cara's home") -> Checkout
-
-      new Order CaraNewOrder by Checkout from PlaceOrder { cart; address; }
-      Checkout -> AskForProducts(CaraNewOrder.cart.items) -> Catalog
-      Catalog -> ShowProducts(AskForProducts.products) -> Checkout
-      Checkout -> HoldItems(CaraNewOrder.cart.items) -> Warehouse
-      new Packing CaraNewPacking by Warehouse from HoldItems { items; }
-      Warehouse -> ItemsHeld(CaraNewPacking, CaraNewPacking.heldUntil) -> Checkout
-      change CaraNewOrder by Checkout from ItemsHeld { packing; }
-      Checkout -> AskForPayment(CaraNewOrder.total, ItemsHeld.until) -> Payments
-      Payments -> HoldMoney(AskForPayment.total, AskForPayment.until) -> PaymentProvider
-      new Payment CaraNewPayment by PaymentProvider from HoldMoney { total; until; }
+      play PrepareOrder(CaraNewOrder, CaraNewPacking, CaraNewPayment)
       PaymentProvider -> MoneyHeld(CaraNewPayment) -> Payments
       Payments -> PaymentSecured(CaraNewPayment) -> Checkout
       change CaraNewOrder by Checkout from PaymentSecured { payment; }

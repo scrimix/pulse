@@ -3,7 +3,12 @@
 export interface SourceLocation {
   line: number;
   column: number;
+  /** The line is in a scene that a story plays. */
+  scene?: PlayedScene;
 }
+
+/** `file`: the one the scene is in, none for the file that is played. `at`: the `play` line, itself perhaps in a scene. */
+export interface PlayedScene { name: string; file?: string; at: SourceLocation }
 
 export interface Token extends SourceLocation {
   kind: 'name' | 'string' | 'number' | 'comment' | 'punct';

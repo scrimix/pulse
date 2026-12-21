@@ -246,6 +246,8 @@ The names were the designer's corrections: `WarehouseOrder` (a second kind of or
 - Holding items at all is the shop's choice; one with plenty of them may not need it.
 - Checkout, OrderDesk and ReturnsDesk all know the warehouse.
 
+**A scene (2026-12-21):** "the order is prepared", from the new order to the question for the money, stood word for word in four stories. It is now `PrepareOrder` in `scenes.pulse`; the runs are the same. The LLM first cut it into two scenes with five names each, and the designer found the calls too loaded. Now `PlaceOrder` stays in the story, and the scene is given the order, the packing and the payment. The orders that are sold out, or paid later, go another way inside it and are written out.
+
 (The names in "Changed while building" and in the first run's findings are the earlier cast.)
 
 Not modelled yet:

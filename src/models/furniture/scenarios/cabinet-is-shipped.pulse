@@ -1,7 +1,9 @@
+import PartsAreStored from "parts-are-stored.pulse";
+
 // Everything goes right.
 scenarios for "../furniture-line.pulse" {
   // One cabinet: three parts arrive in the wrong order, and leave as one stack.
-  scenario CabinetIsShipped extends PartsAreStored from "parts-are-stored.pulse" {
+  scenario CabinetIsShipped extends PartsAreStored {
     run until 600s;
 
     // The next part waits on the infeed while the last one is milled.

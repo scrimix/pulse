@@ -310,7 +310,7 @@ function playedFlows(model: Model): void {
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {
     const from = partyOf(model, line.from);
     const to = line.to.map((party) => partyOf(model, party));
-    model.flows.push({ from, message: line.message, to, line: line.at.line, file: story.file, story: story.name });
+    model.flows.push({ from, message: line.message, to, ...writtenAt(story, line.at), story: story.name });
     const add = (list: string[] | undefined) => { if (list && !list.includes(line.message)) list.push(line.message); };
     add(model.modules.get(from)?.sends);
     to.forEach((party) => add(model.modules.get(party)?.receives));
@@ -424,17 +424,24 @@ function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
 }
 
 /** Where a story line is, for problems: in which file too, when it is not the one that is played. */
-export const lineOf = (story: Story, at: SourceLocation = story.at): string => `${story.name}, ${story.file ? `${story.file} ` : ''}line ${at.line}`;
+export const lineOf = (story: Story, at: SourceLocation = story.at): string => {
+  const { file, line } = writtenAt(story, at);
+  return `${at.scene ? `${lineOf(story, at.scene.at)}, in ${at.scene.name}` : story.name}, ${file ? `${file} ` : ''}line ${line}`;
+};
+
+/** The line and its file, which is none for the one that is played. A line of a scene is where the scene is. */
+export const writtenAt = (story: Story, at: SourceLocation): { file?: string; line: number } => ({ file: at.scene ? at.scene.file : story.file, line: at.line });
 
 /** Opens the scenario file that `from` names, seen from the file `by`, and says what it is called seen from the one that is played. */
 export type OpenScenarios = (from: string, by: string | undefined) => { file: ScenarioFile; path: string | undefined };
 
 function resolveScenario(played: ScenarioFile, name: string | undefined, open: OpenScenarios): Scenario {
   const chosen = name ? played.scenarios.find((scenario) => scenario.name === name) : played.scenarios[0];
+  if (!chosen && !played.scenarios.length) throw new Error('there is no scenario in this file: its scenes are played by others');
   if (!chosen) throw new Error(`unknown scenario ${name}; known: ${played.scenarios.map((scenario) => scenario.name).join(', ')}`);
   // `path`: the file the scenario is in, when it is not the one that is played.
   const resolve = (written: Scenario, file: ScenarioFile, path: string | undefined, seen: Set<string>): Scenario => {
-    const scenario = path ? { ...written, stories: written.stories.map((story) => ({ ...story, file: path, lines: story.lines.map((line) => (line.l === 'message' ? { ...line, file: path } : line)) })) } : written;
+    const scenario = path ? { ...written, stories: written.stories.map((story) => ({ ...story, file: path })) } : written;
     if (!scenario.extends) return scenario;
     const key = `${path ?? ''} ${scenario.name}`;
     if (seen.has(key)) throw new Error(`scenario ${scenario.name} extends itself`);
@@ -912,7 +919,7 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
     const { name, loc } = line.instance;
     const before = born.get(name);
     // Something with a key is a matter for the run: there is one of it, and the design makes a second.
-    if (!line.instance.keys && before?.line === loc.line && before.column === loc.column) report(lineOf(story, loc), `${name} would come into being again in each pass of the loop: its name has to come from the list`);
+    if (!line.instance.keys && before?.line === loc.line && before.column === loc.column) report(lineOf(story, loc), `${name} would come into being again ${loc.scene ? `each time ${loc.scene.name} is played: its name has to be given to the scene` : 'in each pass of the loop: its name has to come from the list'}`);
     born.set(name, loc);
   }
   for (const story of model.scenario.stories) for (const other of story.after) {

@@ -1,6 +1,7 @@
 // Builds a model from the text of a scenario file, the system it names and the layout beside it.
 
-import { parseLayout, parseScenarios, parseSystem } from '../language/parser.ts';
+import { seenFrom } from '../language/files.ts';
+import { parseLayout, parseScenarios, parseSystem, type OtherFiles } from '../language/parser.ts';
 import type { LayoutFile, ScenarioFile, SystemFile } from '../language/ast.ts';
 import type { Split } from '../language/clock.ts';
 import { buildModel, workedOn, type Problem, type Model } from './model.ts';
@@ -15,23 +16,13 @@ export const splitsOf = (system: SystemFile): Map<string, Split> => new Map(syst
 /** `shop.pulse` → `shop.layout.pulse` */
 export const layoutBeside = (system: string) => system.replace(/\.pulse$/, '.layout.pulse');
 
-/** A file that another one names (`"../shop.pulse"`), as seen from where that one is seen from. */
-export function seenFrom(by: string, name: string): string {
-  const out: string[] = [];
-  for (const part of [...by.split('/').slice(0, -1), ...name.split('/')]) {
-    if (part === '..' && out.length && out.at(-1) !== '..') out.pop();
-    else if (part !== '.') out.push(part);
-  }
-  return out.join('/');
-}
-
-/** The other scenario files that the scenarios of a file start from (`extends SetUp from "set-up.pulse"`), and those these start from. */
-export function startedFrom(scenarioFile: string, read: (name: string) => string | undefined): string[] {
+/** The other scenario files that a file imports from (`import SetUp from "set-up.pulse";`), and those these import from. */
+export function importedBy(scenarioFile: string, read: (name: string) => string | undefined): string[] {
   const found: string[] = [];
   const visit = (name: string) => {
     const text = read(name);
-    if (text !== undefined) for (const { from } of parseScenarios(text, name).scenarios) {
-      const other = from === undefined ? name : seenFrom(name, from);
+    if (text !== undefined) for (const from of parseScenarios(text, name).imports) {
+      const other = seenFrom(name, from);
       if (other === scenarioFile || other === name || found.includes(other)) continue;
       found.push(other);
       visit(other);
@@ -56,18 +47,19 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
   // A loop over quarters needs the system: it says how long one is.
   let system: SystemFile | undefined;
   const splits = (name: string) => splitsOf(system ??= parseSystem(read(name), name));
-  const scenarios = parseScenarios(read(scenarioFile), scenarioFile, splits);
+  const others = { read, played: scenarioFile };
+  const scenarios = parseScenarios(read(scenarioFile), scenarioFile, splits, others);
   const beside = layoutBeside(scenarios.system);
   const layout = files[beside] === undefined ? undefined : beside;
   system ??= parseSystem(read(scenarios.system), scenarios.system);
   const model = buildModel(system, layout ? parseLayout(read(layout), layout) : emptyLayout, scenarios, scenarioName, (from, by = scenarioFile) => {
     const path = seenFrom(by, from);
     if (path === scenarioFile) return { file: scenarios, path: undefined };
-    const file = parseScenarios(read(path), path, () => splitsOf(system!));
+    const file = parseScenarios(read(path), path, () => splitsOf(system!), others);
     if (seenFrom(path, file.system) !== seenFrom(scenarioFile, scenarios.system)) throw new Error(`${path} plays ${file.system}, another system than ${scenarioFile}`);
     return { file, path };
   });
-  const { all, broken } = scenarioFiles(files, scenarios, scenarioFile, splitsOf(system));
+  const { all, broken } = scenarioFiles(files, scenarios, scenarioFile, splitsOf(system), others);
   // Whether a cart is worked on is the same in every scenario, also in one where nobody happens to change a cart.
   const created = kindsIn(all);
   model.worked = new Set([
@@ -87,12 +79,12 @@ const kindsIn = (files: ScenarioFile[]) => new Map(files.flatMap((file) => file.
 ]).map(({ name, kind }) => [name, kind]));
 
 /** All the scenario files of the system that are there, and the first one that does not parse. */
-function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string, splits: Map<string, Split>): { all: ScenarioFile[]; broken?: string } {
+function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string, splits: Map<string, Split>, others: OtherFiles): { all: ScenarioFile[]; broken?: string } {
   const all = [scenarios];
   let broken: string | undefined;
   for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && /^\s*scenarios\s+for\b/m.test(text)) {
     try {
-      const file = parseScenarios(text, name, () => splits);
+      const file = parseScenarios(text, name, () => splits, others);
       if (seenFrom(name, file.system) === seenFrom(scenarioFile, scenarios.system)) all.push(file);
     } catch { broken ??= name; }
   }

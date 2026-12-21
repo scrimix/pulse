@@ -1,6 +1,7 @@
 'use strict';
+const { existsSync, readFileSync } = require('node:fs');
 const vscode = require('vscode');
-const { formatPulse, PulseFormatError, COLOURS, coloured } = require('./out/format.js');
+const { formatPulse, PulseFormatError, COLOURS, coloured, definitionAt } = require('./out/format.js');
 
 // Every word gets its colour from the rule the Pulse player uses; the grammar only colours a file until this has run.
 const kinds = Object.keys(COLOURS);
@@ -16,7 +17,21 @@ const colours = {
   },
 };
 
+// Ctrl+click on a name. A file that is open is read as it stands in the editor, saved or not.
+const definitions = {
+  provideDefinition(document, position) {
+    const pathOf = (uri) => uri.fsPath.replaceAll('\\', '/');
+    const read = (file) => vscode.workspace.textDocuments.find((open) => pathOf(open.uri) === file)?.getText()
+      ?? (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+    const found = definitionAt(pathOf(document.uri), position.line + 1, position.character + 1, read);
+    if (!found) return undefined;
+    const start = new vscode.Position(found.line - 1, found.column - 1);
+    return new vscode.Location(vscode.Uri.file(found.file), new vscode.Range(start, start.translate(0, found.length)));
+  },
+};
+
 function activate(context) {
+  context.subscriptions.push(vscode.languages.registerDefinitionProvider('pulse', definitions));
   context.subscriptions.push(vscode.languages.registerDocumentSemanticTokensProvider('pulse', colours, legend));
   context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider('pulse', {
     provideDocumentFormattingEdits(document) {

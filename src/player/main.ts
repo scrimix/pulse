@@ -4,7 +4,7 @@ import { fmt } from './time.ts';
 import { knownIssues, silencedGroups, staleText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
 import { thingsIn } from '../language/things.ts';
-import { codeFiles, codeLines, type CodeFile } from './code.ts';
+import { codeFiles, codeLines, sceneLines, type CodeFile } from './code.ts';
 import { HELP } from './help.ts';
 import { highlight, highlightStyle } from './highlight.ts';
 import { knowledgeTable } from './knowledge.ts';
@@ -170,7 +170,8 @@ function renderTrace() {
 /** `known`: what a known issue of the model silenced, reported as such. */
 type Severity = 'broken' | 'odd' | 'possible' | 'known';
 /** Where a problem shows in the code: a line of the scenario (`path` undefined) or of a file it starts from, or of the system. */
-interface Place { system?: boolean; path?: string; line: number }
+/** `played`: the lines that play the scene it is in, the story's own first. */
+interface Place { system?: boolean; path?: string; line: number; played?: { path?: string; line: number }[] }
 /**
  * A diagnostic, as a compiler gives it: `error[constraint]: …`, where, then notes and help.
  * `text`: one line, for the list. `source`: what the run reported.
@@ -185,7 +186,7 @@ const LEVEL: Record<Severity, string> = { broken: 'error', odd: 'warning', possi
 function placeOf(event: number): Place[] {
   for (let k = Math.min(event, run.events.length - 1); k > 0; k--) {
     const e = run.events[k];
-    if (e.line !== undefined) return [{ path: e.file, line: e.line }];
+    if (e.line !== undefined) return [{ path: e.file, line: e.line, ...(e.played && { played: e.played.map(({ file, line }) => ({ path: file, line })) }) }];
   }
   return [];
 }
@@ -194,8 +195,9 @@ function declared(words: string): Place[] {
   const k = sources.files[codeFiles(sources)[0].path].split('\n').findIndex((line) => line.trim().startsWith(words + ' ') || line.trim() === words);
   return k < 0 ? [] : [{ system: true, line: k + 1 }];
 }
-/** `last-lamp.pulse:32`. */
+/** `last-lamp.pulse:32`, and for a line of a scene also where it is played. */
 function where(place: Place): string {
+  if (place.played) return [...place.played, { path: place.path, line: place.line }].map(where).join(' → ');
   const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? place.path === undefined : f.path === place.path));
   return `${file?.name ?? '?'}:${place.line}`;
 }
@@ -255,7 +257,7 @@ function diagnostic(all: Problem[]): string {
     ? `${(p.source as Run['violations'][number]).constraint} [${all.map((x) => (x.source as Run['violations'][number]).key).join(', ')}]${p.text.replace(/^\S+ \[[^\]]*\]/, '')}`
     : p.text;
   const tick = (s: string) => esc(s).replace(/`([^`]*)`/g, '<code>$1</code>');
-  const link = (place: Place) => `<a class="loc" data-place="${place.system ? 's' : ''}|${esc(place.path ?? '')}|${place.line}">${esc(where(place))}</a>`;
+  const link = (place: Place) => `<a class="loc" data-place="${esc(JSON.stringify(place)).replace(/"/g, '&quot;')}">${esc(where(place))}</a>`;
   return `<div class="head"><b class="${p.kind}">${LEVEL[p.kind]}[${p.label}]</b>: ${tick(text)}</div>`
     + p.places.map((place) => `<div class="where">--&gt; ${link(place)}</div>`).join('')
     + [...new Map(all.flatMap((x) => x.notes).map((n) => [n.text, n])).values()].map((n) => `<div class="note"><span>= ${n.word ?? 'because'}:</span> ${tick(n.text)}${n.place ? ` ${link(n.place)}` : ''}</div>`).join('')
@@ -283,16 +285,50 @@ function renderProblems() {
     : '<p class="muted">The run found nothing. That does not make the design right.</p>';
 }
 
-/** Whether a place is in the file the code view shows. */
-const inShownFile = (place: Place) => (place.system ? codeFile === 'system' : shownPath !== false && place.path === shownPath);
+/** The row of a place in the file the code view shows (`data-key`): `41/5` in the story's file, and `5` in that of the scene. */
+function keyOf(place: Place): string | undefined {
+  if (place.system) return codeFile === 'system' ? String(place.line) : undefined;
+  if (shownPath === false) return undefined;
+  const chain = [...(place.played ?? []), place];
+  const from = chain.findIndex((at) => at.path === shownPath);
+  return from < 0 ? undefined : chain.slice(from).map((at) => at.line).join('/');
+}
+const rowOf = (key: string) => $('code-text').querySelector<HTMLElement>(`[data-key="${key}"]`);
+/** The row, or, in a scene that is closed, the line that plays it. */
+function seenRow(key: string): HTMLElement | null {
+  const parts = key.split('/');
+  for (let n = 1; n < parts.length; n++) if (!isOpen(parts.slice(0, n).join('/'))) return rowOf(parts.slice(0, n).join('/'));
+  return rowOf(key);
+}
+
+/** Scenes that were opened or closed, by file and row; the others are open when there is a problem in them. */
+const opened = new Map<string, boolean>();
+const isOpen = (key: string) => $('code-text').querySelector<HTMLElement>(`[data-scene="${key}"]`)?.hidden === false;
+function openScene(key: string, open: boolean) {
+  for (const scene of $('code-text').querySelectorAll<HTMLElement>(`[data-scene="${key}"]`)) scene.hidden = !open;
+  rowOf(key)?.classList.toggle('open', open);
+}
+/** Opens every scene around a row. */
+function openAround(key: string, asked: boolean) {
+  const parts = key.split('/');
+  for (let n = 1; n < parts.length; n++) {
+    const scene = parts.slice(0, n).join('/');
+    if (asked) opened.set(`${codeFile} ${scene}`, true);
+    openScene(scene, true);
+  }
+}
 
 /** Squiggles under the lines of the shown file that have problems, like a linter's; hover to read them. */
 function markProblemLines() {
-  const byLine = new Map<number, Problem[]>();
-  for (const p of problems) for (const place of p.places) if (inShownFile(place)) byLine.set(place.line, [...(byLine.get(place.line) ?? []), p]);
-  for (const [line, all] of byLine) {
-    const el = $('code-text').querySelector<HTMLElement>(`[data-line="${line}"]`);
+  const byRow = new Map<string, Problem[]>();
+  for (const p of problems) for (const place of p.places) {
+    const key = keyOf(place);
+    if (key !== undefined) byRow.set(key, [...(byRow.get(key) ?? []), p]);
+  }
+  for (const [key, all] of byRow) {
+    const el = rowOf(key);
     if (!el) continue;
+    openAround(key, false);
     el.classList.add('problem', worst(all));
     el.dataset.tip = [...new Set(all)].map((p) => problems.indexOf(p)).join(',');
   }
@@ -305,11 +341,16 @@ function showProblem(problem: Problem) {
 /** Shows a line in the code view, switching to its file; `open` opens the code view when it is closed. */
 function showPlace(place: Place | undefined, openIt: boolean) {
   if (!place || (!openIt && !open.includes('code'))) return;
-  const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? place.path === undefined : f.path === place.path));
+  // A line of a scene is shown in the story that plays it.
+  const { path } = place.played?.[0] ?? place;
+  const file = codeFiles(sources).find((f) => (place.system ? f.what === 'system' : f.what === 'scenarios' ? path === undefined : f.path === path));
   if (!file) return;
   if (!open.includes('code')) chooseViews(open.length > 1 ? [open[0], 'code'] : [...open, 'code']);
   if (codeFile !== file.what) { codeFile = file.what; renderCode(); frame(); }
-  const el = $('code-text').querySelector<HTMLElement>(`[data-line="${place.line}"]`);
+  const key = keyOf(place);
+  if (key === undefined) return;
+  if (openIt) openAround(key, true);
+  const el = seenRow(key);
   el?.scrollIntoView({ block: 'center' });
   el?.classList.remove('flash');
   void el?.offsetWidth;
@@ -421,19 +462,28 @@ function showState() {
 
 /** The file the code view shows; the same one for the next model. */
 let codeFile: CodeFile = 'system';
-let shownLine: number | undefined;
+let shownLine: HTMLElement | null = null;
 /** The file, as an event names it: none for the scenario file itself, and no event is in the others. */
 let shownPath: string | undefined | false = false;
 function renderCode() {
   const files = codeFiles(sources);
   const file = files.find((f) => f.what === codeFile) ?? files[0];
   $('code-files').innerHTML = files.map((f) => `<button type="button" data-file="${f.what}"${f === file ? ' class="on"' : ''}>${esc(f.name)}</button>`).join('');
-  $('code-text').innerHTML = codeLines(file.text, thingsIn(files.filter((f) => f.what !== 'system').map((f) => f.text).join('\n')));
+  $('code-text').innerHTML = codeLines(file.text, thingsIn(files.filter((f) => f.what !== 'system').map((f) => f.text).join('\n')), sceneLines(sources, file));
   shownPath = file.what === 'scenarios' ? undefined : file.what.startsWith('start') && file.path;
   $('code').scrollTop = 0;
-  shownLine = undefined;
+  shownLine = null;
   markProblemLines();
+  for (const [scene, open] of opened) if (scene.startsWith(`${codeFile} `)) openScene(scene.slice(codeFile.length + 1), open);
 }
+$('code-text').addEventListener('click', (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('.line.plays');
+  if (!row || getSelection()?.toString()) return;
+  const key = row.dataset.key!;
+  opened.set(`${codeFile} ${key}`, !isOpen(key));
+  openScene(key, !isOpen(key));
+  showPlayedLine();
+});
 $('code-files').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest('button');
   if (!button) return;
@@ -444,11 +494,12 @@ $('code-files').addEventListener('click', (e) => {
 /** Marks the line of the scenario that was said last, and brings it into sight when it changes. */
 function showPlayedLine() {
   const event = run.events.slice(0, now + 1).filter(isTold).at(-1);
-  const line = shownPath !== false && event?.file === shownPath ? event?.line : undefined;
-  if (line === shownLine) return;
-  shownLine = line;
-  $('code-text').querySelector('.now')?.classList.remove('now');
-  const el = $('code-text').querySelector(`[data-line="${line}"]`);
+  const [place] = event ? placeOf(event.index) : [];
+  const key = place && keyOf(place);
+  const el = key === undefined ? null : seenRow(key);
+  if (el === shownLine) return;
+  shownLine?.classList.remove('now');
+  shownLine = el;
   el?.classList.add('now');
   el?.scrollIntoView({ block: 'nearest' });
 }
@@ -510,6 +561,7 @@ function tryLoad(name: string) {
 }
 function pickModel(id: string, scenario?: string) {
   sources = models.find((m) => m.id === id)!.sources;
+  opened.clear();
   select.innerHTML = '';
   let names: string[];
   try { names = scenarioNames(sources); } catch (error) { broken(error); return; }
@@ -585,8 +637,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs nav but
 document.addEventListener('click', (e) => {
   const loc = (e.target as HTMLElement).closest<HTMLElement>('[data-place]');
   if (!loc) return;
-  const [system, path, line] = loc.dataset.place!.split('|');
-  showPlace({ system: Boolean(system), path: path || undefined, line: Number(line) }, true);
+  showPlace(JSON.parse(loc.dataset.place!) as Place, true);
 });
 document.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest<HTMLElement>('[data-t]');

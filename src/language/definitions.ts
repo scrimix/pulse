@@ -1,0 +1,93 @@
+// Where a name in a Pulse file is defined, in this file or another: for ctrl+click in VS Code. It reads the words only, so it
+// also works while a file is being typed.
+
+import { seenFrom } from './files.ts';
+import { lex, type Token } from './lexer.ts';
+
+/** `line` and `column` from 1, as in the lexer. */
+export interface Definition { file: string; line: number; column: number; length: number }
+
+const DECLARES = new Set('scene scenario story system layout knowledge module device node entity type enum unit message constraint issue action'.split(' '));
+
+/** `read`: the text of a file, by its path as seen from where `file` is seen from; nothing when it is not there. */
+export function definitionAt(file: string, line: number, column: number, read: (file: string) => string | undefined): Definition | undefined {
+  const tokens = wordsOf(file, read);
+  const k = tokens.findIndex((t) => t.line === line && t.column <= column && column <= t.column + t.text.length && (t.kind === 'name' || t.kind === 'string'));
+  if (k < 0) return undefined;
+  const token = tokens[k];
+  if (token.kind === 'string') {
+    const other = isWord(tokens[k - 1], 'from', 'for') ? seenFrom(file, token.text.slice(1, -1)) : undefined;
+    return other !== undefined && read(other) !== undefined ? { file: other, line: 1, column: 1, length: 0 } : undefined;
+  }
+  // A field, or a value given by name.
+  if (isMark(tokens[k - 1], '.') || (isMark(tokens[k + 1], ':') && isMark(tokens[k - 1], '(', ',', '{', ';'))) return undefined;
+  const param = paramOf(tokens, k);
+  return param ? at(file, param) : find(token.text, file, k, read, new Set());
+}
+
+/** Looks in the file itself, then in what it imports, then in the system and its layout. */
+function find(name: string, file: string, from: number | undefined, read: (file: string) => string | undefined, seen: Set<string>): Definition | undefined {
+  if (seen.has(file)) return undefined;
+  seen.add(file);
+  const tokens = wordsOf(file, read);
+  const here = declaredAt(tokens, name);
+  // Two scenarios of a file can each have their own Ann.
+  const near = from === undefined ? undefined : here.find((k) => scenarioOf(tokens, k) === scenarioOf(tokens, from));
+  const best = near ?? here[0];
+  if (best !== undefined) return at(file, tokens[best]);
+  const others = tokens.flatMap((t, k) => (t.kind === 'string' && isWord(tokens[k - 1], 'from', 'for') ? [seenFrom(file, t.text.slice(1, -1))] : []));
+  if (/\.layout\.pulse$/.test(file)) others.push(file.replace(/\.layout\.pulse$/, '.pulse'));
+  else if (isWord(tokens[0], 'system')) others.push(file.replace(/\.pulse$/, '.layout.pulse'));
+  for (const other of others) {
+    const found = find(name, other, undefined, read, seen);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Where the file declares the name: `message PlaceOrder`, `Customer Ann;`, `new Cart AnnCart by …`, or a thing given to the scene that makes it. */
+function declaredAt(tokens: Token[], name: string): number[] {
+  const named = tokens.flatMap((t, k) => (t.kind === 'name' && t.text === name ? [k] : []));
+  const said = named.filter((k) => {
+    const before = tokens[k - 1];
+    if (before?.kind !== 'name') return false;
+    if (DECLARES.has(before.text)) return true;
+    return /^[A-Z]/.test(before.text) && (tokens[k - 2] === undefined || isWord(tokens[k - 2], 'new') || isMark(tokens[k - 2], '{', '}', ';', ')'))
+      && (isMark(tokens[k + 1], '{', ';') || isWord(tokens[k + 1], 'at', 'in', 'by'));
+  });
+  return said.length ? said : named.filter((k) => /^[A-Z]/.test(name) && givenToScene(tokens, k));
+}
+
+/** Is the token between the brackets of `play Name(…)`? */
+function givenToScene(tokens: Token[], k: number): boolean {
+  let depth = 0;
+  for (let n = k - 1; n >= 2; n--) {
+    if (isMark(tokens[n], ')')) depth++;
+    else if (isMark(tokens[n], '(') && depth-- === 0) return isWord(tokens[n - 2], 'play');
+    else if (isMark(tokens[n], ';', '{', '}')) return false;
+  }
+  return false;
+}
+
+/** The name in the head of the scene around the token, `order` in `scene PrepareOrder(order, …)`. */
+function paramOf(tokens: Token[], k: number): Token | undefined {
+  let scene = k;
+  while (scene >= 0 && !(isWord(tokens[scene], 'scene', 'scenario') && tokens[scene + 1]?.kind === 'name')) scene--;
+  if (!isWord(tokens[scene], 'scene')) return undefined;
+  for (let n = scene + 3; n < tokens.length && !isMark(tokens[n], ')'); n++) {
+    if (tokens[n].text === tokens[k].text && !isMark(tokens[n - 1], ':')) return tokens[n];
+  }
+  return undefined;
+}
+
+function scenarioOf(tokens: Token[], k: number): number {
+  while (k >= 0 && !(isWord(tokens[k], 'scenario', 'scene') && tokens[k + 1]?.kind === 'name')) k--;
+  return k;
+}
+
+function wordsOf(file: string, read: (file: string) => string | undefined): Token[] {
+  try { return lex(read(file) ?? '').filter((token) => token.kind !== 'comment'); } catch { return []; }
+}
+const at = (file: string, { line, column, text }: Token): Definition => ({ file, line, column, length: text.length });
+const isWord = (token: Token | undefined, ...words: string[]) => token?.kind === 'name' && words.includes(token.text);
+const isMark = (token: Token | undefined, ...marks: string[]) => token?.kind === 'punct' && marks.includes(token.text);

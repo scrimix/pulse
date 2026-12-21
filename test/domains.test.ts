@@ -506,7 +506,7 @@ $&`)
 
   test('a thing is its maker\'s: the cart is Ann\'s, and Checkout cannot empty it', () => {
     expect(problems(ann((s) => s.replace('change AnnCart by Ann from OrderConfirmed', 'change AnnCart by Checkout from OrderConfirmed')))).toEqual([
-      'Order, line 55: Checkout changes AnnCart, which is Ann\'s: only Ann changes it',
+      'Order, line 47: Checkout changes AnnCart, which is Ann\'s: only Ann changes it',
       'Checkout: changes AnnCart and gives it items, which no module writes',
       'Checkout: changes AnnCart, which is Ann\'s: only Ann changes it',
     ]);
@@ -528,7 +528,7 @@ $&`)
     expect(found('items: list of Product;', 'items: list of id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
-      ...[41, 43].map((line) => `Order, line ${line} AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
+      ...[6, 8].map((line) => `Order, line 41, in PrepareOrder, scenes.pulse line ${line} AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),
     ]);
     // Also when a story works it out.
     expect(found('AnnPacking.address) -> DeliveryCompany', 'AnnOrder.packing.address) -> DeliveryCompany')).toContainEqual(expect.stringContaining('AnnOrder.packing says only which Packing it is (id), not its address'));
@@ -536,7 +536,7 @@ $&`)
 
   test('a new thing has a value for each of its fields, or it is said that it can be without', () => {
     const order = '{ cart; address; }';
-    expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 40: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
+    expect(problems(ann((s) => s.replace(order, '{ cart; }')))).toContain('Order, line 41, in PrepareOrder, scenes.pulse line 5: AnnOrder has no address: give it one, or put a ? after its type if it can be missing');
     const unknown = (from: string, to: string) => runFile('shop/scenarios/ann-buys.pulse', undefined, (s) => s.replace(order, '{ cart; }').replace(from, to));
     // Can be without: then it is for whoever says the address to have one.
     expect(problems(unknown('address: Text;\n      total', 'address: Text?;\n      total')).filter((p) => p.includes('is none'))).toContain('OrderDesk: says PackItems without address: AnnOrder.address is none');
@@ -547,6 +547,6 @@ $&`)
     const never = runFile('shop/scenarios/price-goes-up.pulse', undefined, (s: string) => s.replace('      Catalog -> ShowProducts([Lamp]) -> Cara\n', ''));
     expect(problems(never)).toContain('Cara: copies Lamp, which is Catalog\'s: it is sent a copy, or asks');
     // A value of a message has to be heard in the same story.
-    expect(problems(ann((s) => s.replace('new Cart AnnCart by Ann { items: [Lamp]; }', 'new Cart AnnCart by Ann { items: [ChangeProduct.product]; }')))).toContain('Order, line 34: Ann uses ChangeProduct, which it has not heard or said in this story');
+    expect(problems(ann((s) => s.replace('new Cart AnnCart by Ann { items: [Lamp]; }', 'new Cart AnnCart by Ann { items: [ChangeProduct.product]; }')))).toContain('Order, line 36: Ann uses ChangeProduct, which it has not heard or said in this story');
   });
 });
