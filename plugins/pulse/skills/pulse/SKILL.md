@@ -85,6 +85,19 @@ Trying to write a system down brings up what you know about it and what you assu
 
 Short names for what often goes wrong in a design, the same as in Pulse's README. Go through them before you show a design, and when a run or the designer finds something, say which one it is, with the place in this model. A name alone explains nothing, and not every match is wrong: ask the designer. What LLMs get wrong when they write the model is in [references/mistakes.md](references/mistakes.md).
 
+### The most common: it doesn't match reality
+
+**You wrote a design that sounds right, and nobody works like that.** A step is invented, somebody is told what they would never be told, or the hard part is skipped. The run is clean, because a run only compares the model with itself. Only a source or somebody who knows the work can show it.
+
+To avoid it, know where each step comes from: a source, the designer, or your guess. Show the guesses first.
+
+To resolve it:
+1. **Don't just change the line so that the run is clean.** If the run says that nobody told the employer about a sick note, the doctor can be made to write to the employer too. The run is clean then, but no doctor does that. The process is wrong, not the line.
+2. **Find out what really happens.** Look up a real system of this kind, or ask the designer to tell the last time it happened: who did what, how did they know, and what came next?
+3. **Check the steps around it too.** If one step was made up, the ones before and after it often were as well.
+4. **Write the story again from what you learned**, and let the modules and messages follow from it. Simplify by leaving things out, and say what you left out.
+5. **If nobody knows**, mark it as an assumption or an open question. Don't fill it with something plausible.
+
 ### Who knows and who decides
 
 - **Duplication**: the same data, knowledge, decision or module in two places.
@@ -137,6 +150,21 @@ Short names for what often goes wrong in a design, the same as in Pulse's README
 
 To find more, take each message and ask: what if it doesn't come, comes twice, comes too late, or is wrong?
 
+## Review it with the designer
+
+Ask the designer to look for design mistakes, also when the run is clean. They find what no run can. "Is this right?" gets a yes, so make it easy to disagree:
+
+1. **Show one piece**: a story, or a module with its messages. Quote the lines, and say what you guessed and what you suspect yourself, by the names above.
+2. **Ask one or two questions about these lines**, such as:
+   - Which line would never happen like this?
+   - What happens between these two that is not here?
+   - How would they know this at that moment?
+   - Which word would nobody there use?
+   - What usually goes wrong here?
+3. **Correct it.** Say which mistake it was, change the structure behind the line, and look for the same mistake in the rest of the model.
+4. **Run it again, and show what changed**, with anything the correction made worse. Then ask about the same piece again.
+5. **Go on to the next piece** when the designer has nothing more to correct in this one. They decide when it is enough. Say which parts nobody has reviewed: silence is not agreement.
+
 ## The rules that make it work
 
 **The data flow defines the system.** It is the messages that modules, people and devices send each other, in order, with the copies they carry. Each module can only act on what has reached it. The flow is written in the scenarios, so they are the design and not tests of it. Design the flow first, and let it show which modules there should be and what they have to know.
@@ -159,7 +187,7 @@ To find more, take each message and ask: what if it doesn't come, comes twice, c
 3. **Start with one or two common scenarios.** Each is a whole situation that somebody in this business would recognise, from how it begins to how it ends, with the things that usually go wrong in it: a card is refused, somebody never pays, somebody cancels too late. List the rarer cases in `history.md` as not modelled yet.
 4. **Check, run, talk it through and revise.** Show the designer the lines of the story and ask about them, also when the run is clean: most real corrections come from that, not from the run. For each problem, decide whether it is a design flaw (offer ways out, and revise when the designer has chosen), a gap in the model, or a scenario mistake (fix it). **Keep surprising problems visible**: do not tune them away. In a model of a system as it runs today, a problem that is what the model is there to show can be declared as an `issue`, with what is wrong in its comment: the run then lists it under the issue, and new problems stand out. Ask the designer first; never use one to make a new design look clean.
 5. **Review it without the runtime.** A clean run does not mean the model is right, so go through [references/mistakes.md](references/mistakes.md) and the questions in [references/design.md](references/design.md) before showing it to anyone.
-6. **Report** what ran and what it showed, the design question each problem raises with options and their price, the known issues, and the assumptions and open questions. Lead with what the user has to decide. Show lines of the model rather than describing them.
+6. **Report, and ask for a review** ("Review it with the designer"). Say what ran and what it showed, the design question each problem raises with options and their price, the known issues, and the assumptions and open questions. Lead with what the user has to decide. Show lines of the model rather than describing them.
 7. **Then extend, a scenario at a time.** Once the designer has gone through what is there and it is corrected, suggest which case to add next and why: one that puts a decision under pressure, or that has really happened. Edge cases belong in the model; they come when the common ones are understood.
 8. **Save the edits that shaped the design, not only the final version** (see below).
 

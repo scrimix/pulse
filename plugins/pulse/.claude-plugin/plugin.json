@@ -1,6 +1,6 @@
 {
   "name": "pulse",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "Brainstorm a system on a sketch that runs: write a Pulse model (modules, knowledge, constraints, scenarios), play it, and question what you see until the design makes sense.",
   "author": {
     "name": "scrimix"

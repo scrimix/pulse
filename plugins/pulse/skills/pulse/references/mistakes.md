@@ -4,7 +4,7 @@ A clean run does not mean the model is right. A run only marks what does not fit
 
 ## Making things up
 
-**An invented process**, because it sounds right. **Do:** follow one real system, read its own instructions, and name the sources in `history.md`. Writing from memory gives the right shape and wrong details.
+**An invented process**, because it sounds right. This is the most common one; how to resolve it is in [SKILL.md](../SKILL.md) ("The most common: it doesn't match reality"). **Do:** follow one real system, read its own instructions, and name the sources in `history.md`. Writing from memory gives the right shape and wrong details.
 
 **A field that exists only so a constraint can be written**, such as "what is really true" when nobody has that data. **Ask:** who wrote this down, where, and when? No answer: the field goes.
 
