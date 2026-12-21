@@ -6,7 +6,7 @@ import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, moduleItems, refersTo, type Model,
+  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
  splitNamed,
 } from './model.ts';
 import {
@@ -215,6 +215,8 @@ interface Env {
   /** What the `let` names stand for, to work them out again at an earlier moment. */
   lets?: Map<string, { value: Expr; env: Env }>;
   self?: string;
+  /** A value in a scenario: its thing's own fields are `self.items`, and a bare name is never one of them. */
+  told?: boolean;
   /** Working out a formula over a copy: its fields are the copy's. */
   copy?: Copy;
   ctx?: Ctx;
@@ -344,6 +346,12 @@ class Runtime {
     this.current = { index: 0, time: 0, kind: 'start', label: 'initial state', writes: [] };
     // Before the start is set up, nobody works anything out.
     this.starting = true;
+    // Its values can use calculated fields, which use other values: until nothing changes.
+    for (let round = this.state.size + 10; round > 0; round--) {
+      this.calculate();
+      if (!this.fillStart(false)) break;
+    }
+    this.fillStart(true);
     this.calculate();
     // What is there from the start holds copies too, in the order it is declared.
     for (const instance of this.model.instances) for (const field of instance.fields) {
@@ -381,6 +389,28 @@ class Runtime {
     };
   }
 
+  /** The values and defaults of what is there from the start. Did one change? `strict`: one that cannot be worked out is an error, and not none for now. */
+  private fillStart(strict: boolean): boolean {
+    let changed = false;
+    for (const instance of this.model.instances) {
+      const defaults = this.model.kinds.get(instance.kind)!.fields.filter((field) => field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name));
+      const values: [string, Expr][] = [...instance.fields.map((f): [string, Expr] => [f.name, f.value]), ...(instance.in ? [['location', instance.in] as [string, Expr]] : []), ...defaults.map((f): [string, Expr] => [f.name, f.init!])];
+      for (const [field, expr] of values) {
+        let value: Value = null;
+        try {
+          value = this.eval(expr, { view: { index: 0, time: 0, state: this.state }, prev: this.state, vars: new Map(), self: instance.name, told: !defaults.some((f) => f.init === expr) });
+        } catch (error) {
+          if (strict || !(error instanceof EvalError)) throw error;
+        }
+        const { fields } = this.state.get(instance.name)!;
+        if (field in fields && deepEqual(fields[field], value)) continue;
+        fields[field] = value;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   private buildState(): void {
     const { model } = this;
     model.instances.forEach((instance, k) => {
@@ -403,20 +433,7 @@ class Runtime {
     for (const instance of model.instances) {
       if (instance.at) set(instance.name, 'at', this.eval(instance.at, { view: initial(), prev: this.state, vars: new Map() }));
     }
-    for (const instance of model.instances) {
-      const env: Env = { view: initial(), prev: this.state, vars: new Map(), self: instance.name };
-      for (const field of instance.fields) {
-        set(instance.name, field.name, this.eval(field.value, env));
-      }
-      if (instance.in) set(instance.name, 'location', this.eval(instance.in, env));
-    }
-    for (const instance of model.instances) {
-      const kind = model.kinds.get(instance.kind)!;
-      const env: Env = { view: initial(), prev: this.state, vars: new Map(), self: instance.name };
-      for (const field of kind.fields) {
-        if (field.init && !isCalculated(field) && !instance.fields.some((f) => f.name === field.name)) set(instance.name, field.name, this.eval(field.init, env));
-      }
-    }
+    this.fillStart(false);
     for (const group of model.nodeGroups) {
       const members = group.members.map((e) => {
         const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
@@ -609,10 +626,11 @@ class Runtime {
       }
       // What it is made of is as it is now.
       this.calculate();
+      const own = this.beginning(instance);
       this.takeFrom(telling, name, by, from, 'makes');
       const fields = instance.fields;
       const ctx = this.contextOf(by);
-      this.create({ ...instance, fields }, ctx);
+      this.create({ ...instance, fields }, own, ctx);
       if (by !== undefined) this.makers.set(name, by);
       for (const w of event.writes) if (w.entity === name) w.module = maker ?? this.ownerOf(kind, w.field);
       event.born = { name, kind, from, fields: fields.map((field) => ({ name: field.name, text: this.workedOut(name, field) })) };
@@ -734,7 +752,7 @@ class Runtime {
       for (const message of from ?? []) {
         const said = this.hearing.get(message);
         if (!isObject(said)) continue;
-        const about = this.subjectOf(this.things(said as Record<string, Value>), kind);
+        const about = this.subjectOf(message, said, kind);
         if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
       }
       const before = this.state.get(name)!.fields;
@@ -826,7 +844,7 @@ class Runtime {
   /** A value for a field of this type. Naming a thing where only its id goes (`AskForProducts([Lamp])`) uses nothing of the copy one has of it. */
   private givenTo(type: TypeRef | undefined, value: Expr, self?: string, ctx?: Ctx): Value {
     const used = this.keptUsed.length;
-    const given = this.copyOf(this.workOut(value, self, ctx), type);
+    const given = this.copyOf(this.workOut(value, self, ctx, true), type);
     const onlyNames = (e: Expr): boolean => e.k === 'name' || (e.k === 'list' && e.items.every(onlyNames));
     const onlyId = (t: TypeRef | undefined): boolean => t?.t === 'id' || ((t?.t === 'list' || t?.t === 'optional') && onlyId(t.of));
     if (onlyId(type) && onlyNames(value)) this.keptUsed.length = used;
@@ -1025,7 +1043,7 @@ class Runtime {
     // message's own domain or in one whose types it uses (`stock: Availability`: the stock count).
     const uses = (this.model.messages.get(type)?.fields ?? []).map((f) => refersTo(f.type)).filter((name) => this.model.types.has(name));
     const domains = [...this.model.domains.values()].filter((d) => d.messages.has(type) || uses.some((name) => d.names.has(name)));
-    const records = domains.flatMap((d) => [...d.names]).filter((kind) => this.model.kinds.has(kind)).map((kind) => this.subjectOf(things, kind)).filter((id) => id !== undefined);
+    const records = domains.flatMap((d) => [...d.names]).filter((kind) => this.model.kinds.has(kind)).flatMap((kind) => (things.length && this.subjectOf(type, payload, kind)) || []).filter((id) => this.state.has(id));
     for (const id of new Set([...things, ...records])) {
       const kind = this.model.kinds.get(this.state.get(id)!.kind);
       for (const [name, said] of Object.entries(payload)) {
@@ -1044,24 +1062,44 @@ class Runtime {
     }
   }
 
+  /** `Command[BigBattery, 12:45]`, from the values of its key. */
+  private keyedName(kind: string, keys: Value[]): string {
+    const isTime = (k: number) => plainType(this.model, fieldType(this.model, kind, this.model.kinds.get(kind)!.per![k])!) === 'Time';
+    return keyed(kind, keys.map((key, k) => (isInterval(key) ? clockText(key.interval[0]) : isTime(k) && typeof key === 'number' ? clockText(key) : show(key))));
+  }
+
   /** The things a message names. */
   private things(payload: Record<string, Value>): string[] {
     return Object.values(payload).flatMap((v) => (Array.isArray(v) ? v : [v])).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
   }
 
-  /** Which `kind` a message is about: one it names, one that thing refers to, or one that refers to them (see `isAbout`). */
-  private subjectOf(named: string[], kind: string): string | undefined {
-    const links = (id: string) => {
+  /**
+   * Which `kind` a message is about: one it names, one that thing refers to, or one that refers to them (see `isAbout`).
+   * What is known by a key is the one with the values that the message has, even if there is no such thing.
+   */
+  private subjectOf(type: string, payload: Record<string, Value>, kind: string): string | undefined {
+    const named = this.things(payload);
+    const per = this.model.kinds.get(kind)?.per;
+    const def = this.model.messages.get(type);
+    const keys = per && def ? per.map((key): Value => {
+      const source = keySource(this.model, def, kind, key);
+      if (!source?.of) return (source && payload[key]) ?? null;
+      const thing = payload[source.of];
+      if (isCopy(thing)) return thing.copy[key] ?? null;
+      return isRef(thing) ? this.state.get(thing.ref)?.fields[key] ?? null : null;
+    }) : [];
+    if (keys.length && !keys.includes(null)) return this.keyedName(kind, keys);
+    const links = (id: string, but: string[] = []) => {
       const entity = this.state.get(id)!;
-      return this.model.kinds.get(entity.kind)!.fields.filter((f) => this.model.kinds.has(refersTo(f.type)))
+      return this.model.kinds.get(entity.kind)!.fields.filter((f) => !but.includes(f.name) && this.model.kinds.has(refersTo(f.type)))
         .map((f) => entity.fields[f.name]).filter(isRef).map((v) => v.ref).filter((ref) => this.state.has(ref));
     };
-    const linked = named.flatMap(links);
+    const linked = named.flatMap((id) => links(id));
     const direct = [...named, ...linked].find((id) => this.state.get(id)!.kind === kind);
     if (direct) return direct;
     const all = [...this.state].filter(([, entity]) => entity.kind === kind).map(([id]) => id).reverse(); // newest first
     for (const near of [named, linked]) {
-      const found = all.find((id) => links(id).some((to) => near.includes(to)));
+      const found = all.find((id) => links(id, per).some((to) => near.includes(to)));
       if (found) return found;
     }
     return undefined;
@@ -1073,12 +1111,11 @@ class Runtime {
    */
   private keep(type: string, payload: Record<string, Value>, parties: string[]): void {
     if (!this.model.messages.has(type)) return;
-    const named = this.things(payload);
     const changes: { id: string; owner: string | undefined; part: () => void }[] = [];
     for (const lifecycle of this.model.lifecycles.values()) {
       const moves = lifecycle.transitions.filter((t) => t.on === type);
-      const id = moves.length ? this.subjectOf(named, lifecycle.kind) : undefined;
-      if (!id) continue;
+      const id = moves.length ? this.subjectOf(type, payload, lifecycle.kind) : undefined;
+      if (!id || !this.state.has(id)) continue;
       const module = this.ownerOf(lifecycle.kind, lifecycle.field);
       // Many devices say the same thing to different modules: only what the owner hears counts.
       if (module && !parties.includes(module) && this.model.kinds.get(this.state.get(parties[0])?.kind ?? '')?.tag === 'device') continue;
@@ -1201,9 +1238,9 @@ class Runtime {
   }
 
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
-  private workOut(e: Expr, self?: string, ctx?: Ctx): Value {
+  private workOut(e: Expr, self?: string, ctx?: Ctx, told = false): Value {
     try {
-      return this.eval(e, { ...this.live(new Map(this.hearing), self), ctx });
+      return this.eval(e, { ...this.live(new Map(this.hearing), self), ctx, told });
     } catch (error) {
       if (error instanceof EvalError) return null;
       throw error;
@@ -1362,20 +1399,58 @@ class Runtime {
     done();
   }
 
-  /** Something new comes into being with the values it was given; the rest start at their defaults. */
-  private create(instance: NewLine['instance'], ctx?: Ctx): void {
+  /**
+   * What a new thing has before its line gives it anything: its key, its defaults, and what is calculated from them
+   * (`np: self.traded`). Nobody else sees it yet: the calculated fields of other things stay as they are.
+   */
+  private beginning({ name, kind, fields: given }: NewLine['instance']): Record<string, Value> {
+    const def = this.model.kinds.get(kind);
+    const fields: Record<string, Value> = {};
+    for (const field of def?.fields ?? []) {
+      const key = def!.per?.includes(field.name) ? given.find((f) => f.name === field.name) : undefined;
+      fields[field.name] = key ? this.workOut(key.value) : null;
+    }
+    return this.workedFrom(name, kind, fields);
+  }
+
+  /** The fields of a new thing, with its defaults and calculated fields worked out from the others. `given`: those that keep their value. */
+  private workedFrom(name: string, kind: string, start: Record<string, Value>, given: string[] = []): Record<string, Value> {
+    const fields = { ...start };
+    const worked = (this.model.kinds.get(kind)?.fields ?? []).filter((field) => field.init && !given.includes(field.name));
+    const world = this.state;
+    // One may use another, in any order.
+    for (let round = 0, changed = true; changed && round <= worked.length; round++) {
+      changed = false;
+      for (const field of worked) {
+        this.state = new Map(world).set(name, { id: name, kind, fields: { ...fields } });
+        const value = this.workOut(field.init!, name);
+        if (deepEqual(value, fields[field.name])) continue;
+        fields[field.name] = value;
+        changed = true;
+      }
+    }
+    this.state = world;
+    return fields;
+  }
+
+  /** Something new comes into being with the values it was given; the rest start at their defaults. `own`: what its values can use of itself (`beginning`). */
+  private create(instance: NewLine['instance'], own: Record<string, Value>, ctx?: Ctx): void {
     const { name } = instance;
     const kind = this.model.kinds.get(instance.kind);
     if (!kind) throw new EvalError(`${name}: unknown kind ${instance.kind}`);
+    const heard = this.hearing;
+    this.hearing = new Map<string, Value>([['self', own], ...heard]);
     const values = instance.fields.map((f) => [f.name, this.givenTo(fieldType(this.model, kind.name, f.name), f.value, undefined, ctx)] as const);
+    this.hearing = heard;
     const location = instance.in ? this.workOut(instance.in) : null;
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });
     if (kind.located) this.write(name, 'location', location);
     for (const [field, value] of values) this.write(name, field, value);
+    const all = this.workedFrom(name, kind.name, this.state.get(name)!.fields, values.map(([field]) => field));
     for (const field of kind.fields) {
       if (isCalculated(field) || values.some(([given]) => given === field.name)) continue;
-      this.write(name, field.name, field.init ? this.workOut(field.init, name) : null);
+      this.write(name, field.name, all[field.name] ?? null);
     }
     if (kind.located && this.nodeOf(location)) this.lastAt.set(name, location);
   }
@@ -1704,7 +1779,7 @@ class Runtime {
     if (name === 'self' && env.self) return ref(env.self);
     if (env.self) {
       const self = env.view.state.get(env.self);
-      if (self && (name in self.fields || this.model.kinds.get(self.kind)?.fields.some((f) => f.name === name))) {
+      if (self && !env.told && (name in self.fields || this.model.kinds.get(self.kind)?.fields.some((f) => f.name === name))) {
         const own = env.ctx?.own;
         return this.read({ ...env, ctx: own && { module: env.ctx!.module, reads: own } }, env.self, name);
       }
@@ -1772,6 +1847,8 @@ class Runtime {
       case 'list': return e.items.map((item) => this.eval(item, env));
       case 'record': return Object.fromEntries(e.fields.map((f) => [f.name, this.eval(f.value, env)]));
       case 'member': {
+        // `self.items`: the thing's own field.
+        if (e.target.k === 'name' && e.target.name === 'self' && env.self && !env.copy && !env.vars.has('self') && this.hasField(env.self, e.field)) return this.resolve(e.field, { ...env, vars: new Map(), told: false });
         const target = this.eval(e.target, env);
         if (target === null) return null;
         // A copy says what was so when it was made: the holder's own, and nobody's read.
@@ -1791,8 +1868,7 @@ class Runtime {
         if (per && e.target.k === 'name') {
           // `StoredPart[r.part]`: that one, or none while there is no such thing.
           const keys = keysIn(e.index).map((key) => this.eval(key, env));
-          const type = (k: number) => plainType(this.model, fieldType(this.model, (e.target as { name: string }).name, per[k])!);
-          const name = keyed(e.target.name, keys.map((key, k) => (isInterval(key) ? clockText(key.interval[0]) : type(k) === 'Time' && typeof key === 'number' ? clockText(key) : show(key))));
+          const name = this.keyedName(e.target.name, keys);
           return keys.includes(null) || !env.view.state.has(name) ? null : this.resolve(name, env);
         }
         const reads = env.ctx?.reads.length ?? 0;

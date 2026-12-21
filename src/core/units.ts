@@ -6,7 +6,7 @@ import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
+import { fieldType, givenIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
 import { isInterval, isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -205,7 +205,11 @@ export function showAs(model: Model, value: unknown, as: Known): string {
 
 // ------------------------------------------------------------------ checks
 
-interface Scope { vars: Map<string, Known>; self?: string }
+/**
+ * `told`: a value in a scenario. It can name things and what a message said (`PlaceOrder.cart`), and its own fields only as `self.items`.
+ * A formula in the system file is the other way round: its own fields by their names, and no things of a scenario.
+ */
+interface Scope { vars: Map<string, Known>; self?: string; told?: boolean }
 
 /**
  * Follows every formula of the model and the scenario: finds what does not fit, turns written numbers into base
@@ -219,7 +223,7 @@ class UnitCheck {
   private where = '';
   /** Is this a value somebody works out? Then it cannot look through an `id`. */
   private reading = false;
-  /** In the system's formulas every name has to mean something; what stories give is checked against its field (`model.ts`). */
+  /** Every name has to mean something. A bare word in a message is checked in `model.ts`. */
   private naming = true;
   private readonly model: Model;
   private readonly report: (subject: string, detail: string) => void;
@@ -257,18 +261,23 @@ class UnitCheck {
     }
     for (const type of model.types.values()) if (type.d === 'type') for (const field of type.fields ?? []) this.field(type.name, field, type.name);
     for (const message of model.messages.values()) if (!message.actor) for (const field of message.fields) this.field(message.name, field);
-    const nothing = (): Scope => ({ vars: new Map() });
     for (const constraint of model.constraints) {
       this.where = constraint.name;
-      this.infer(constraint.formula, nothing());
+      this.infer(constraint.formula, { vars: new Map() });
     }
     const instance = (thing: Instance) => {
       for (const given of thing.fields) {
         this.where = `${thing.name}.${given.name}`;
-        this.give(given.value, knownField(model, thing.kind, given.name), nothing());
+        // `model.ts` checks a status.
+        if (given.value.k === 'name' && model.lifecycles.get(`${thing.kind}.status`)?.field === given.name) continue;
+        this.give(given.value, knownField(model, thing.kind, given.name), { vars: new Map(), self: thing.kind, told: true });
       }
     };
-    this.naming = false;
+    const nothing = (): Scope => ({ vars: new Map(), told: true });
+    for (const name of new Set([...model.instances.map((thing) => thing.name), ...model.created.keys()])) if (this.words.has(name)) {
+      this.where = name;
+      this.say(`${name} is also a choice or a status: give the thing another name`);
+    }
     model.instances.forEach(instance);
     this.reading = true; // the stories
     this.where = model.scenario.name;
@@ -286,7 +295,11 @@ class UnitCheck {
         this.where = lineOf(story, line.at);
         const fields = model.messages.get(line.message)?.fields;
         const fits = (fields?.length ?? 0) >= line.values.length;
-        line.values.forEach((value, k) => this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined));
+        line.values.forEach((value, k) => {
+          this.naming = !['name', 'member', 'list', 'record'].includes(value.k);
+          this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined);
+          this.naming = true;
+        });
       }
     }
   }
@@ -342,7 +355,14 @@ class UnitCheck {
 
   private bind = (scope: Scope, name: string, value: Known): Scope => ({ ...scope, vars: new Map([...scope.vars, [name, value]]) });
   /** What `x, i in S` names: an item, and its place. */
+  /** In a formula of the system file, where a field goes by its name, a variable has another. */
+  private unlikeField(name: string, scope: Scope): void {
+    if (scope.self && !scope.told && fieldType(this.model, scope.self, name)) this.say(`${name} is a field of ${scope.self}: give the variable another name`);
+  }
+
   private bound(scope: Scope, e: Expr & { k: 'quant' | 'count' | 'map' }): Scope {
+    this.unlikeField(e.name, scope);
+    if (e.place) this.unlikeField(e.place, scope);
     const source = this.infer(e.source, scope);
     const split = e.type === undefined ? undefined : splitNamed(this.model, e.type);
     if (e.type !== undefined) {
@@ -359,6 +379,12 @@ class UnitCheck {
 
   /** Puts a value where something is expected. Numbers written without a unit there are in the unit of the place. */
   private give(e: Expr, expected: Known, scope: Scope, what = ''): void {
+    // A bare word for a text or a choice is checked in `model.ts` (`strayWords`).
+    if (scope.told && e.k === 'name' && expected && 'thing' in expected && (expected.thing === 'Text' || this.model.types.get(expected.thing)?.d === 'enum') && this.isWord(e, scope)) return;
+    if (this.naming && expected && this.isChoice(e, scope) && !('thing' in expected && (expected.thing === 'Text' || this.model.types.has(expected.thing)))) {
+      this.say(this.notValue(e.name, scope));
+      return;
+    }
     if (!expected) { this.infer(e, scope); return; }
     this.keep(e, expected);
     if (e.k === 'if') {
@@ -447,7 +473,8 @@ class UnitCheck {
       }
       case 'var': return scope.vars.get(e.name);
       case 'name':
-        if (this.isWord(e, scope) && !this.words.has(e.name)) this.unknown(`${e.name} is not defined`);
+        if (e.name === 'self' && !scope.self) this.unknown('self is the thing that is made, changed or described: there is none here');
+        if (this.isWord(e, scope) && !this.words.has(e.name)) this.unknown(this.stray(e.name, scope));
         return this.named(e.name, scope);
       case 'member': {
         const target = one(e.target);
@@ -499,7 +526,9 @@ class UnitCheck {
         const body = this.infer(e.body, inner);
         return e.k === 'map' ? { list: body } : undefined;
       }
-      case 'let': return this.infer(e.body, this.bind(scope, e.name, one(e.value)));
+      case 'let':
+        this.unlikeField(e.name, scope);
+        return this.infer(e.body, this.bind(scope, e.name, one(e.value)));
       case 'if': {
         one(e.cond);
         const [a, b] = [one(e.then), one(e.else)];
@@ -539,12 +568,22 @@ class UnitCheck {
     if (e.op === '*' || e.op === '/') for (const side of [e.left, e.right]) this.unitAlone(side, scope);
     const choosing = e.op === '==' || e.op === '!=' || e.op === 'in';
     // `x.status == Shipped`: the word is one of the choices of the other side, which is worked out first.
+    if (choosing && !scope.told && scope.self) for (const [one, other] of [[e.left, e.right], [e.right, e.left]]) {
+      if (one.k !== 'name' || scope.vars.has(one.name) || !fieldType(this.model, scope.self, one.name)) continue;
+      const choices = this.choices(other, this.infer(other, scope), scope);
+      if (choices?.includes(one.name)) this.say(`${e.src}: ${one.name} is a field of ${scope.self}, and also one of ${choices.join(', ')}: rename one`);
+    }
     if (choosing && this.naming && this.isWord(e.left, scope) && !this.isWord(e.right, scope)) {
       const b = this.infer(e.right, scope);
       if (!this.chosen(e, e.left, this.choices(e.right, b, scope), scope)) this.infer(e.left, scope);
       return undefined;
     }
     const a = this.infer(e.left, scope);
+    if (['+', '-', '*', '/', '<', '<=', '>', '>='].includes(e.op)) for (const side of [e.left, e.right]) if (this.naming && this.isChoice(side, scope)) this.say(`${e.src}: ${this.notValue(side.name, scope)}`);
+    if (e.op === '==' || e.op === '!=') for (const [word, other] of [[e.left, e.right], [e.right, e.left]]) {
+      const value = this.isChoice(word, scope) ? this.infer(other, scope) : undefined;
+      if (value && ('quantity' in value || 'interval' in value)) this.say(`${e.src}: ${(word as { name: string }).name} is a choice or a status, and ${other.src} is not`);
+    }
     if (choosing && this.naming && this.chosen(e, e.right, this.choices(e.left, a, scope), scope)) return undefined;
     // `d.quarter == 12:45`: the time is one of the split of the other side.
     if ((e.op === '==' || e.op === '!=') && a && 'interval' in a && writtenTime(e.right) !== undefined) { this.giveInterval(e.right, a, scope, e.src); return undefined; }
@@ -640,7 +679,7 @@ class UnitCheck {
   /** A name that stands for no thing, field or kind. */
   private isWord(e: Expr, scope: Scope): e is Extract<Expr, { k: 'name' }> {
     if (e.k !== 'name' || e.name === 'self' || scope.vars.has(e.name) || this.named(e.name, scope)) return false;
-    if (scope.self && this.hasField(scope.self, e.name)) return false;
+    if (scope.told ? this.model.messages.has(e.name) : scope.self && this.hasField(scope.self, e.name)) return false;
     return !otherTypes.has(e.name);
   }
 
@@ -668,14 +707,28 @@ class UnitCheck {
     return true;
   }
 
+  /** A choice of an enum, or a status. */
+  private isChoice(e: Expr, scope: Scope): e is Extract<Expr, { k: 'name' }> { return this.isWord(e, scope) && this.words.has(e.name); }
+
+  private notValue(name: string, scope: Scope): string {
+    return scope.told && scope.self && fieldType(this.model, scope.self, name) ? this.stray(name, scope) : `${name} is a choice or a status, not a value to work with`;
+  }
+
+  /** Why a name means nothing here. */
+  private stray(name: string, scope: Scope): string {
+    if (scope.told && scope.self && fieldType(this.model, scope.self, name)) return `${name} is a field of ${scope.self}: write self.${name}`;
+    const kind = scope.told ? undefined : instanceKind(this.model, name);
+    return kind ? `${name} is a thing of the scenario, which the system file does not know: go through a field, or through every ${kind}` : `${name} is not defined`;
+  }
+
   /** In the order in which the runtime looks for a name. */
   private named(name: string, scope: Scope): Known {
     const { model } = this;
     if (scope.vars.has(name)) return scope.vars.get(name);
     if (name === 'self') return scope.self ? { thing: scope.self } : undefined;
-    const own = scope.self ? fieldType(model, scope.self, name) : undefined;
+    const own = scope.self && !scope.told ? fieldType(model, scope.self, name) : undefined;
     if (own) return known(model, own);
-    const kind = model.instances.find((instance) => instance.name === name)?.kind ?? model.created.get(name);
+    const kind = scope.told ? instanceKind(model, name) : undefined;
     if (kind) return { thing: kind };
     return model.kinds.has(name) ? { kind: name } : undefined;
   }

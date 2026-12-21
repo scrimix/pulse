@@ -46,14 +46,14 @@ describe('battery trading: sun and battery behind one cable', () => {
     story LastCalls at 1d + 18h + 20min {
       new Activation ThirdCall by GridBalancer { quarter: 1d + 18:30; power: 1; }
       GridBalancer -> CallReserve(ThirdCall) -> Dispatcher
-      change EveningPlan by Dispatcher { calls: calls + [ThirdCall]; }
+      change EveningPlan by Dispatcher { calls: self.calls + [ThirdCall]; }
       new Schedule WithThirdCall by Dispatcher { start: EveningPlan.evening.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithThirdCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }
       wait 15min;
       new Activation FourthCall by GridBalancer { quarter: 1d + 18:45; power: 1; }
       GridBalancer -> CallReserve(FourthCall) -> Dispatcher
-      change EveningPlan by Dispatcher { calls: calls + [FourthCall]; }
+      change EveningPlan by Dispatcher { calls: self.calls + [FourthCall]; }
       new Schedule WithFourthCall by Dispatcher { start: EveningPlan.evening.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithFourthCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }

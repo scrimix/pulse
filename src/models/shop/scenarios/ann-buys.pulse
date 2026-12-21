@@ -33,7 +33,7 @@ scenarios for "../shop.pulse" {
       // Her first pick starts a cart.
       new Cart AnnCart by Ann { items: [Lamp]; }
       Warehouse -> ShowStock(Chair, ChairStock.availability) -> Ann
-      change AnnCart by Ann { items: items + [Chair]; }
+      change AnnCart by Ann { items: self.items + [Chair]; }
       wait 1min;
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 

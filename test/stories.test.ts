@@ -40,7 +40,7 @@ describe('stories', () => {
   });
 
   test('adding to a cart after its order is placed does not change the order: it holds the cart as it was', () => {
-    const added = 'Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout\n      change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }';
+    const added = 'Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout\n      change AnnCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }';
     const r = ann('Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk', added);
     const end = r.views.at(-1)!.state;
     expect([(end.get('AnnCart')!.fields.items as unknown[]).length, end.get('AnnOrder')!.fields.total]).toEqual([4, 260]);
@@ -195,7 +195,7 @@ describe('stories', () => {
     expect(() => shop(line, ['new Stock LampStock', 'Stock LampStock'])).toThrow('something new is written "new Stock LampStock …"');
     // A list gets one more entry; nothing changes without a line that says so.
     const cart = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys').events.filter((e) => e.changed?.name === 'AnnCart').map((e) => e.label);
-    expect(cart).toEqual(['AnnCart { items: items + [Chair] = [Lamp, Chair], was [Lamp] }', 'AnnCart { items: [], was [Lamp, Chair] } from OrderConfirmed']);
+    expect(cart).toEqual(['AnnCart { items: self.items + [Chair] = [Lamp, Chair], was [Lamp] }', 'AnnCart { items: [], was [Lamp, Chair] } from OrderConfirmed']);
     // A status moves by its lifecycle: a step too, at the moment of the message, without a line.
     const r = shop(), k = r.events.findIndex((e) => e.label.includes('OrderConfirmed(DanOrder)'));
     expect([r.events[k + 1].label, r.events[k + 1].time]).toEqual(['DanOrder { status: Accepted, was Placed } from OrderConfirmed', r.events[k].time]);
@@ -349,7 +349,7 @@ describe('stories', () => {
       const again = `ReturnsDesk -> RefundRefused(AnnOrder, "broken") -> Ann
       new Cart NewCart { customer: Ann; }
       Ann -> AddToCart(NewCart, Lamp) -> Checkout
-      change NewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
+      change NewCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }
       new Order NewOrder { cart: NewCart; address: "Ann's home"; }
       new StockShare NewStockShare { order: NewOrder; }
       Checkout -> ReserveItems(NewOrder) -> Warehouse

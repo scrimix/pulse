@@ -53,7 +53,7 @@ scenarios for "../furniture-line.pulse" {
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
       change CabinetCargo by Palletization from PartFailed {
-        skipped: skipped + [PartFailed.article];
+        skipped: self.skipped + [PartFailed.article];
       }
     }
 
@@ -76,7 +76,7 @@ scenarios for "../furniture-line.pulse" {
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
       change CabinetCargo by Palletization from PartFailed {
-        skipped: skipped + [PartFailed.article];
+        skipped: self.skipped + [PartFailed.article];
       }
     }
 
@@ -151,7 +151,7 @@ scenarios for "../furniture-line.pulse" {
       upperCnc -> JobFailed(upperCnc.end) -> Machining
       Machining -> PartFailed(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
       change CabinetCargo by Palletization from PartFailed {
-        skipped: skipped + [PartFailed.article];
+        skipped: self.skipped + [PartFailed.article];
       }
     }
 

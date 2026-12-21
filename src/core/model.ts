@@ -6,7 +6,7 @@ import type {
 } from '../language/ast.ts';
 import type { Split } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
-import { placeKeys } from './keys.ts';
+import { placeKeys, plainType } from './keys.ts';
 import { checkBoundaries } from './boundaries.ts';
 import { checkUnits, measureKey, type Known } from './units.ts';
 
@@ -537,11 +537,32 @@ export const refersTo = (type: TypeRef): string => (type.t === 'named' ? type.na
  * parcel: its order), or names what one refers to (an order: the payment for it).
  */
 export function isAbout(model: Model, message: MessageDef, kind: string): boolean {
-  const links = (name: string) => (model.kinds.get(name)?.fields ?? []).map((field) => refersTo(field.type)).filter((to) => model.kinds.has(to));
+  const per = model.kinds.get(kind)?.per;
+  if (per && !missingKeys(model, message, kind).length) return true;
+  const links = (name: string, but: string[] = []) => (model.kinds.get(name)?.fields ?? []).filter((field) => !but.includes(field.name)).map((field) => refersTo(field.type)).filter((to) => model.kinds.has(to));
   const named = message.fields.map((field) => refersTo(field.type));
-  const near = [...named, ...named.flatMap(links)];
-  return near.includes(kind) || links(kind).some((to) => near.some((n) => n === to || isSubtype(model, to, n)));
+  const near = [...named, ...named.flatMap((name) => links(name))];
+  // One battery has many commands: a part of the key does not say which one.
+  return near.includes(kind) || links(kind, per).some((to) => near.some((n) => n === to || isSubtype(model, to, n)));
 }
+
+/**
+ * Where a message has the value of a key field: in its own field of that name and type (`quarter: Quarter`), or else in
+ * the one thing it names that has such a field (`of`: a trade, for its quarter). Undefined when it has none.
+ */
+export function keySource(model: Model, message: MessageDef, kind: string, key: string): { of?: string } | undefined {
+  const wanted = plainType(model, fieldType(model, kind, key)!);
+  const same = (field: FieldDecl): boolean => {
+    const type = field.name === key ? plainType(model, field.type) : undefined;
+    return type !== undefined && wanted !== undefined && (type === wanted || (model.kinds.has(type) && isSubtype(model, type, wanted)));
+  };
+  if (message.fields.some(same)) return {};
+  const through = message.fields.filter((field) => field.type.t !== 'list' && model.kinds.get(refersTo(field.type))?.fields.some(same));
+  return through.length === 1 ? { of: through[0].name } : undefined;
+}
+
+/** The parts of the key of `kind` that the message does not say. */
+const missingKeys = (model: Model, message: MessageDef, kind: string): string[] => model.kinds.get(kind)!.per!.filter((key) => !keySource(model, message, kind, key));
 
 export function moduleItems(model: Model, module: string): string[] {
   const def = model.modules.get(module);
@@ -581,6 +602,7 @@ function check(model: Model): void {
   }
   checkCalculated(model, (subject, detail) => report('error', subject, detail));
   checkGiven(model, (subject, detail) => report('error', subject, detail));
+  checkCircles(model, (subject, detail) => report('error', subject, detail));
   checkMakers(model, report);
   checkStaleCopies(model, (subject, detail) => report('stale-copy', subject, detail));
   checkFlows(model, (subject, detail) => report('error', subject, detail));
@@ -617,6 +639,31 @@ function checkCalculated(model: Model, report: (subject: string, detail: string)
   }
 }
 
+/** `limit: self.twice`, where `twice` is worked out from `limit`: there is nothing to begin with. In a `new` line, what it gives is worked out before. */
+function checkCircles(model: Model, report: (subject: string, detail: string) => void): void {
+  const check = (where: string, { name, kind, fields }: Instance, isNew: boolean) => {
+    const def = model.kinds.get(kind);
+    const from = (field: string): string[] => {
+      const given = fields.find((f) => f.name === field);
+      const value = given ? (isNew ? undefined : given.value) : def?.fields.find((f) => f.name === field)?.init;
+      return value ? ownFields(model, kind, value, !given) : [];
+    };
+    const reported = new Set<string>();
+    const visit = (path: string[]): void => {
+      for (const next of from(path.at(-1)!)) {
+        if (next === path[0]) {
+          if (!path.some((field) => reported.has(field))) report(where, `${name}.${path[0]} is worked out from itself: ${[...path, next].join(' from ')}`);
+          path.forEach((field) => reported.add(field));
+        } else if (!path.includes(next)) visit([...path, next]);
+      }
+    };
+    // Calculated fields that use only each other are found when they are worked out.
+    for (const field of def?.fields ?? []) if (!isCalculated(field)) visit([field.name]);
+  };
+  for (const instance of model.instances) check(instance.name, instance, false);
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new') check(lineOf(story, line.instance.loc), line.instance, true);
+}
+
 /** A thing has a value for each of its fields from the start; what can be missing is said in the entity (`price: EUR?`). */
 export const mustBeGiven = (field: FieldDecl): boolean => field.type.t !== 'optional' && !field.lifecycle && !field.init;
 
@@ -643,9 +690,10 @@ function strayWords(model: Model, kind: string, type: TypeRef, value: Expr): str
     const field = decl.fields?.find((f) => f.name === given.name);
     return field ? strayWords(model, kind, field.type, given.value) : [];
   });
-  if (value.k !== 'name' || instanceKind(model, value.name) || model.messages.has(value.name) || fieldType(model, kind, value.name)) return [];
-  if (decl?.d === 'enum') return decl.values.includes(value.name) ? [] : [`is ${decl.values.join(', ')}; given ${value.name}`];
-  return type.name === 'Text' ? [`is Text, written in quotes; given ${value.name}`] : [];
+  if (value.k !== 'name' || instanceKind(model, value.name) || model.messages.has(value.name)) return [];
+  const isOwn = fieldType(model, kind, value.name) && `${value.name} is a field of ${kind}: write self.${value.name}`;
+  if (decl?.d === 'enum') return decl.values.includes(value.name) ? [] : [isOwn || `is ${decl.values.join(', ')}; given ${value.name}`];
+  return type.name === 'Text' ? [isOwn || `is Text, written in quotes; given ${value.name}`] : [];
 }
 
 /** `Orders`, `id Order` or `Order.total`. */
@@ -735,6 +783,9 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       if (!from.includes(message) && !heardBefore(before, message, by)) report('unheard', lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
     }
     const given = fields.map((field) => field.name);
+    if (!changes) for (const field of fields) for (const missing of notYet(model, kind, field.value)) {
+      report('error', lineOf(story, loc), `${name}.${field.name}: ${field.value.src} uses ${missing}, which has no value yet: only this line gives it one`);
+    }
     for (const { name: field } of fields) {
       if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) report('error', lineOf(story, loc), `${kind} has no ${field}`);
     }
@@ -742,7 +793,9 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       // `AddProduct` does not say which product: it can only make a new one.
       for (const source of from) {
         const message = model.messages.get(source);
-        if (message && !isAbout(model, message, kind)) report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: it can only make a new one`);
+        if (!message || isAbout(model, message, kind)) continue;
+        const missing = model.kinds.get(kind)!.per && missingKeys(model, message, kind).map((key) => `${key} (${plainType(model, fieldType(model, kind, key)!)})`);
+        report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: ${missing ? `it has no ${missing.join(', ')}` : 'it can only make a new one'}`);
       }
       if (!fields.length) report('error', lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
       for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) report('error', lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
@@ -761,6 +814,30 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       if (owner !== by) report('owner', by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
     }
   }
+}
+
+/** The fields of the thing itself that a value uses: `self.traded`, and in the system file (`bare`) also `traded`. */
+function ownFields(model: Model, kind: string, e: Expr, bare: boolean, bound: string[] = []): string[] {
+  const has = (name: string) => !bound.includes(name) && Boolean(model.kinds.get(kind)?.fields.some((f) => f.name === name));
+  if (e.k === 'name') return bare && has(e.name) ? [e.name] : [];
+  if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self') return model.kinds.get(kind)?.fields.some((f) => f.name === e.field) ? [e.field] : [];
+  if (e.k === 'record') return e.fields.flatMap((field) => ownFields(model, kind, field.value, bare, bound));
+  const names = e.k === 'let' ? [e.name] : e.k === 'quant' || e.k === 'count' || e.k === 'map' ? [e.name, ...(e.place ? [e.place] : [])] : [];
+  const outside = e.k === 'let' ? e.value : 'source' in e ? e.source : undefined;
+  return partsOf(e).flatMap((part) => ownFields(model, kind, part, bare, part === outside ? bound : [...bound, ...names]));
+}
+
+/** The fields that a value in a `new` line needs, also through calculated ones, and that only the line itself gives. */
+function notYet(model: Model, kind: string, value: Expr): string[] {
+  const def = model.kinds.get(kind);
+  const seen = new Set<string>();
+  const visit = (e: Expr, bare: boolean): string[] => ownFields(model, kind, e, bare).flatMap((name) => {
+    if (seen.has(name) || def!.per?.includes(name)) return [];
+    seen.add(name);
+    const field = def!.fields.find((f) => f.name === name)!;
+    return mustBeGiven(field) ? [name] : field.init ? visit(field.init, true) : [];
+  });
+  return visit(value, false);
 }
 
 /** `AddProduct.cost`, when the message carries no cost. */

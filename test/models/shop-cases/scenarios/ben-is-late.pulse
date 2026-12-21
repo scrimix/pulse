@@ -17,7 +17,7 @@ scenarios for "../shop.pulse" {
 
       new Stock LampStock { product: Lamp; supplied: []; }
       Mia -> SupplyDelivered(Lamp, 1) -> Warehouse
-      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
+      change LampStock by Warehouse from SupplyDelivered { supplied: self.supplied + [SupplyDelivered.quantity]; }
     }
 
     story AnnGetsIt at 10min {
@@ -26,7 +26,7 @@ scenarios for "../shop.pulse" {
 
       new Cart AnnCart { customer: Ann; items: []; }
       Ann -> AddToCart(AnnCart, Lamp) -> Checkout
-      change AnnCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
+      change AnnCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }
       wait 1min;
       Ann -> PlaceOrder(AnnCart, "Ann's home") -> Checkout
 
@@ -51,7 +51,7 @@ scenarios for "../shop.pulse" {
 
       new Cart BenCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
-      change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
+      change BenCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }
       wait 1min;
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 
@@ -71,14 +71,14 @@ scenarios for "../shop.pulse" {
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
       Mia -> SupplyDelivered(Lamp, 5) -> Warehouse
-      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
+      change LampStock by Warehouse from SupplyDelivered { supplied: self.supplied + [SupplyDelivered.quantity]; }
       wait 1h;
       Catalog -> ShowProduct(Lamp, Lamp.price, Lamp.description) -> Ben
       Warehouse -> ShowStock(Lamp, LampStock.availability) -> Ben
 
       new Cart BenNewCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenNewCart, Lamp) -> Checkout
-      change BenNewCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
+      change BenNewCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }
       Ben -> PlaceOrder(BenNewCart, "Ben's home") -> Checkout
 
       new Order BenNewOrder { cart: BenNewCart; address: "Ben's home"; }
@@ -112,7 +112,7 @@ scenarios for "../shop.pulse" {
 
       new Stock LampStock { product: Lamp; supplied: []; }
       Mia -> SupplyDelivered(Lamp, 10) -> Warehouse
-      change LampStock by Warehouse from SupplyDelivered { supplied: supplied + [SupplyDelivered.quantity]; }
+      change LampStock by Warehouse from SupplyDelivered { supplied: self.supplied + [SupplyDelivered.quantity]; }
     }
 
     story Order at 10min {
@@ -121,7 +121,7 @@ scenarios for "../shop.pulse" {
 
       new Cart BenCart { customer: Ben; items: []; }
       Ben -> AddToCart(BenCart, Lamp) -> Checkout
-      change BenCart by Checkout from AddToCart { items: items + [AddToCart.product]; }
+      change BenCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }
       wait 1min;
       Ben -> PlaceOrder(BenCart, "Ben's home") -> Checkout
 

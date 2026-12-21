@@ -58,7 +58,7 @@ scenarios for "../battery-trading.pulse" {
       new ReserveOrder EveningOrder by GridBalancer from OfferReserve { offer; price: 25; }
       GridBalancer -> ReserveOrdered(EveningOrder) -> Trader
       Trader -> KeepReserve(EveningOrder) -> Dispatcher
-      change EveningPlan by Dispatcher { orders: orders + [KeepReserve.order]; }
+      change EveningPlan by Dispatcher { orders: self.orders + [KeepReserve.order]; }
       new Availability AfterReserve by Dispatcher {
         power: EveningPlan.available;
         energy: last(EveningPlan.chargeLeft);
@@ -161,7 +161,9 @@ scenarios for "../battery-trading.pulse" {
     story EachPeriodEnds at 1d + 17:15 every 15min until 1d + 19:00 {
       CableMeter -> read()
       CableMeter -> MeterReading(CableMeter, CableMeter.energy) -> GridBalancer
-      change CableLog by GridBalancer from MeterReading { energy: energy + [MeterReading.energy]; }
+      change CableLog by GridBalancer from MeterReading {
+        energy: self.energy + [MeterReading.energy];
+      }
     }
     story EachPeriodStarts at 1d + 17:00 every 15min until 1d + 18:45 {
       SiteController -> run(ParkCable.fromBattery) -> BigBattery
@@ -191,7 +193,7 @@ scenarios for "../battery-trading.pulse" {
     story ReserveIsCalled at 1d + 17:20 {
       new Activation FirstCall by GridBalancer { quarter: 1d + 17:30; power: 1; }
       GridBalancer -> CallReserve(FirstCall) -> Dispatcher
-      change EveningPlan by Dispatcher { calls: calls + [FirstCall]; }
+      change EveningPlan by Dispatcher { calls: self.calls + [FirstCall]; }
       new Schedule WithFirstCall by Dispatcher {
         start: EveningPlan.evening.start;
         power: EveningPlan.output;
@@ -201,7 +203,7 @@ scenarios for "../battery-trading.pulse" {
       wait 15min;
       new Activation SecondCall by GridBalancer { quarter: 1d + 17:45; power: 1; }
       GridBalancer -> CallReserve(SecondCall) -> Dispatcher
-      change EveningPlan by Dispatcher { calls: calls + [SecondCall]; }
+      change EveningPlan by Dispatcher { calls: self.calls + [SecondCall]; }
       new Schedule WithSecondCall by Dispatcher {
         start: EveningPlan.evening.start;
         power: EveningPlan.output;
@@ -221,7 +223,7 @@ scenarios for "../battery-trading.pulse" {
         start: 1d + 18:15;
       }
       Dispatcher -> ReserveUnavailable(BrokenPart) -> GridBalancer
-      change CableLog by GridBalancer { outages: outages + [BrokenPart]; }
+      change CableLog by GridBalancer { outages: self.outages + [BrokenPart]; }
       new Availability AfterTheBreak by Dispatcher {
         power: EveningPlan.available;
         energy: last(EveningPlan.chargeLeft);
