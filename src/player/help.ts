@@ -60,6 +60,8 @@ export const HELP: { title: string; page: string }[] = [
   {
     title: 'Common mistakes',
     page: `<p>Short names for what often goes wrong in a design. The examples refer to them.</p>
+<h3>The most common: it doesn't match reality</h3>
+<p><b>The design sounds right, and nobody works like that.</b> This happens most when an LLM writes it: a step is invented, somebody is told what they would never be told, or the hard part is skipped. The run is clean, because a run only compares the model with itself. Look up a real system, or ask somebody who does the work what happened the last time. If one step was made up, the ones around it often were as well.</p>
 <h3>Who knows and who decides</h3>
 <ul><li><b>Duplication</b>: the same data, knowledge, decision or module in two places.</li><li><b>God module</b>: one module knows everything.</li><li><b>Flat knowledge</b>: every module knows everything.</li><li><b>Deciding without knowing</b>: nobody told the module what it needs.</li><li><b>Old copy</b>: the world changed, and the module wasn't told.</li><li><b>Second look</b>: somebody agreed to a value, and it was looked up again after it could have changed.</li><li><b>Module with nothing to do</b>: nothing would go differently without it.</li><li><b>Wrong size</b>: modules so small that their messages don't matter, or so big that they hide what matters.</li><li><b>Split by technology</b>: "browser" and "server" say nothing about this system.</li></ul>
 <h3>What things are</h3>

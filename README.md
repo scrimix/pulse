@@ -128,6 +128,10 @@ More detailed questions to ask of a design: [`design.md`](plugins/pulse/skills/p
 
 Short names for what often goes wrong in a design. The examples refer to them.
 
+### The most common: it doesn't match reality
+
+**The design sounds right, and nobody works like that.** This happens most when an LLM writes it: a step is invented, somebody is told what they would never be told, or the hard part is skipped. The run is clean, because a run only compares the model with itself. Look up a real system, or ask somebody who does the work what happened the last time. If one step was made up, the ones around it often were as well.
+
 ### Who knows and who decides
 
 - **Duplication**: the same data, knowledge, decision or module in two places.
