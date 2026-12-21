@@ -76,6 +76,20 @@ Scenarios show the data flow, and with it how the modules depend on each other. 
 
 **The symptom doesn't name the cause.** When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.
 
+### Unexpressed relationships
+
+**A relationship that is real in the domain should be written in the model**, not left in a name or in the reader's head. A command is for one battery at one moment. If it is only called `NorthAt1245`, a reader can guess that, but no rule can use it and no run can check it. `Command[North, 12:45]` says it.
+
+Such a gap is hard to see, because you know the relationship and read it into the words. Look for these signs:
+
+- **A name is made of other names.** `NorthAt1245` is a battery and a moment. What do they have to do with each other?
+- **The place in a list means something.** The fifth number is for the fifth quarter of an hour, and only you know that.
+- **The same calculation keeps coming back.** Behind `start + i * 15min` there is a quarter of an hour that nobody has named.
+- **The same steps or values stand in several places.** If one changes, does the other have to change too? If so, they are one thing, or one follows from the other. If not, they are only alike, and should stay apart.
+- **You have to explain it.** Somebody asks what a line means, and you say "that one belongs to this one". What you just said is missing from the model.
+
+**To test it, imagine every name replaced by A, B and C.** What you can no longer tell was only in the names. Then ask whether the design depends on it. If it does, write it down: as a field, a key, a calculated value, a message or a scene.
+
 ### The correctness
 
 Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
@@ -547,6 +561,28 @@ story CheckStock at 8h every 1h {
 - `for`: the same story for each item of a list, or for each pair: `story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }`. The run calls them `Store[Part1]` and `Store[Part2]`, and `after Store` waits for both. Inside a story, `for part in [Part1, Part2] { … }` repeats lines, one pass after the other. `for q: Quarter in 12:00..13:00` goes through the quarters of an hour.
 - A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.
 
+**Some steps are the same every time.** Whoever orders, the shop prepares the order in the same way. Written out in every story, the copies drift apart, and nobody sees that they were meant to be the same. A `scene` says it once, and a story plays it by name:
+
+```pulse
+scene PrepareOrder(order, packing) {
+  new Order order by Checkout from PlaceOrder { cart; }
+  Checkout -> HoldItems(order.cart.items) -> Warehouse
+  new Packing packing by Warehouse from HoldItems { items; }
+  Warehouse -> ItemsHeld(packing) -> Checkout
+}
+
+story AnnOrders at 10h {
+  Ann -> PlaceOrder(AnnCart) -> Checkout
+  play PrepareOrder(AnnOrder, AnnPacking)
+}
+story BenOrders at 11h {
+  Ben -> PlaceOrder(BenCart) -> Checkout
+  play PrepareOrder(BenOrder, BenPacking)
+}
+```
+
+The message that starts it stays in the story, so you still see why it happens. A scene makes no decisions: where things can go another way, it ends, and the story goes on.
+
 ## Data formation
 
 The data flow says who tells whom. The **data formation** says how things come to be and how they change: who does it, out of what, and because of which message. In a story that is `new` and `change`:
@@ -580,7 +616,7 @@ These are questions of **ontology**: what exists, and what makes it that thing a
 
 - **Who makes it?** The supplier says that there is a new lamp, but the catalog makes the product.
 - **Is it still the same one?** When the price goes up, it's the same lamp, changed. It isn't a second lamp.
-- **What is there one of?** A warehouse has one record for each part it stores: `entity StoredPart[part: id Part] { … }`. It needs no name of its own: it is `StoredPart[Part1]`, in stories and in rules. If the design makes a second one, the run reports it.
+- **What does it belong to?** A command is for one battery and one quarter of an hour. Called `NorthAt1245`, it only hints at that. `entity Command[battery: id Battery, quarter: Quarter] { … }` says it: the command is `Command[North, 12:45]`, in stories and in rules, and a rule can compare it with the one before. If the design makes a second one, the run reports it.
 - **The thing, or only which one?** A cart that adds up prices needs a copy of the products (`Product`). A payment company needs to know which payment, and nothing about it (`id Payment`).
 - **Does it exist by itself?** A cart's total is worked out from its items. It can't be set, only the items can.
 
@@ -739,7 +775,15 @@ git clone https://github.com/scrimix/pulse
 node pulse/scripts/play.mjs pulse/src/models    # or the folder with your own models
 ```
 
-Open the address it prints. Point at a box to see what that module takes care of.
+Open the address it prints, pick a scenario and play it, or step through it with the arrow keys. The diagram, the state of every module and the code can be open side by side, and they all show the same moment. The page follows the files as you change them.
+
+Below them, **Problems** lists what the run found, and a click opens the line it comes from. **Knowledge** shows which module understands what: a column that is nearly full may be a god module.
+
+## Write it in VS Code
+
+The extension for `.pulse` files colours them as the player does and formats them (Format Document). Ctrl+click on a name goes to where it is defined, also in another file: a message, a module, a scene. Ctrl+click on the definition lists everywhere it is used, which quickly shows how much depends on one message.
+
+To install it, open the Extensions panel → ⋯ → Install from VSIX, and pick `plugins/pulse/skills/pulse/assets/pulse-language.vsix` from this repository. With the Claude Code plugin (below), just say "install the Pulse editor extension". Then run **Developer: Reload Window**.
 
 ## Design with Claude Code
 

@@ -294,6 +294,37 @@ test('the examples in the help are valid Pulse', () => {
   expect(() => parseScenarios(`scenarios for "../x.pulse" { ${code.scenario} scenario S { run until 1h; ${stories} ${code.story.replace('{', '{ ' + lines)} } }`)).not.toThrow();
 });
 
+test('the scene in the help is played by both stories, and the README has the same', () => {
+  const shared = [...helpPage('Data flow').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1])).at(-1)!;
+  expect(readme).toContain(shared);
+  const [scene, stories] = shared.split('\n\n');
+  const system = `system Shop {
+    knowledge Goods { entity Product; }
+    knowledge Holding {
+      knows: Goods;
+      entity Packing { items: list of Product; }
+      message HoldItems { items: list of Product; }
+      message ItemsHeld { packing: id Packing; }
+    }
+    knowledge Orders {
+      knows: Goods;
+      entity Customer;
+      entity Cart { items: list of Product; }
+      entity Order { cart: Cart; }
+      message PlaceOrder { cart: Cart; }
+    }
+    module Checkout { knows: Goods, Orders, Holding; writes: Order; receives: PlaceOrder, ItemsHeld; sends: HoldItems; }
+    module Warehouse { knows: Goods, Holding; writes: Packing; receives: HoldItems; sends: ItemsHeld; }
+  }`;
+  const scenario = `scenario Both { run until 1d; Customer Ann; Customer Ben; Product Lamp;
+    Cart AnnCart { items: [Lamp]; } Cart BenCart { items: [Lamp]; } ${stories} }`;
+  const run = simulate(compile({ scenarioFile: 's.pulse', files: { '../x.pulse': system, 's.pulse': `scenarios for "../x.pulse" { ${scene} ${scenario} }` } }));
+  expect(run.model.problems).toEqual([]);
+  expect(run.knowledgeViolations).toEqual([]);
+  expect(run.events.filter((e) => e.kind === 'message').length).toBe(6);
+  for (const made of ['AnnOrder', 'AnnPacking', 'BenOrder', 'BenPacking']) expect(JSON.stringify(run.events)).toContain(made);
+});
+
 test('the simple examples in the help run as it says, and the README has the same', () => {
   const code = [...helpPage('Examples').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));
   for (const c of code) expect(readme).toContain(c);

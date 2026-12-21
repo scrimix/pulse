@@ -47,6 +47,7 @@ Take the answer from a source or from the designer, and mark it as an assumption
 - Where a thing is in its life is one `status` with a lifecycle. Spread over several flags, nobody can say what state it is in.
 - A number people talk about is a calculated field with one definition, not a sum hidden in a constraint.
 - What is fixed at a moment is copied at that moment, so that later changes do not rewrite the past.
+- Write a relationship that is real in the domain into the model, instead of leaving it in a name or in the reader's head. Signs that one is missing: a name made of other names (`NorthAt1245`: a command for one battery at one moment, so `Command[North, 12:45]`); a place in a list that means something; a calculation that keeps coming back (`start + i * 15min` is a quarter of an hour); the same steps or values in several places; a line that the designer has to explain ("that one belongs to this one"). To test it, imagine every name replaced by A, B and C: what can no longer be told was only in the names. For things that look the same, ask whether one has to change when the other does; if not, they are only alike and stay apart.
 - Classify by function. Whatever moves or changes things in the world is a device, whether it is a machine or a person.
 
 ## 3. Cutting the system into modules

@@ -35,6 +35,11 @@ export const HELP: { title: string; page: string }[] = [
 <p>Scenarios show the data flow, and with it how the modules depend on each other. Each message reveals what its receiver must know to understand it. To see what a module really knows, read the messages it receives.</p>
 <p><b>Knowledge comes along by accident.</b> A module needs one value and gets a whole object, with everything attached to it. Now it depends on concepts it has no use for, and breaks when they change. Joe Armstrong, who created Erlang, said it about object-oriented languages: you wanted a banana, but got a gorilla holding the banana and the entire jungle.</p>
 <p><b>The symptom doesn't name the cause.</b> When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.</p>
+<h3>Unexpressed relationships</h3>
+<p><b>A relationship that is real in the domain should be written in the model</b>, not left in a name or in the reader's head. A command is for one battery at one moment. If it is only called <i>NorthAt1245</i>, a reader can guess that, but no rule can use it and no run can check it. <i>Command[North, 12:45]</i> says it.</p>
+<p>Such a gap is hard to see, because you know the relationship and read it into the words. Look for these signs:</p>
+<ul><li><b>A name is made of other names.</b> <i>NorthAt1245</i> is a battery and a moment. What do they have to do with each other?</li><li><b>The place in a list means something.</b> The fifth number is for the fifth quarter of an hour, and only you know that.</li><li><b>The same calculation keeps coming back.</b> Behind <i>start + i * 15min</i> there is a quarter of an hour that nobody has named.</li><li><b>The same steps or values stand in several places.</b> If one changes, does the other have to change too? If so, they are one thing, or one follows from the other. If not, they are only alike, and should stay apart.</li><li><b>You have to explain it.</b> Somebody asks what a line means, and you say "that one belongs to this one". What you just said is missing from the model.</li></ul>
+<p><b>To test it, imagine every name replaced by A, B and C.</b> What you can no longer tell was only in the names. Then ask whether the design depends on it. If it does, write it down: as a field, a key, a calculated value, a message or a scene.</p>
 <h3>The correctness</h3>
 <p>Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.</p>
 <p>Constraints state precisely what must hold, without saying how to maintain it. One constraint, like "robots never overlap in space", can dictate the whole design. Writing it down does not make it hold: Pulse checks constraints and never enforces them, so something in the design has to keep them.</p>
@@ -349,7 +354,24 @@ story Mill after Store, PrepareMachine {
 story CheckStock at 8h every 1h {
   Warehouse -&gt; StockCount(Stock1.left) -&gt; Purchasing
 }</pre>
-<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li><i>for</i>: the same story for each item of a list, or for each pair: <i>story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }</i>. Inside a story, <i>for</i> repeats lines, one pass after the other.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>`,
+<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li><i>for</i>: the same story for each item of a list, or for each pair: <i>story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }</i>. Inside a story, <i>for</i> repeats lines, one pass after the other.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>
+<p><b>Some steps are the same every time.</b> Whoever orders, the shop prepares the order in the same way. Written out in every story, the copies drift apart, and nobody sees that they were meant to be the same. A <i>scene</i> says it once, and a story plays it by name:</p>
+<pre>scene PrepareOrder(order, packing) {
+  new Order order by Checkout from PlaceOrder { cart; }
+  Checkout -&gt; HoldItems(order.cart.items) -&gt; Warehouse
+  new Packing packing by Warehouse from HoldItems { items; }
+  Warehouse -&gt; ItemsHeld(packing) -&gt; Checkout
+}
+
+story AnnOrders at 10h {
+  Ann -&gt; PlaceOrder(AnnCart) -&gt; Checkout
+  play PrepareOrder(AnnOrder, AnnPacking)
+}
+story BenOrders at 11h {
+  Ben -&gt; PlaceOrder(BenCart) -&gt; Checkout
+  play PrepareOrder(BenOrder, BenPacking)
+}</pre>
+<p>The message that starts it stays in the story, so you still see why it happens. A scene makes no decisions: where things can go another way, it ends, and the story goes on.</p>`,
   },
   {
     title: 'Data formation',
@@ -370,7 +392,7 @@ change Lamp by Catalog from ChangeProduct { price; }</pre>
 <p>This looks like bookkeeping, but a scenario with only messages hides a lot. In our shop, a payment appeared out of nowhere, and the warehouse set goods aside for an order nobody had told it about. Saying how each thing came to be brought up two kinds of questions.</p>
 <h3>What is it?</h3>
 <p>These are questions of <b>ontology</b>: what exists, and what makes it that thing and not another.</p>
-<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>What is there one of?</b> A warehouse has one record for each part it stores: <i>entity StoredPart[part: id Part] { … }</i>. It needs no name of its own: it is <i>StoredPart[Part1]</i>. If the design makes a second one, the run reports it.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs a copy of the products (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. It can't be set, only the items can.</li></ul>
+<ul><li><b>Who makes it?</b> The supplier says that there is a new lamp, but the catalog makes the product.</li><li><b>Is it still the same one?</b> When the price goes up, it's the same lamp, changed. It isn't a second lamp.</li><li><b>What does it belong to?</b> A command is for one battery and one quarter of an hour. Called <i>NorthAt1245</i>, it only hints at that. <i>entity Command[battery: id Battery, quarter: Quarter] { … }</i> says it: the command is <i>Command[North, 12:45]</i>, in stories and in rules, and a rule can compare it with the one before. If the design makes a second one, the run reports it.</li><li><b>The thing, or only which one?</b> A cart that adds up prices needs a copy of the products (<i>Product</i>). A payment company needs to know which payment, and nothing about it (<i>id Payment</i>).</li><li><b>Does it exist by itself?</b> A cart's total is worked out from its items. It can't be set, only the items can.</li></ul>
 <h3>When is it true?</h3>
 <p>These are questions of <b>consistency over time</b>. A value is true at a moment, and things move on.</p>
 <p>A shop shows Cara a cart of 80 euros. While Cara thinks about it, the price goes up to 95. Then Cara orders. The order holds a copy of the cart, so it says 80, and the shop has to decide whether it sells at that price. In our shop it doesn't: Checkout asks Catalog how the products are now, and refuses the order with the reason.</p>
