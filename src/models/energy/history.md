@@ -214,3 +214,5 @@ No number of the evening changed.
 `KeepReserve` gives the dispatcher the whole order, with the price. The designer: the price is part of the order and the trade.
 
 **Corrected: a false alarm.** `PowerIsPromisedOnce` was broken for the three seconds between the part breaking and the dispatcher saying so. Nobody can be faster than the world, so a minute is allowed now, and the evening runs clean. If nobody says that the part broke, the constraint still finds it (in the tests).
+
+**Quarters, not sums of 15 minutes** (2026-12-21). The model typed the start of each of its 8 delivery periods, twice, and every list was read with `start + i * 15min`. The language now has intervals: `Quarter` is a type, `Position[q]` and `Delivery[q]` are known by their quarter, and an offer and a charging have a period. `Activation` keeps names: whether the balancer may call twice in the same quarter is an open question. No number of the evening changed.

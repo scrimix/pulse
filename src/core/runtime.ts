@@ -1,13 +1,16 @@
 // Pulse runtime: executes a model's world (device actions and physics) and a scenario's example
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
+import { around, clockText } from '../language/clock.ts';
 import { keyed, keysIn } from '../language/keys.ts';
+import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
   fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, moduleItems, refersTo, type Model,
+ splitNamed,
 } from './model.ts';
 import {
-  type Copy, deepEqual, distance, isCopy, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
+  type Copy, deepEqual, distance, isCopy, isInterval, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
   sameThing, show, tolerance, type Moment, type Point, type Value,
 } from './values.ts';
 import { known, showAs, showField } from './units.ts';
@@ -1761,6 +1764,10 @@ class Runtime {
         return env.vars.get(e.name)!;
       }
       case 'name': return this.resolve(e.name, env);
+      case 'range': {
+        const [from, to] = [this.eval(e.from, env), this.eval(e.to, env)];
+        return from === null || to === null ? null : { interval: [this.num(from), this.num(to)] };
+      }
       case 'tuple': return e.items.map((item) => this.eval(item, env));
       case 'list': return e.items.map((item) => this.eval(item, env));
       case 'record': return Object.fromEntries(e.fields.map((f) => [f.name, this.eval(f.value, env)]));
@@ -1770,6 +1777,12 @@ class Runtime {
         // A copy says what was so when it was made: the holder's own, and nobody's read.
         if (isCopy(target)) return this.copyField(target, e.field, env);
         if (isRef(target)) return this.read(env, target.ref, e.field);
+        if (isInterval(target)) {
+          const [start, end] = target.interval;
+          const length = end - start;
+          const parts: Record<string, Value> = { start, end, length, previous: { interval: [start - length, start] }, next: { interval: [end, end + length] } };
+          return parts[e.field] ?? null;
+        }
         if (isObject(target)) return target[e.field] ?? null;
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
@@ -1778,7 +1791,8 @@ class Runtime {
         if (per && e.target.k === 'name') {
           // `StoredPart[r.part]`: that one, or none while there is no such thing.
           const keys = keysIn(e.index).map((key) => this.eval(key, env));
-          const name = keyed(e.target.name, keys.map((key) => show(key)));
+          const type = (k: number) => plainType(this.model, fieldType(this.model, (e.target as { name: string }).name, per[k])!);
+          const name = keyed(e.target.name, keys.map((key, k) => (isInterval(key) ? clockText(key.interval[0]) : type(k) === 'Time' && typeof key === 'number' ? clockText(key) : show(key))));
           return keys.includes(null) || !env.view.state.has(name) ? null : this.resolve(name, env);
         }
         const reads = env.ctx?.reads.length ?? 0;
@@ -1845,7 +1859,12 @@ class Runtime {
 
   /** Each item of `x in S`, or `x, i in S`, with the names set to it and to its place. */
   private bound(e: Expr & { k: 'quant' | 'count' | 'map' }, env: Env): [Value, Env][] {
-    return this.items(this.eval(e.source, env), env).map((item, place) => {
+    const source = this.eval(e.source, env);
+    const split = e.type === undefined ? undefined : splitNamed(this.model, e.type);
+    // `q: Quarter in evening`: each quarter that has a part of it.
+    const parts: Value[] = [];
+    if (split && isInterval(source)) for (let [start, end] = around(split, source.interval[0]); start < source.interval[1] - 1e-6; [start, end] = around(split, end)) parts.push({ interval: [start, end] });
+    return (split ? parts : this.items(source, env)).map((item, place) => {
       const vars = new Map([...env.vars, [e.name, item]]);
       if (e.place) vars.set(e.place, place);
       const lets = env.lets && new Map([...env.lets].filter(([name]) => name !== e.name && name !== e.place));
@@ -1869,6 +1888,11 @@ class Runtime {
         return pa !== null && pb !== null && distance(pa, pb) <= tolerance;
       }
       case 'in': {
+        if (isInterval(b)) {
+          const [from, to] = isInterval(a) ? a.interval : [a, a];
+          if (typeof from !== 'number' || typeof to !== 'number') return false;
+          return from >= b.interval[0] && (isInterval(a) ? to <= b.interval[1] : from < b.interval[1]);
+        }
         if (Array.isArray(b)) return b.some((item) => sameThing(item, a));
         if (isRef(b) && isRef(a)) {
           const sub = this.deviceNodes.get(a.ref);
@@ -1931,11 +1955,20 @@ class Runtime {
       }
       case 'first': { const v = arg(0); return Array.isArray(v) ? v[0] ?? null : null; }
       case 'last': { const v = arg(0); return Array.isArray(v) ? v[v.length - 1] ?? null : null; }
+      case 'overlap': {
+        const [a, b] = [arg(0), arg(1)];
+        return isInterval(a) && isInterval(b) ? Math.max(0, Math.min(a.interval[1], b.interval[1]) - Math.max(a.interval[0], b.interval[0])) : 0;
+      }
       case 'became': {
         const now = this.truthy(arg(0));
         const before = this.truthy(this.eval(args[0], { ...env, view: { ...env.view, index: env.view.index - 1, state: env.prev } }));
         return now && !before && env.view.index > 0;
       }
+    }
+    const split = splitNamed(this.model, fn);
+    if (split) {
+      const time = arg(0);
+      return time === null ? null : { interval: around(split, this.num(time)) };
     }
     throw new EvalError(`unknown function ${fn}`);
   }

@@ -1,5 +1,7 @@
 // Runtime values shared by the evaluator, the runtime and the player.
 
+import { intervalText } from '../language/clock.ts';
+
 export type Point = [number, number];
 
 /** A reference to an entity, a place instance, a device sub-place (`upperIn.end`) or a transit. */
@@ -13,10 +15,13 @@ export interface Motion { motion: { points: Point[]; t0: number; t1: number; sca
 export interface Moment { moment: number; time: number }
 export interface KindValue { kindOf: string }
 
+/** `17:00..19:00`, in seconds; the end is not in it. */
+export interface Interval { interval: [number, number] }
+
 export type Value =
   | number | string | boolean | null
   | Value[]
-  | Ref | Copy | Motion | KindValue
+  | Ref | Copy | Motion | KindValue | Interval
   | { [key: string]: Value };
 
 export const ref = (id: string): Ref => ({ ref: id });
@@ -26,6 +31,7 @@ export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref ===
 /** Is it the same thing? A copy of a product is still that product. */
 export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;
+export const isInterval = (v: unknown): v is Interval => isObject(v) && Array.isArray(v.interval);
 export const isKind = (v: unknown): v is KindValue => isObject(v) && 'kindOf' in v;
 export const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
 
@@ -86,6 +92,7 @@ export function show(v: unknown, keys?: Set<string>): string {
   if (Array.isArray(v)) return `[${v.map((x) => show(x, keys)).join(', ')}]`;
   if (isRef(v)) return v.ref.includes('~') ? `${v.ref.split('~')[0]} (moving)` : v.ref;
   if (isKind(v)) return v.kindOf;
+  if (isInterval(v)) return intervalText(v.interval);
   if (isMotion(v)) return `moving to ${show(motionValue(v.motion, v.motion.t1))}`;
   const record = v as Record<string, unknown>;
   const key = keys && Object.keys(record).find((k) => keys.has(k));

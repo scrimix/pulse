@@ -28,11 +28,11 @@ describe('battery trading: sun and battery behind one cable', () => {
   const evening = (patch?: (text: string) => string) => told(file, 'SummerDayGoesWrong', patch);
   const h = (hour: number) => (24 + hour) * 3600;
   const at = (r: Run, thing: string) => r.views.at(-1)!.state.get(thing)!.fields;
-  const periods = ['1700', '1715', '1730', '1745', '1800', '1815', '1830', '1845'];
+  const periods = ['17:00', '17:15', '17:30', '17:45', '18:00', '18:15', '18:30', '18:45'];
   /** In base units: MW and seconds. */
   const MWh = 3600;
   /** An energy of every delivery in MWh, in order. */
-  const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `D${p}`)[field]) / MWh * 100) / 100);
+  const each = (r: Run, field: string) => periods.map((p) => Math.round(Number(at(r, `Delivery[1d + ${p}]`)[field]) / MWh * 100) / 100);
   const broken = (r: Run) => [...new Set(r.violations.map((v) => v.constraint))].sort();
   /** Not sold, the extra sun lets the battery give less. */
   const keepsExtraSun = (text: string) => text.replace(/ *Trader -> OfferSale\(ExtraSun\)[^]*?\n(?= {4}\}\n)/, '');
@@ -44,17 +44,17 @@ describe('battery trading: sun and battery behind one cable', () => {
   /** The balancer calls the last two quarters as well. */
   const calledToTheEnd = (text: string) => text.replace(/( *)story Day3Settlement/, `
     story LastCalls at 1d + 18h + 20min {
-      new Activation ThirdCall by GridBalancer { start: 1d + 18h + 30min; power: 1; }
+      new Activation ThirdCall by GridBalancer { quarter: 1d + 18:30; power: 1; }
       GridBalancer -> CallReserve(ThirdCall) -> Dispatcher
       change EveningPlan by Dispatcher { calls: calls + [ThirdCall]; }
-      new Schedule WithThirdCall by Dispatcher { start: EveningPlan.start; power: EveningPlan.output; }
+      new Schedule WithThirdCall by Dispatcher { start: EveningPlan.evening.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithThirdCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }
       wait 15min;
-      new Activation FourthCall by GridBalancer { start: 1d + 18h + 45min; power: 1; }
+      new Activation FourthCall by GridBalancer { quarter: 1d + 18:45; power: 1; }
       GridBalancer -> CallReserve(FourthCall) -> Dispatcher
       change EveningPlan by Dispatcher { calls: calls + [FourthCall]; }
-      new Schedule WithFourthCall by Dispatcher { start: EveningPlan.start; power: EveningPlan.output; }
+      new Schedule WithFourthCall by Dispatcher { start: EveningPlan.evening.start; power: EveningPlan.output; }
       Dispatcher -> FollowSchedule(WithFourthCall) -> SiteController
       change ParkCable by SiteController from FollowSchedule { schedule; }
     }
@@ -72,9 +72,9 @@ $&`);
 
   test('the room is sold twice at 15:00, hours before a call finds out', () => {
     const first = (name: string) => evening(sellsTooMuch).violations.find((v) => v.constraint === name)!;
-    expect(first('RoomIsPromisedOnce')).toMatchObject({ key: 'D1700', start: { time: h(15) + 5 } });
+    expect(first('RoomIsPromisedOnce')).toMatchObject({ key: 'Delivery[1d + 17:00]', start: { time: h(15) + 5 } });
     // A second after the reading: the balancer writes it down as a line of its own.
-    expect(first('PromisedIsDelivered')).toMatchObject({ key: 'D1730', start: { time: h(17.75) + 1 } });
+    expect(first('PromisedIsDelivered')).toMatchObject({ key: 'Delivery[1d + 17:30]', start: { time: h(17.75) + 1 } });
   });
 
   test('the bill: sold energy that is missing, and reserve that was not there, called or not', () => {
@@ -95,7 +95,7 @@ $&`);
     expect(each(evening(goesRight), 'metered')[0]).toBe(1);
     // The panels do not say that a cloud is there, so the controller goes on as before.
     const r = evening((text) => goesRight(text).replace(/(story ACloudPasses.*\n *Panels -> shine\(2\)\n).*\n.*\n/, '$1'));
-    expect(violated(r)).toEqual(['PromisedIsDelivered/D1700']);
+    expect(violated(r)).toEqual(['PromisedIsDelivered/Delivery[1d + 17:00]']);
   });
 
   test('the dispatcher works out the charge it expects, and corrects it with every reading', () => {
@@ -174,14 +174,14 @@ $&`);
     }
 $&`));
     // Without the sale the sun and what is left of the battery would do.
-    expect(violated(r)).toContain('PowerIsPromisedOnce/D1800');
+    expect(violated(r)).toContain('PowerIsPromisedOnce/Delivery[1d + 18:00]');
   });
 
   test('less noon sun than planned: the next reading says what is sold twice, hours before the evening', () => {
     const r = evening((text) => goesRight(text).replace('wait 2h;', 'wait 1h;'));
     const short = r.violations.filter((v) => v.constraint === 'ChargeIsPromisedOnce');
     expect(short.at(0)!.start.time).toBeLessThan(h(14));
-    expect(short.map((v) => v.key)).toContain('D1845');
+    expect(short.map((v) => v.key)).toContain('Delivery[1d + 18:45]');
   });
 
   test('a part breaks: the balancer is warned at once and calls nobody here, so nothing is missing', () => {
@@ -194,14 +194,14 @@ $&`));
     const r = evening((text) => calledToTheEnd(nobodySaysSo(text)));
     // Said within a minute it is no problem; here it is one a minute after the break, before anything is missing.
     expect(r.violations.find((v) => v.constraint === 'PowerIsPromisedOnce')!.start.time).toBeGreaterThan(h(18) + 660);
-    expect(violated(r).filter((v) => v.startsWith('PromisedIsDelivered'))).toEqual(['PromisedIsDelivered/D1830', 'PromisedIsDelivered/D1845']);
+    expect(violated(r).filter((v) => v.startsWith('PromisedIsDelivered'))).toEqual(['PromisedIsDelivered/Delivery[1d + 18:30]', 'PromisedIsDelivered/Delivery[1d + 18:45]']);
   });
 
   test('the balancer may call all that was offered, whether it can be delivered or not, but no more', () => {
-    const calls = (power: number) => (text: string) => text.replace('FirstCall by GridBalancer { start: 1d + 17h + 30min; power: 1; }', `FirstCall by GridBalancer { start: 1d + 17h + 30min; power: ${power}; }`);
+    const calls = (power: number) => (text: string) => text.replace('FirstCall by GridBalancer { quarter: 1d + 17:30; power: 1; }', `FirstCall by GridBalancer { quarter: 1d + 17:30; power: ${power}; }`);
     expect(broken(evening(calls(2)))).toContain('CalledIsOffered');
     const r = evening(sellsTooMuch);
-    expect(violated(r)).toContain('PromisedIsDelivered/D1730');
+    expect(violated(r)).toContain('PromisedIsDelivered/Delivery[1d + 17:30]');
     expect(broken(r)).not.toContain('CalledIsOffered');
   });
 
@@ -212,7 +212,7 @@ $&`));
   });
 
   test('a delivery that nobody metered yet is not missing', () => {
-    const before = evening().views.filter((v) => v.time < h(17)).at(-1)!.state.get('D1700')!.fields;
+    const before = evening().views.filter((v) => v.time < h(17)).at(-1)!.state.get('Delivery[1d + 17:00]')!.fields;
     expect(before).toMatchObject({ promised: MWh, metered: null, missing: 0 });
   });
 

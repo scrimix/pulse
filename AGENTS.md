@@ -34,7 +34,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - Prefer general primitives over domain-specific keywords, and add one only when an example needs it. Models are `.pulse` files.
 
 ## Layout
-- `src/language`: lexer, parser, loops (`for`, unrolled while parsing), formatter for `.pulse` files, and the colours of the player and VS Code (`colours.ts`).
+- `src/language`: lexer, parser, loops (`for`, unrolled while parsing), times and intervals (`clock.ts`), formatter for `.pulse` files, and the colours of the player and VS Code (`colours.ts`).
 - `src/core`: model building and static checks (`model.ts`), things known by a key (`keys.ts`), units (`units.ts`), runtime with constraint and knowledge checks (`runtime.ts`), reports (`report.ts`).
 - `src/models/furniture`: the furniture line (system, layout, scenarios; devices on a floor).
 - `src/models/shop`: the online shop, told in stories (common situations; `history.md` tells the earlier sketches; `test/models/shop-cases` is an older copy, for the tests of the language). `src/models/energy`: a battery and a solar park that trade through one shared grid connection (a trader and a dispatcher; positions, schedules, calls and deliveries for periods of 15 minutes, continuous quantities, devices). `src/models/healthcare`: prescriptions and sick leave as they work in Estonia; its `history.md` keeps the LLM's wrong versions and the corrections. All are told in stories.

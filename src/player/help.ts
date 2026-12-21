@@ -421,7 +421,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <tr><th><i>scenario</i></th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one from another file (<i>extends SetUp from "set-up.pulse"</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 </table>
-<p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as <i>MW</i> added to <i>MWh</i>. <i>Time</i> is a moment, <i>Duration</i> a length of time, and <i>Number</i> is for counts and for what you haven't decided yet.</p>
+<p>Numbers with units convert by themselves: <i>power * 15min</i> is an energy. Pulse reports where they don't fit, such as <i>MW</i> added to <i>MWh</i>. <i>Time</i> is a moment (<i>12:45</i>), <i>Duration</i> a length of time, and <i>Interval</i> lasts from one moment until another (<i>12:53..13:20</i>). <i>type Quarter = Interval every 15min;</i> only starts at a quarter of an hour, so its start is enough. <i>Number</i> is for counts and for what you haven't decided yet.</p>
 <p>A <i>knowledge</i> block says in the same way which others it <i>knows</i>: see <b>Knowledge organization</b>.</p>
 <h3>Is the model true?</h3>
 <p>A <b>model</b> is everything you wrote in Pulse about one system: the modules, knowledge and constraints, and the scenarios.</p>

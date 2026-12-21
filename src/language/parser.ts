@@ -5,6 +5,7 @@ import type {
   DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
+import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
 import { keyText } from './keys.ts';
 import { withValues } from './loops.ts';
 
@@ -18,8 +19,12 @@ export function parseLayout(source: string, sourceName = '<input>'): LayoutFile 
   return new Parser(source, sourceName).layout();
 }
 
-export function parseScenarios(source: string, sourceName = '<input>'): ScenarioFile {
-  return new Parser(source, sourceName).scenarioFile();
+/**
+ * `splits`: the types of a system whose intervals follow each other, for `for q: Quarter in 12:00..13:00`. Without it such a
+ * loop has one pass: enough to see what a file is about.
+ */
+export function parseScenarios(source: string, sourceName = '<input>', splits?: (system: string) => Map<string, Split>): ScenarioFile {
+  return new Parser(source, sourceName, splits).scenarioFile();
 }
 
 export function parseExpression(source: string, sourceName = '<input>'): Expr {
@@ -39,11 +44,16 @@ class Parser {
   private readonly tokens: Token[];
   private readonly comments: Map<number, string[]> = new Map();
   private i = 0;
+  private readonly splitsOf?: (system: string) => Map<string, Split>;
+  /** The system that the scenarios are for. */
+  private plays: string;
   private readonly name: string;
 
   /** `source`: the text, or the tokens of a part of it. */
-  constructor(source: string | Token[], sourceName: string) {
+  constructor(source: string | Token[], sourceName: string, splits?: (system: string) => Map<string, Split>, plays = '') {
     this.name = sourceName;
+    this.splitsOf = splits;
+    this.plays = plays;
     this.tokens = [];
     let pending: string[] = [];
     for (const token of typeof source === 'string' ? lex(source, sourceName) : source) {
@@ -113,18 +123,23 @@ class Parser {
   }
   private src(start: number): string {
     let out = '';
-    for (let k = start; k < this.i; k++) {
-      const token = this.tokens[k];
-      const previous = this.tokens[k - 1];
-      const tight = k === start
+    const seen = this.tokens.slice(start, this.i).filter((token) => !token.hidden);
+    for (const [k, token] of seen.entries()) {
+      const previous = seen[k - 1] as Token | undefined;
+      const range = [token.text, previous?.text].includes('..');
+      const tight = !previous || (range && !this.loose(seen))
         || (token.kind === 'punct' && ['.', ',', ')', ']', ';', ':'].includes(token.text))
         || (token.kind === 'punct' && ['(', '['].includes(token.text) && previous?.kind === 'name')
         || (previous?.kind === 'punct' && ['(', '[', '.', '$'].includes(previous.text))
         || (token.kind === 'name' && previous?.kind === 'number' && token.text in timeUnits)
-        || isSign(previous, this.tokens[k - 2]);
+        || isSign(previous, seen[k - 2]);
       out += (tight ? '' : ' ') + token.text;
     }
     return out;
+  }
+  /** `a + 8min .. b`: with more than a word on a side, the dots stand apart. */
+  private loose(tokens: Token[]): boolean {
+    return tokens.some((token) => token.kind === 'punct' && ['+', '-', '*', '/'].includes(token.text));
   }
   private list<T>(item: () => T, separator = ','): T[] {
     const items = [item()];
@@ -158,8 +173,17 @@ class Parser {
       case 'type': {
         if (this.optP('=')) {
           const alias = this.type();
+          if (!this.optW('every')) { this.punct(';'); return { ...base, d: 'type', alias }; }
+          if (alias.t !== 'named' || alias.name !== 'Interval') this.fail('only an Interval comes every so long');
+          const length = () => {
+            const time = writtenTime(this.additive());
+            return time ?? this.fail('a split is a written time: 15min, 6:00');
+          };
+          const every = length();
+          if (every <= 0) this.fail('a split takes some time');
+          const split: Split = { every, from: this.optW('from') ? length() : 0 };
           this.punct(';');
-          return { ...base, d: 'type', alias };
+          return { ...base, d: 'type', alias, split };
         }
         return { ...base, d: 'type', fields: this.fieldBlock() };
       }
@@ -593,7 +617,7 @@ class Parser {
     this.ident();
     this.punct('[');
     const keys = this.nested(() => this.list(() => this.expr()));
-    for (const key of keys) if (keyText(key) === undefined) this.fail(`a key is written out here, a thing, a choice, a number or a text: not ${key.src}`);
+    for (const key of keys) if (keyText(key) === undefined) this.fail(`a key is written out here, a thing, a choice, a number, a text or a time: not ${key.src}`);
     this.punct(']');
     const end = this.i;
     this.i = start;
@@ -649,6 +673,7 @@ class Parser {
     this.word('scenarios');
     this.word('for');
     const system = this.string();
+    this.plays = system;
     this.punct('{');
     const scenarios: Scenario[] = [];
     while (!this.isP('}')) scenarios.push(this.scenario());
@@ -680,10 +705,25 @@ class Parser {
         this.punct(';');
       } else if (this.isW('story') && this.peek()?.kind === 'name' && (this.isW('at', 2) || this.isW('after', 2) || this.isW('for', 2))) {
         scenario.stories.push(...this.story());
-      } else scenario.instances.push(this.instance());
+      } else scenario.instances.push(...this.things());
     }
     this.punct('}');
     return scenario;
+  }
+
+  /** One thing that is there from the start, or with `for` one for each item of a list. */
+  private things(): Instance[] {
+    if (!this.optW('for')) return [this.instance()];
+    const passes = this.passes();
+    const start = this.i;
+    this.skipBlock();
+    return passes.flatMap((pass) => this.inPass(start, pass, (parser) => {
+      const all: Instance[] = [];
+      parser.punct('{');
+      while (!parser.isP('}')) all.push(...parser.things());
+      parser.punct('}');
+      return all;
+    }));
   }
 
   /** One story, or with `for` one for each item of its list: `Store[Left01]`, `Store[Right01]`. */
@@ -755,14 +795,46 @@ class Parser {
     return lines;
   }
 
-  /** `x in [a, b]`, or `(x, y) in [(a, 1), (b, 2)]`: what each pass puts in the place of the variables, and how it reads. */
+  /** `q: Quarter`: the type whose intervals a loop goes through. */
+  private loopName(): { name: string; type?: string } {
+    const name = this.ident();
+    if (!this.optP(':')) return { name };
+    const type = this.ident();
+    if (this.splitsOf && !this.splitsOf(this.plays).has(type)) { this.i--; this.fail(`${type} is not a type with a split (type Quarter = Interval every 15min); say only the name: ${name}`); }
+    return { name, type };
+  }
+
+  /** `12:15..14:30`: each Quarter in it, by its start. */
+  private startsIn(type: string): string[] {
+    const at = this.i;
+    const range = this.expr();
+    const [from, to] = range.k === 'range' ? [writtenTime(range.from), writtenTime(range.to)] : [];
+    if (from === undefined || to === undefined) { this.i = at; this.fail(`say from when until when, written out: 12:00..13:00, or a list: [12:00, 12:15]`); }
+    const split = this.splitsOf?.(this.plays).get(type);
+    if (!split) return [clockText(from)];
+    for (const end of [from, to]) if (!isOn(split, end)) { this.i = at; this.fail(`${clockText(end)} is not where a ${type} starts or ends`); }
+    const starts: string[] = [];
+    for (let time = from; time < to - 1e-6; [, time] = around(split, time)) starts.push(clockText(time));
+    if (!starts.length) { this.i = at; this.fail(`there is no ${type} in ${range.src}`); }
+    return starts;
+  }
+
+  /** `x in [a, b]`, or `(x, y) in [(a, 1), (b, 2)]`, or `q: Quarter in 12:15..14:30`: what each pass puts in the place of the variables, and how it reads. */
   private passes(): { values: Map<string, Token[]>; labels: string[] }[] {
     const several = this.optP('(');
-    const names = several ? this.names() : [this.ident()];
+    const said = several ? this.list(() => this.loopName()) : [this.loopName()];
+    const names = said.map(({ name }) => name);
     if (several) this.punct(')');
     const twice = names.find((name, k) => names.indexOf(name) !== k);
     if (twice) this.fail(`${twice} is named twice`);
     this.word('in');
+    const typed = (k: number, tokens: Token[]): Token[] => {
+      const { type } = said[k];
+      if (!type) return tokens;
+      const put = (kind: Token['kind'], text: string): Token => ({ kind, text, line: 0, column: 0, newlines: 0, hidden: true });
+      return [put('name', type), put('punct', '('), ...tokens, put('punct', ')')];
+    };
+    if (!several && said[0].type && !this.isP('[')) return this.startsIn(said[0].type).map((text) => ({ values: new Map([[names[0], typed(0, lex(text))]]), labels: [text] }));
     if (!this.isP('[')) this.fail(`the list is written out: for ${several ? `(${names.join(', ')})` : names[0]} in [ … ], not ${this.describe()}`);
     this.punct('[');
     if (this.isP(']')) this.fail('the list is empty: there is nothing to tell');
@@ -780,7 +852,7 @@ class Parser {
         this.i = at;
         this.fail(`give a value for each of ${names.join(', ')}: this has ${given.length}`);
       }
-      return { values: new Map(names.map((name, k) => [name, given[k].tokens])), labels: given.map((g) => g.src) };
+      return { values: new Map(names.map((name, k) => [name, typed(k, given[k].tokens)])), labels: given.map((g) => g.src) };
     }));
     this.punct(']');
     return passes;
@@ -803,7 +875,7 @@ class Parser {
     const tokens = withValues(this.tokens.slice(start, this.i), pass.values, (token) => {
       throw new PulseSyntaxError(`${token.text} is already a variable of the loop around it`, token, this.name);
     });
-    return read(new Parser(tokens, this.name));
+    return read(new Parser(tokens, this.name, this.splitsOf, this.plays));
   }
 
   /** A value of a message, in the order of its fields or named: `Lamp` or `product: Lamp`. */
@@ -861,16 +933,23 @@ class Parser {
 
   private noIn = 0;
 
+  /** `a..b`, or one value. */
+  private range(): Expr {
+    const start = this.i;
+    const from = this.additive();
+    return this.optP('..') ? this.node(start, { k: 'range', from, to: this.additive() }) : from;
+  }
+
   private comparison(): Expr {
     const start = this.i;
-    const left = this.additive();
+    const left = this.range();
     const token = this.current;
     if (token?.kind === 'punct' && comparisons.has(token.text)) {
       this.i++;
-      return this.node(start, { k: 'binary', op: token.text as BinaryOp, left, right: this.additive() });
+      return this.node(start, { k: 'binary', op: token.text as BinaryOp, left, right: this.range() });
     }
     if (this.optW('is')) return this.node(start, { k: 'is', e: left, type: this.ident() });
-    if (!this.noIn && this.optW('in')) return this.node(start, { k: 'binary', op: 'in', left, right: this.additive() });
+    if (!this.noIn && this.optW('in')) return this.node(start, { k: 'binary', op: 'in', left, right: this.range() });
     return left;
   }
 
@@ -919,12 +998,19 @@ class Parser {
     }
   }
 
-  /** `x in S`, or `x, i in S`: each item, and its place in the list from 0. */
-  private binder(): { name: string; place?: string; source: Expr } {
+  /** Does `x in`, `x, i in`, `q: Quarter in` or `q: Quarter, i in` start here? */
+  private isBinder(at: number): boolean {
+    const typed = this.isP(':', at + 1) ? at + 2 : at;
+    return this.isW('in', typed + 1) || (this.isP(',', typed + 1) && this.isW('in', typed + 3));
+  }
+
+  /** `x in S`, or `x, i in S`: each item, and its place in the list from 0. `q: Quarter in evening`: each quarter of an interval. */
+  private binder(): { name: string; type?: string; place?: string; source: Expr } {
     const name = this.ident();
+    const type = this.optP(':') ? this.ident() : undefined;
     const place = this.optP(',') ? this.ident() : undefined;
     this.word('in');
-    return { name, ...(place ? { place } : {}), source: this.additive() };
+    return { name, ...(type ? { type } : {}), ...(place ? { place } : {}), source: this.range() };
   }
 
   private primary(): Expr {
@@ -932,6 +1018,13 @@ class Parser {
     const token = this.current;
     if (!token) this.fail('expected an expression');
     if (token.kind === 'number') {
+      const clock = /^(\d+):(\d+)$/.exec(token.text);
+      if (clock) {
+        const [hours, minutes] = [Number(clock[1]), Number(clock[2])];
+        if (hours > 24 || minutes > 59 || (hours === 24 && minutes)) this.fail(`${token.text} is no time of day`);
+        this.i++;
+        return this.node(start, { k: 'num', value: hours * 3600 + minutes * 60, time: true, clock: true });
+      }
       this.i++;
       let value = Number(token.text);
       const unit = this.current;
@@ -998,7 +1091,7 @@ class Parser {
         return this.node(start, { k: 'if', cond, then, else: this.expr() });
       }
       case 'count': case 'map': case 'sum':
-        if (this.isP('(', 1) && (this.isW('in', 3) || (this.isP(',', 3) && this.isW('in', 5)))) {
+        if (this.isP('(', 1) && this.isBinder(2)) {
           this.i += 2;
           const bound = this.binder();
           let result: Expr;

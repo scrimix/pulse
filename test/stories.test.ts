@@ -253,7 +253,7 @@ describe('stories', () => {
     expect(energy(charge, 'run(-2.5, 1d + 13h) -> BigBattery')).toEqual(['run carries wanted; given 2 values']);
     expect(energy(charge, 'run(-2.5) -> PowerExchange')).toContain('run is an action of Battery; PowerExchange is not one');
     expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> run(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
-    expect(energy('story Day1SellsReserve at 8h + 30min', 'story Day1SellsReserve at 8h + 30min every 1d')).toContain('Evening would come into being again each time the story repeats');
+    expect(energy('story Day1SellsReserve at 8:30', 'story Day1SellsReserve at 8:30 every 1d')).toContain('Evening would come into being again each time the story repeats');
   });
 
   test('a number can be worked out in place, from numbers only', () => {

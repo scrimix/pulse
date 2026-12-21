@@ -2,10 +2,15 @@
 
 import { parseLayout, parseScenarios, parseSystem } from '../language/parser.ts';
 import type { LayoutFile, ScenarioFile, SystemFile } from '../language/ast.ts';
+import type { Split } from '../language/clock.ts';
 import { buildModel, workedOn, type Problem, type Model } from './model.ts';
 
 /** A system with no floor: no equipment and no map. */
 const emptyLayout: LayoutFile = { name: '', instances: [], edges: [], groups: [], places: [] };
+
+/** The types of a system whose intervals follow each other: `type Quarter = Interval every 15min;`. */
+export const splitsOf = (system: SystemFile): Map<string, Split> => new Map(system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))
+  .flatMap((decl) => (decl.d === 'type' && decl.split ? [[decl.name, decl.split] as const] : [])));
 
 /** `shop.pulse` → `shop.layout.pulse` */
 export const layoutBeside = (system: string) => system.replace(/\.pulse$/, '.layout.pulse');
@@ -48,18 +53,21 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
     if (text === undefined) throw new Error(`missing file ${name}`);
     return text;
   };
-  const scenarios = parseScenarios(read(scenarioFile), scenarioFile);
+  // A loop over quarters needs the system: it says how long one is.
+  let system: SystemFile | undefined;
+  const splits = (name: string) => splitsOf(system ??= parseSystem(read(name), name));
+  const scenarios = parseScenarios(read(scenarioFile), scenarioFile, splits);
   const beside = layoutBeside(scenarios.system);
   const layout = files[beside] === undefined ? undefined : beside;
-  const system = parseSystem(read(scenarios.system), scenarios.system);
+  system ??= parseSystem(read(scenarios.system), scenarios.system);
   const model = buildModel(system, layout ? parseLayout(read(layout), layout) : emptyLayout, scenarios, scenarioName, (from, by = scenarioFile) => {
     const path = seenFrom(by, from);
     if (path === scenarioFile) return { file: scenarios, path: undefined };
-    const file = parseScenarios(read(path), path);
+    const file = parseScenarios(read(path), path, () => splitsOf(system!));
     if (seenFrom(path, file.system) !== seenFrom(scenarioFile, scenarios.system)) throw new Error(`${path} plays ${file.system}, another system than ${scenarioFile}`);
     return { file, path };
   });
-  const { all, broken } = scenarioFiles(files, scenarios, scenarioFile);
+  const { all, broken } = scenarioFiles(files, scenarios, scenarioFile, splitsOf(system));
   // Whether a cart is worked on is the same in every scenario, also in one where nobody happens to change a cart.
   const created = kindsIn(all);
   model.worked = new Set([
@@ -79,12 +87,12 @@ const kindsIn = (files: ScenarioFile[]) => new Map(files.flatMap((file) => file.
 ]).map(({ name, kind }) => [name, kind]));
 
 /** All the scenario files of the system that are there, and the first one that does not parse. */
-function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string): { all: ScenarioFile[]; broken?: string } {
+function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string, splits: Map<string, Split>): { all: ScenarioFile[]; broken?: string } {
   const all = [scenarios];
   let broken: string | undefined;
   for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && /^\s*scenarios\s+for\b/m.test(text)) {
     try {
-      const file = parseScenarios(text, name);
+      const file = parseScenarios(text, name, () => splits);
       if (seenFrom(name, file.system) === seenFrom(scenarioFile, scenarios.system)) all.push(file);
     } catch { broken ??= name; }
   }

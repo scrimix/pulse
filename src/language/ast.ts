@@ -1,10 +1,11 @@
 // Syntax trees for .pulse model, layout and scenario files.
 
+import type { Split } from './clock.ts';
 import type { SourceLocation } from './lexer.ts';
 
 export type Expr = (
   /** `time`: written as a time (`15min`), in seconds. `unit`: the model's own (`6 MWh`); checking the units makes `value` one in base units. */
-  | { k: 'num'; value: number; time?: boolean; unit?: string }
+  | { k: 'num'; value: number; time?: boolean; /** Written `12:45`: a moment, not a length of time. */ clock?: boolean; unit?: string }
   | { k: 'str'; value: string }
   | { k: 'name'; name: string }
   | { k: 'var'; name: string }
@@ -16,13 +17,16 @@ export type Expr = (
   | { k: 'unary'; op: '-' | 'not'; e: Expr }
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }
-  | { k: 'quant'; q: 'forall' | 'exists'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
-  | { k: 'count'; name: string; place?: string; source: Expr; where?: Expr }
-  | { k: 'map'; name: string; place?: string; source: Expr; where?: Expr; body: Expr }
+  /** `type`: `q: Quarter in evening` goes through the quarters of an interval. */
+  | { k: 'quant'; q: 'forall' | 'exists'; name: string; type?: string; place?: string; source: Expr; where?: Expr; body: Expr }
+  | { k: 'count'; name: string; type?: string; place?: string; source: Expr; where?: Expr }
+  | { k: 'map'; name: string; type?: string; place?: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'let'; name: string; value: Expr; body: Expr }
   | { k: 'if'; cond: Expr; then: Expr; else: Expr }
   /** `l.status == Closed for 30d`: it has been so without a break for that long. */
   | { k: 'for'; e: Expr; over: Expr }
+  /** `17:00..19:00`: an interval. Its end is not in it. */
+  | { k: 'range'; from: Expr; to: Expr }
   | { k: 'tuple'; items: Expr[] }
   | { k: 'list'; items: Expr[] }
   | { k: 'record'; fields: { name: string; value: Expr }[] }
@@ -76,7 +80,8 @@ export type KindTag = 'node' | 'device' | 'entity';
 export interface Transition { from: string; to: string; on: string; src: string; at: SourceLocation }
 
 export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
-  | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef }
+  /** `type Quarter = Interval every 15min;`: its intervals follow each other, one after the other (`split`). */
+  | { d: 'type'; fields?: FieldDecl[]; alias?: TypeRef; split?: Split }
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }

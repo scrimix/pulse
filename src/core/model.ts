@@ -4,6 +4,7 @@ import type {
   ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Rule, Scenario, ScenarioFile, Step, Story, StoryLine,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
+import type { Split } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { placeKeys } from './keys.ts';
 import { checkBoundaries } from './boundaries.ts';
@@ -113,7 +114,7 @@ export interface Model {
   problems: Problem[];
 }
 
-export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Time', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
+export const builtinTypes = new Set(['Number', 'Length', 'Duration', 'Time', 'Interval', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
 const supertypes: Record<KindTag, string> = { node: 'Node', device: 'Device', entity: 'Entity' };
 
 export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: ScenarioFile, scenarioName?: string, open: OpenScenarios = () => { throw new Error('there are no other files'); }): Model {
@@ -242,6 +243,12 @@ function placeValues(model: Model): void {
   }
 }
 
+/** `Quarter`, in `type Quarter = Interval every 15min;`: how its intervals follow each other. */
+export function splitNamed(model: Model, name: string): Split | undefined {
+  const decl = model.types.get(name);
+  return decl?.d === 'type' ? decl.split : undefined;
+}
+
 const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : undefined);
 
 /** Type of a value in a story: the kind of the thing it names, or what a number or text is. */
@@ -253,12 +260,16 @@ function valueType(model: Model, value: Expr): TypeRef {
     const number: TypeRef = { t: 'named', name: 'Number' };
     return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'word' };
   }
-  if (value.k === 'call' && ['now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
+  if (value.k === 'range') return { t: 'named', name: 'Interval' };
+  if (value.k === 'call' && splitNamed(model, value.fn)) return { t: 'named', name: value.fn };
+  if (value.k === 'call' && ['overlap', 'now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
   if (value.k === 'index' && value.target.k === 'name' && model.kinds.get(value.target.name)?.per) return { t: 'named', name: value.target.name };
   if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'word' };
   // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
   if (value.k === 'member') {
     const of = refersTo(valueType(model, value.target));
+    // `q.start` is a moment, `q.next` another one of the same.
+    if (of === 'Interval' || splitNamed(model, of)) return { t: 'named', name: ['previous', 'next'].includes(value.field) ? of : 'Number' };
     if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return { t: 'named', name: 'Node' };
     return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'word' };
   }
@@ -859,8 +870,9 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
           return;
         }
         const given = valueType(model, value);
-        // Whether it is the right number is checked with the units.
-        if (measureKey(model, type) !== undefined && measureKey(model, given) !== undefined) return;
+        // Whether it is the right number, or interval, is checked with the units.
+        const measured = (t: TypeRef) => measureKey(model, t) !== undefined || (t.t === 'named' && (t.name === 'Interval' || Boolean(splitNamed(model, t.name))));
+        if (measured(type) && measured(given)) return;
         if (!fits(model, type, given)) report(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
       };
       if (!skipped.has(line.values[k])) check(field.type, line.values[k]);

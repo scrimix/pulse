@@ -14,7 +14,7 @@ const CONTROL = new Set('for do of story new change when on at after run until f
 /** `things`: the names of things in the world, as far as they are known. */
 export function coloured(code: string, things: Set<string> = thingsIn(code)): { at: number; text: string; colour: Colour }[] {
   const out: { at: number; text: string; colour: Colour }[] = [];
-  for (const m of code.matchAll(/(\/\/.*)|("[^"\n]*")|(\d+(?:\.\d+)?(?:ms|s|min|h|d)?\b)|([A-Za-z_]\w*)/g)) {
+  for (const m of code.matchAll(/(\/\/.*)|("[^"\n]*")|(\d+:\d\d\b|\d+(?:\.\d+)?(?:ms|s|min|h|d)?\b)|([A-Za-z_]\w*)/g)) {
     const [text, comment, string, number, word] = m;
     const at = m.index;
     const line = code.lastIndexOf('\n', at - 1) + 1;

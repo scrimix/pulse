@@ -3,20 +3,22 @@
 
 import type { Expr, Instance, TypeRef } from '../language/ast.ts';
 import { keysIn, keyText } from '../language/keys.ts';
-import { fieldType, isSubtype, lineOf, type Kind, type Model } from './model.ts';
+import { isOn, writtenTime } from '../language/clock.ts';
+import { fieldType, isSubtype, lineOf, splitNamed, type Kind, type Model } from './model.ts';
 
-/** The number, text, choice or thing that a field of this type holds, through its aliases. */
-function plainType(model: Model, type: TypeRef): string | undefined {
+/** The number, text, choice, time or thing that a field of this type holds, through its aliases. */
+export function plainType(model: Model, type: TypeRef): string | undefined {
   if (type.t === 'id') return type.of;
   if (type.t !== 'named') return undefined;
   const decl = model.types.get(type.name);
+  if (decl?.d === 'type' && decl.split) return type.name;
   if (decl?.d === 'type') return decl.alias && plainType(model, decl.alias);
-  return decl || model.kinds.has(type.name) || ['Number', 'Text'].includes(type.name) ? type.name : undefined;
+  return decl || model.kinds.has(type.name) || ['Number', 'Text', 'Time'].includes(type.name) ? type.name : undefined;
 }
 
 function checkKind(model: Model, kind: Kind, say: (detail: string) => void): void {
   for (const name of kind.per ?? []) {
-    if (!plainType(model, kind.fields.find((f) => f.name === name)!.type)) say(`${name} cannot be in a key: a key is a thing, a choice, a Number or a Text`);
+    if (!plainType(model, kind.fields.find((f) => f.name === name)!.type)) say(`${name} cannot be in a key: a key is a thing, a choice, a Number, a Text, a Time or a type with a split`);
   }
 }
 
@@ -36,6 +38,13 @@ export function placeKeys(model: Model, report: (subject: string, detail: string
       const wanted = type && plainType(model, type);
       if (text === undefined || !wanted) return;
       const choices = model.types.get(wanted);
+      const split = splitNamed(model, wanted);
+      const time = writtenTime(key.k === 'call' ? key.args[0] : key);
+      if (split || wanted === 'Time' || time !== undefined) {
+        if (time === undefined || !(split || wanted === 'Time')) report(where, `${kind}.${per[k]} is a ${wanted}; given ${key.src}`);
+        else if (split && !isOn(split, time)) report(where, `${kind}.${per[k]} is a ${wanted}, and none starts at ${key.src}`);
+        return;
+      }
       const is = key.k === 'str' ? 'Text' : key.k === 'num' || key.k === 'unary' ? 'Number' : made.get(text);
       if (choices?.d === 'enum') { if (!choices.values.includes(text)) report(where, `${kind}.${per[k]} is ${choices.values.join(', ')}; given ${text}`); }
       else if (is === undefined) report(where, `${kind}.${per[k]} is a ${wanted}; there is no ${text}`);

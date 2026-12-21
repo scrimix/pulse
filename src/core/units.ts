@@ -2,11 +2,12 @@
 // length of time. Numbers are kept in base units (seconds, and the units a model does not make of others), so
 // 4 MW * 15min is 1 MWh without a factor; the unit of a field is for what is written in it and for showing it.
 
+import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, isSubtype, lineOf, type Model } from './model.ts';
-import { isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
+import { fieldType, givenIn, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
+import { isInterval, isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
 type Powers = Record<string, number>;
@@ -31,7 +32,7 @@ export interface Quantity {
 }
 
 /** What is known of a value; nothing when it is not a number, a thing or a list of them. */
-export type Known = { quantity: Quantity } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
+export type Known = { quantity: Quantity } | { interval: true; /** Of a type with a split: its name, and the split. */ of?: string; split?: Split } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
 
 const number: Quantity = { powers: {}, form: {}, size: 1, label: 'Number' };
 const duration: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Duration' };
@@ -128,7 +129,9 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   const quantity = measure(model, type);
   if (quantity) return { quantity };
   if (type.t !== 'named') return undefined;
+  if (type.name === 'Interval') return { interval: true };
   const decl = model.types.get(type.name);
+  if (decl?.d === 'type' && decl.split) return { interval: true, of: type.name, split: decl.split };
   if (decl?.d === 'type' && decl.alias) return decl.alias.t === 'named' && decl.alias.name === type.name ? undefined : known(model, decl.alias);
   return { thing: type.name };
 }
@@ -179,6 +182,9 @@ const nameOf = (model: Model, q: Quantity) => (isNumber(q) ? 'Number' : isTime(q
 
 /** A value with its unit: `6 MWh`, `[4, 4] MW`, `1d 17h`. */
 export function showAs(model: Model, value: unknown, as: Known): string {
+  // A quarter is known by its start.
+  if (isInterval(value) && as && 'interval' in as && as.of) return clockText(value.interval[0]);
+  if (Array.isArray(value) && as && 'list' in as && as.list && 'interval' in as.list) return `[${value.map((x) => showAs(model, x, as.list)).join(', ')}]`;
   const quantity = as && ('quantity' in as ? as.quantity : 'list' in as && as.list && 'quantity' in as.list ? as.list.quantity : undefined);
   if (quantity && !isNumber(quantity) && !quantity.zero) {
     const unit = shownIn(model, quantity);
@@ -337,7 +343,13 @@ class UnitCheck {
   private bind = (scope: Scope, name: string, value: Known): Scope => ({ ...scope, vars: new Map([...scope.vars, [name, value]]) });
   /** What `x, i in S` names: an item, and its place. */
   private bound(scope: Scope, e: Expr & { k: 'quant' | 'count' | 'map' }): Scope {
-    const inner = this.bind(scope, e.name, this.item(this.infer(e.source, scope)));
+    const source = this.infer(e.source, scope);
+    const split = e.type === undefined ? undefined : splitNamed(this.model, e.type);
+    if (e.type !== undefined) {
+      if (!split) this.say(`${e.name}: ${e.type}: ${e.type} is not a type with a split (type Quarter = Interval every 15min;)`);
+      if (source && !('interval' in source)) this.say(`${e.name}: ${e.type} in ${e.source.src}: ${e.source.src} is not an Interval`);
+    } else if (source && 'interval' in source) this.say(`${e.name} in ${e.source.src}: say what of it: ${e.name}: Quarter in ${e.source.src}`);
+    const inner = this.bind(scope, e.name, split ? { interval: true, of: e.type, split } : this.item(source));
     return e.place ? this.bind(inner, e.place, { quantity: number }) : inner;
   }
   private item(source: Known): Known {
@@ -362,6 +374,7 @@ class UnitCheck {
       this.give(e.body, expected.list, inner, what);
       return;
     }
+    if ('interval' in expected) { this.giveInterval(e, expected, scope, what); return; }
     if ('thing' in expected && e.k === 'record') {
       for (const { name, value } of e.fields) this.give(value, knownField(this.model, expected.thing, name), scope);
       return;
@@ -370,8 +383,28 @@ class UnitCheck {
     if ('quantity' in expected && plain(e)) { scale(e, expected.quantity.size); return; }
     const given = this.infer(e, scope);
     this.keep(e, expected);
+    if ('quantity' in expected && given && 'interval' in given) this.say(`${what ? `${what} ` : ''}is ${this.name(expected.quantity)}; given ${given.of ?? 'Interval'}${what ? '' : ` (${e.src})`}: take its start, end or length`);
     const [want, got] = [inside(expected), inside(given)];
     if (want && got && ('list' in expected) === ('list' in given!) && !this.fits(want, got) && !(want.moment && got.written && isTime(got))) this.say(`${what ? `${what} ` : ''}is ${this.name(want)}; given ${this.name(got)}${what ? '' : ` (${e.src})`}`);
+  }
+
+  /** `period: 12:53..13:20`, and `quarter: 12:45`: one of a split is written by its start. */
+  private giveInterval(e: Expr, expected: Extract<Known, { interval: true }>, scope: Scope, what: string): void {
+    const { of, split } = expected;
+    const place = what ? `${what} ` : '';
+    const written = writtenTime(e);
+    if (written !== undefined) {
+      if (!split || !of) this.say(`${place}is an Interval, written with both ends (12:45..13:00); given ${e.src}`);
+      else if (!isOn(split, written)) this.say(`${place}is ${of}, and none starts at ${e.src}`);
+      if (split && of) Object.assign(e, { k: 'call', fn: of, args: [{ ...e }] });
+      if (split) this.keep(e, expected);
+      return;
+    }
+    const given = this.infer(e, scope);
+    this.keep(e, expected);
+    if (!given || !(('quantity' in given) || ('interval' in given))) return;
+    if ('quantity' in given) this.say(`${place}is ${of ?? 'an Interval'}; given ${this.name(given.quantity)} (${e.src})${of ? `: ${of}(…) is the one a moment falls in` : ''}`);
+    else if (of && given.of !== of) this.say(`${place}is ${of}; given ${given.of ?? 'an Interval'} (${e.src})${given.of ? '' : `: write only where it starts, or ${of}(…)`}`);
   }
 
   private name = (q: Quantity) => nameOf(this.model, q);
@@ -404,7 +437,7 @@ class UnitCheck {
     const one = (x: Expr) => this.infer(x, scope);
     switch (e.k) {
       case 'num': {
-        if (e.time) return { quantity: { ...duration, written: true } };
+        if (e.time) return { quantity: { ...(e.clock ? moment : duration), written: true } };
         if (!e.unit) return { quantity: { ...number, written: true, zero: e.value === 0 } };
         const unit = unitOf(model, e.unit);
         if (!unit) { this.say(`${e.src}: ${e.unit} is not a unit`); return undefined; }
@@ -420,6 +453,16 @@ class UnitCheck {
         const target = one(e.target);
         // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
         if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}: hold a copy, or ask its owner`);
+        if (target && 'interval' in target) {
+          if (e.field === 'start' || e.field === 'end') return { quantity: moment };
+          if (e.field === 'length') return { quantity: duration };
+          if (e.field === 'previous' || e.field === 'next') {
+            if (!target.of) this.say(`${e.src}: only one of a split has a ${e.field} one (type Quarter = Interval every 15min;)`);
+            return target.of ? target : undefined;
+          }
+          this.say(`${e.src}: ${target.of ?? 'an Interval'} has no ${e.field}; it has start, end, length${target.of ? ', previous, next' : ''}`);
+          return undefined;
+        }
         if (target && 'thing' in target && !this.hasField(target.thing, e.field)) this.unknown(`${e.src}: ${target.thing} has no ${e.field}`);
         if (target && 'kind' in target) this.unknown(`${e.src}: ${target.kind} is a kind, not one thing`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
@@ -474,6 +517,13 @@ class UnitCheck {
         if (over && 'quantity' in over && (!isTime(over.quantity) || over.quantity.moment)) this.say(`${e.src}: for how long? ${e.over.src} is no length of time`);
         return undefined;
       }
+      case 'range': {
+        this.give(e.from, { quantity: moment }, scope);
+        this.give(e.to, { quantity: moment }, scope);
+        const [from, to] = [writtenTime(e.from), writtenTime(e.to)];
+        if (from !== undefined && to !== undefined && to <= from) this.say(`${e.src} ends before it starts`);
+        return { interval: true };
+      }
       case 'tuple': e.items.forEach(one); return undefined;
       case 'list': {
         const items = e.items.map(one);
@@ -496,7 +546,19 @@ class UnitCheck {
     }
     const a = this.infer(e.left, scope);
     if (choosing && this.naming && this.chosen(e, e.right, this.choices(e.left, a, scope), scope)) return undefined;
+    // `d.quarter == 12:45`: the time is one of the split of the other side.
+    if ((e.op === '==' || e.op === '!=') && a && 'interval' in a && writtenTime(e.right) !== undefined) { this.giveInterval(e.right, a, scope, e.src); return undefined; }
     const b = this.infer(e.right, scope);
+    if ((e.op === '==' || e.op === '!=') && b && 'interval' in b && writtenTime(e.left) !== undefined) { this.giveInterval(e.left, b, scope, e.src); return undefined; }
+    if (e.op === 'in' && b && 'interval' in b) {
+      if (a && 'quantity' in a && !isTime(a.quantity)) this.say(`${e.src}: ${this.name(a.quantity)} is no moment in an Interval`);
+      return undefined;
+    }
+    if (['+', '-', '*', '/', '<', '<=', '>', '>=', '==', '!=', '~='].includes(e.op) && ((a && 'interval' in a && b && !('interval' in b)) || (b && 'interval' in b && a && !('interval' in a)) || (!['==', '!='].includes(e.op) && ((a && 'interval' in a) || (b && 'interval' in b))))) {
+      const side = a && 'interval' in a ? a : b as Extract<Known, { interval: true }>;
+      this.say(`${e.src}: ${side.of ?? 'an Interval'} is no moment: take its start, end or length${side.of ? ', or its previous or next' : ''}`);
+      return undefined;
+    }
     if (e.op === 'and' || e.op === 'or' || e.op === '=>' || e.op === 'in') return undefined;
     if (!a || !b || !('quantity' in a) || !('quantity' in b)) return undefined;
     const [x, y] = [a.quantity, b.quantity];
@@ -514,17 +576,27 @@ class UnitCheck {
           const sum = this.alike(e, a, b, e.op === '+' ? 'adds' : 'subtracts');
           return sum && 'quantity' in sum ? { quantity: { ...sum.quantity, written, zero: false } } : undefined;
         }
-        if (written) return { quantity: { ...duration, written } };
         if (e.op === '+' && x.moment && y.moment) { this.say(`${e.src}: adds two moments`); return undefined; }
         if (e.op === '-' && y.moment && !x.moment) { this.say(`${e.src}: takes a moment from a Duration`); return undefined; }
-        return { quantity: (e.op === '+' ? x.moment || y.moment : x.moment && !y.moment) ? moment : duration };
+        return { quantity: (e.op === '+' ? x.moment || y.moment : x.moment && !y.moment) ? { ...moment, written } : { ...duration, written } };
       }
       default: this.alike(e, a, b, 'compares'); return undefined;
     }
   }
 
   private call(e: Extract<Expr, { k: 'call' }>, scope: Scope): Known {
+    const split = splitNamed(this.model, e.fn);
+    if (split) {
+      if (e.args.length !== 1) this.say(`${e.src}: ${e.fn}(…) is the one that a moment falls in`);
+      else this.give(e.args[0], { quantity: moment }, scope);
+      return { interval: true, of: e.fn, split };
+    }
     const args = e.args.map((arg) => this.infer(arg, scope));
+    if (e.fn === 'overlap') {
+      args.forEach((arg, k) => { if (arg && !('interval' in arg)) this.say(`${e.src}: ${e.args[k].src} is not an Interval`); });
+      if (args.length !== 2) this.say(`${e.src}: how long two intervals overlap; given ${args.length}`);
+      return { quantity: duration };
+    }
     if (!functions.has(e.fn)) this.unknown(`${e.src}: there is no function ${e.fn}`);
     switch (e.fn) {
       case 'now': return { quantity: moment };
@@ -613,7 +685,7 @@ class UnitCheck {
 const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'sum', 'length', 'pathLength', 'first', 'last', 'became']);
 
 /** Types that are no numbers, and that the language has. */
-const otherTypes = new Set(['Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
+const otherTypes = new Set(['Interval', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);
 
 const inside = (value: Known): Quantity | undefined => (value && 'quantity' in value ? value.quantity : value && 'list' in value ? inside(value.list) : undefined);
 

@@ -222,7 +222,7 @@
         },
         {
           "name": "constant.numeric.pulse",
-          "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+          "match": "\\b\\d+:\\d\\d\\b|\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
         },
         {
           "name": "constant.language.pulse",

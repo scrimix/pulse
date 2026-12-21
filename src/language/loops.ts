@@ -28,7 +28,9 @@ function isOther(tokens: Token[], k: number): boolean {
 function isBound(tokens: Token[], k: number): boolean {
   let first = k, last = k;
   while (is(tokens[first - 1], ',') && tokens[first - 2]?.kind === 'name') first -= 2;
-  while (is(tokens[last + 1], ',') && tokens[last + 2]?.kind === 'name') last += 2;
+  const typed = () => { if (is(tokens[last + 1], ':') && tokens[last + 2]?.kind === 'name') last += 2; };
+  typed(); // `q: Quarter in …`
+  while (is(tokens[last + 1], ',') && tokens[last + 2]?.kind === 'name') { last += 2; typed(); }
   const before = tokens[first - 1], after = tokens[last + 1];
   if (is(before, 'let')) return is(after, '=');
   if (is(before, 'forall', 'exists', 'for')) return is(after, 'in');
@@ -47,6 +49,8 @@ export function withValues(tokens: Token[], values: Map<string, Token[]>, clash:
     const alone = is(tokens[k - 1], '(', '[', ',', ':', 'at', 'wait', 'every', 'until') && is(tokens[k + 1], ')', ']', ',', ';', '}', '{', 'every', 'until');
     const punct = (text: string): Token => ({ ...token, kind: 'punct', text });
     const put = isLoose(value) && !alone ? [punct('('), ...value, punct(')')] : value;
-    return put.map((part, n) => ({ ...part, line: token.line, column: token.column, newlines: n ? 0 : token.newlines }));
+    // `Quarter(12:15).end`: here it has to be said which end is meant.
+    const inside = is(tokens[k + 1], '.');
+    return put.map(({ hidden, ...part }) => (hidden && !inside ? { ...part, hidden } : part)).map((part, n) => ({ ...part, line: token.line, column: token.column, newlines: n ? 0 : token.newlines }));
   });
 }

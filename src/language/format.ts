@@ -341,7 +341,9 @@ function around(tokens: Tok[], layout: (tokens: Tok[]) => Doc): Doc {
 
 /** Binary operators, loosest first. */
 const logic = [['or'], ['and']];
-const arithmetic = [['==', '!=', '<', '<=', '>', '>=', '~='], ['+', '-'], ['*', '/']];
+const arithmetic = [['==', '!=', '<', '<=', '>', '>=', '~='], ['..'], ['+', '-'], ['*', '/']];
+/** `12:00..13:00`, but `a + 8min .. b`: the dots stand apart when something is worked out beside them. */
+const apart = (tokens: Tok[]) => tokens.some((t, k) => t.kind === 'punct' && (['+', '*', '/'].includes(t.text) || (t.text === '-' && !isSign(t, tokens[k - 1]))));
 /** Words that reach to the end of the expression: `forall x in S: a and b` is one operand. */
 const binders = new Set(['forall', 'exists', 'let', 'if']);
 /** Words that bind looser than comparisons and arithmetic, in steps (`move a to b over c + d`) and in `x in S`. */
@@ -355,11 +357,20 @@ function expression(tokens: Tok[]): Doc {
   return tokens.length ? around(tokens, bareExpression) : '';
 }
 
+/** `q: Quarter in …`, also after `forall`. */
+function isTyped(tokens: Tok[]): boolean {
+  const at = isName(tokens[0], 'forall') || isName(tokens[0], 'exists') ? 1 : 0;
+  return isName(tokens[at]) && isPunct(tokens[at + 1], ':') && isName(tokens[at + 2]) && (isName(tokens[at + 3], 'in') || (isPunct(tokens[at + 3], ',') && isName(tokens[at + 5], 'in')));
+}
+
 function bareExpression(tokens: Tok[]): Doc {
   if (isPunct(tokens[tokens.length - 1], ';')) return [expression(tokens.slice(0, -1)), ';'];
   // `forall x in S: …`, and the `x in S: …` of a `map(…)`.
-  if (isName(tokens[0], 'forall') || isName(tokens[0], 'exists') || (isName(tokens[0]) && isName(tokens[1], 'in'))) {
-    const colon = topLevel(tokens, (t) => isPunct(t, ':'));
+  if (isName(tokens[0], 'forall') || isName(tokens[0], 'exists') || (isName(tokens[0]) && isName(tokens[1], 'in')) || isTyped(tokens)) {
+    const typed = isTyped(tokens);
+    let passed = !typed;
+    // In `q: Quarter in evening: …` the first colon belongs to the name.
+    const colon = topLevel(tokens, (t) => { if (isName(t, 'in')) passed = true; return passed && isPunct(t, ':'); });
     if (colon > 0 && colon < tokens.length - 1) {
       return group([inline(tokens.slice(0, colon + 1)), indent([line, expression(tokens.slice(colon + 1))])]);
     }
@@ -382,6 +393,10 @@ function bareExpression(tokens: Tok[]): Doc {
   const isStep = topLevel(unbound, (t) => isPunct(t, '->') || (t.kind === 'name' && looser.has(t.text))) >= 0;
   for (const ops of isStep ? logic : [...logic, ...arithmetic]) {
     const { pieces, operators } = operands(tokens, ops);
+    if (ops[0] === '..' && pieces.length === 2) {
+      const space = apart(tokens) ? ' ' : '';
+      return [expression(pieces[0]), space, printed(operators[0]), space, expression(pieces[1])];
+    }
     if (pieces.length > 1 && pieces.every((piece) => piece.length)) {
       return group(pieces.map((piece, k) => (k
         ? [line, printed(operators[k - 1]), ' ', indent(expression(piece))]
@@ -515,10 +530,11 @@ function needsSpace(previous: Tok, next: Tok): boolean {
 /** Tokens on one logical line; bracketed lists may break. */
 function inline(tokens: Tok[]): Doc {
   const docs: Doc[] = [];
+  const joined = (a: Tok, b: Tok) => (isPunct(a, '..') || isPunct(b, '..')) && !apart(tokens);
   let previous: Tok | undefined;
   for (let k = 0; k < tokens.length; k++) {
     const token = tokens[k];
-    if (previous && needsSpace(previous, token) && !isSign(previous, tokens[k - 2])) docs.push(' ');
+    if (previous && !joined(previous, token) && needsSpace(previous, token) && !isSign(previous, tokens[k - 2])) docs.push(' ');
     if (token.kind === 'punct' && token.text in opens) {
       const close = closing(tokens, k);
       const [open, end] = [printed(token), tokens[close] ? printed(tokens[close]) : opens[token.text]];
