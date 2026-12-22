@@ -38,3 +38,7 @@ When one of them writes it, report it.
 ### ⬜ 8 Review the old decisions
 The decisions in `docs/design.md` marked "for review" or "on trial" (2026-12-14 to 2026-12-20) that no task holds: stories that start after stories, a story that waits for what a device says, `abort`, `receives` and `sends`, a knowledge block's `knows`, `change` as a step of its own, the open questions of sprint 4, and what trading by the quarter needed.
 - Why: they were built and marked for the designer, and have not been looked at since; a decision nobody reviewed is one the LLM made.
+
+### ⬜ 9 One way to say each thing: find what can be folded together
+Count which constructs each model uses, and find the ones that say the same idea twice: an entity's `lifecycle` (`Placed -> Accepted on OrderConfirmed`) and a device's modes and transitions; actions and modes (5.6); `emit` and the story line (5.5); a node's `when` and a transition; scenes and stories. Keep what real systems need (the world and the model of it was a design problem from the start); fold the duplicates.
+- Why: the designer (2026-12-22) worries about Pulse's size. The additions came from real cases, but some are a second notation for one idea, and a sketch needs a language small enough to keep in one's head.
