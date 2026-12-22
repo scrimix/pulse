@@ -43,6 +43,7 @@ Design notes, core complexity and known hidden assumptions: `docs/design.md`. Ke
 - `src/player`: browser player (plain TS and SVG, served by `scripts/play.mjs` without a build): any folder of models; views: data flow diagram, floor (models with geometry), state, code (the model's files), and the trace. Its "What is this?" (`help.ts`) has short pages: what Pulse is, design guidelines, examples (a test runs them; when one is corrected, its "How this example changed" says what was wrong), data flow, data formation, knowledge organization, the language, the runtime. Keep them short, and in step with `README.md`.
 - `test`: vitest.
 - `tasks`: the plan of work. `tasks/README.md` says how it is written down and lists the initiatives (`tasks/initiatives/`); `tasks/tasks.md` has the tasks outside them.
+- `research`: research reports, each with its notes in `research/notes/<title>/`.
 - `editors/vscode-pulse`: VS Code highlighting, formatting and going to a definition (`src/language/definitions.ts`).
 
 `pnpm dev` runs the player (`node scripts/play.mjs <folder>` for models elsewhere), `pnpm test` runs the tests, `pnpm check` runs the type check, `pnpm scenario <scenario file> [Name | --all]` prints a run. `pnpm format` formats `.pulse` files. `pnpm shot [--model …] [--scenario …] [--view dataflow|floor|state|code] [--time t] [--out f.png]` screenshots the player (Chromium is installed by the dev container build); look at a view after changing it. Run it after editing them, since the tests fail on unformatted models.

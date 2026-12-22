@@ -34,3 +34,7 @@ When one of them writes it, report it.
 
 ### 🔨 7 Try the skill in a fresh project, by a fresh session and then by another person
 - Why: only its author has tried it, and its language reference was never checked construct by construct ([sprint 3](archive/sprint-03-skill.md), S3.2, S3.5).
+
+### ⬜ 8 Review the old decisions
+The decisions in `docs/design.md` marked "for review" or "on trial" (2026-12-14 to 2026-12-20) that no task holds: stories that start after stories, a story that waits for what a device says, `abort`, `receives` and `sends`, a knowledge block's `knows`, `change` as a step of its own, the open questions of sprint 4, and what trading by the quarter needed.
+- Why: they were built and marked for the designer, and have not been looked at since; a decision nobody reviewed is one the LLM made.

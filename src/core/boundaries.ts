@@ -66,10 +66,6 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
         uses(handler.message, `${decl.name} is told ${handler.message}`);
         visit(handler.args, decl.name);
       }
-      for (const loop of decl.loops ?? []) {
-        visit(loop.every, decl.name);
-        steps(loop.body, decl.name);
-      }
       for (const rule of decl.rules) {
         visit([rule.cond, rule.delay], decl.name);
         steps(rule.body, decl.name);

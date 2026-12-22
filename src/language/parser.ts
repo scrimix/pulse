@@ -2,7 +2,7 @@
 
 import type {
   ActionDecl, BinaryOp, Change, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  DeviceNodeDecl, Handler, Loop, Mode, ModeChange, Rule, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
+  DeviceNodeDecl, Handler, Mode, ModeChange, Rule, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
@@ -308,9 +308,11 @@ class Parser {
   }
 
   /** A line of a story: `From -> Message(values) -> To, To`, or `Device -> action(values)` for what a device does unasked. */
-  private flow(): { from: string; message: string; given: { name?: string; value: Expr }[]; to: string[] } {
+  /** `A -> Message(…) -> B`, or `Olaf does takeAway(R2S1)`: a device or a person does one of its actions by itself. */
+  private flow(): { from: string; message: string; given: { name?: string; value: Expr }[]; to: string[]; does?: true } {
     const from = this.ident();
-    this.punct('->');
+    const does = this.optW('does');
+    if (!does) this.punct('->');
     const message = this.ident();
     let given: { name?: string; value: Expr }[] = [];
     if (this.optP('(')) {
@@ -319,9 +321,10 @@ class Parser {
       const named = given.findIndex((g) => g.name !== undefined);
       if (named >= 0 && given.slice(named).some((g) => g.name === undefined)) this.fail(`after a named value (${given[named].name}: …), every value is named`);
     }
+    if (does && this.isP('->')) this.fail(`${from} does it by itself, and nobody is told: what others learn of it is a line of its own (${from} -> Message(…) -> Whom)`);
     const to = this.optP('->') ? this.names() : [];
     this.optP(';');
-    return { from, message, given, to };
+    return { from, message, given, to, ...(does ? { does } : {}) };
   }
 
   /** `behaviour`: what it is, if it is one that has none. */
@@ -394,7 +397,7 @@ class Parser {
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], loops: [] as Loop[], rules: [] as Rule[], modes: [] as Mode[], transitions: [] as ModeChange[] };
+    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], rules: [] as Rule[], modes: [] as Mode[], transitions: [] as ModeChange[] };
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
@@ -422,13 +425,7 @@ class Parser {
         if (tag !== 'device') this.fail('only a device is told what to do: a node has no `on`');
         decl.handlers.push(this.handler());
       } else if (this.isW('every')) {
-        if (tag !== 'device') this.fail('only a device runs on its own cycle: a node has no `every`');
-        const start = this.i;
-        const at = this.loc();
-        this.i++;
-        const every = this.expr();
-        const body = this.block();
-        decl.loops.push({ every, body, at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '') });
+        this.fail('nothing runs on a cycle of its own: how a device\'s values change over time is a mode (mode Running every dt { … }), and what it says again and again is a story (story Readings at 0s every 15min { … })');
       } else if (this.isW('when')) {
         decl.rules.push(this.rule());
       } else if (this.isW('mode') && this.peek()?.kind === 'name') {
@@ -1052,11 +1049,11 @@ class Parser {
   private storyLines(): StoryLine[] {
     const lines: StoryLine[] = [];
     while (this.current && !this.isP('}')) {
-      if (this.isP('->', 1)) {
+      if (this.isP('->', 1) || this.isW('does', 1)) {
         const at = this.loc();
         const first = this.i;
-        const { from, message, given, to } = this.flow();
-        lines.push({ l: 'message', from, message, values: given.map((g) => g.value), given, to, src: this.src(first).replace(/;$/, ''), at });
+        const { from, message, given, to, does } = this.flow();
+        lines.push({ l: 'message', from, message, values: given.map((g) => g.value), given, to, src: this.src(first).replace(/;$/, ''), at, ...(does ? { does } : {}) });
       } else if (this.optW('wait')) {
         lines.push({ l: 'wait', over: this.expr() });
         this.punct(';');
@@ -1071,7 +1068,13 @@ class Parser {
           return each;
         }));
       } else if (this.isW('play')) lines.push(...this.play());
-      else if (this.optW('new')) lines.push({ l: 'new', instance: this.instance(true) });
+      else if (this.optW('new')) {
+        const orChange = this.isW('or') && this.isW('change', 1);
+        if (orChange) this.i += 2;
+        const instance = this.instance(true);
+        if (orChange && !instance.by) this.fail(`say who makes or changes it: new or change ${instance.name} by …`);
+        lines.push({ l: 'new', instance, ...(orChange ? { orChange } : {}) });
+      }
       else if (this.isW('change')) lines.push({ l: 'change', change: this.change() });
       else if (this.current?.kind === 'name' && this.peek()?.kind === 'name') this.fail(`something new is written "new ${this.current.text} ${this.peek()!.text} …", and a change "change ${this.peek()!.text} by …"`);
       else this.fail(`a story has messages (A -> Message() -> B), "new", "change", "wait", "for" and "play", not ${this.describe()}`);

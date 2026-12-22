@@ -7,7 +7,7 @@ scenarios for "../furniture-line.pulse" {
     run until 400s;
 
     story TakeAway at 110s {
-      Olaf -> takeAway(R2S1)
+      Olaf does takeAway(R2S1)
       Olaf -> PartLifted(R2S1) -> Warehouse
     }
 
@@ -22,7 +22,7 @@ scenarios for "../furniture-line.pulse" {
     run until 600s;
 
     story Swap at 110s {
-      Olaf -> swap(R1S2, R2S1)
+      Olaf does swap(R1S2, R2S1)
       Olaf -> PartLifted(R1S2) -> Warehouse
       Olaf -> PartLifted(R2S1) -> Warehouse
       Olaf -> PartPut(R1S2) -> Warehouse
@@ -257,13 +257,13 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story Failure at 158s {
-      WarehouseRobot1 -> fail()
+      WarehouseRobot1 does fail()
       WarehouseRobot1 -> DeviceFailed(
         WarehouseRobot1
       ) -> Warehouse, Machining, Palletization, Shipping
       wait 5min;
       Olaf -> Repair() -> WarehouseRobot1
-      Olaf -> restart()
+      Olaf does restart()
       Olaf -> PlantRestarted() -> Warehouse, Machining, Palletization, Shipping
     }
 

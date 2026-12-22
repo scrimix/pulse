@@ -393,12 +393,6 @@ class UnitCheck {
         const vars = new Map(action.params.map((param) => [param.name, this.declared(param.type)] as const));
         this.steps(action.body, { vars, self: kind.name });
       }
-      for (const loop of kind.loops) {
-        this.where = `${kind.name}: ${loop.src}`;
-        const scope = { vars: new Map(), self: kind.name };
-        this.give(loop.every, { quantity: duration }, scope);
-        this.steps(loop.body, scope);
-      }
       for (const mode of kind.modes) if (mode.body) {
         this.where = `${kind.name}: ${mode.src}`;
         this.steps(mode.body, { vars: new Map([['dt', { quantity: duration }]]), self: kind.name });

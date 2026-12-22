@@ -39,7 +39,7 @@ describe('Pulse language', () => {
   });
 
   test('stories start at a time, again after a while, or after other stories; time units up to days', () => {
-    const [{ stories }] = parseScenarios('scenarios for "a" { scenario S { story A at 1h every 15min { } story B at 2d { } story C after A, B { X -> M(1) -> Y X -> act(2) Z -> N() -> X } } }').scenarios;
+    const [{ stories }] = parseScenarios('scenarios for "a" { scenario S { story A at 1h every 15min { } story B at 2d { } story C after A, B { X -> M(1) -> Y X does act(2) Z -> N() -> X } } }').scenarios;
     expect(stories[0]).toMatchObject({ start: { value: 3600 }, every: { value: 900 }, after: [] });
     expect(stories[1]).toMatchObject({ start: { value: 172800 }, every: undefined });
     expect(stories[2]).toMatchObject({ start: undefined, after: ['A', 'B'], lines: [{ message: 'M', to: ['Y'] }, { message: 'act', to: [] }, { message: 'N', to: ['X'] }] });

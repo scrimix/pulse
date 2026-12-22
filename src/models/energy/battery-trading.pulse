@@ -81,7 +81,7 @@ system BatteryTrading {
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, schedule.output) - sun;
     }
-    // Counts what goes out through the connection, and says the count each quarter of an hour.
+    // Counts what goes out through the connection.
     device Meter {
       connection: Connection;
       // The count when it was put up.
@@ -90,7 +90,6 @@ system BatteryTrading {
       mode Counting every dt {
         register += (connection.solar.power + connection.battery.power) * dt;
       }
-      every 15min { emit MeterReading(meter: self, register: register); }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.
     entity Schedule {

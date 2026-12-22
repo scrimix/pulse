@@ -168,6 +168,7 @@ class Structure {
   /** `A -> Message(…) -> B, C`: not a status transition (`A -> B on …`) or a map edge. */
   private atFlow(): boolean {
     const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
+    if (isName(a) && isName(arrow, 'does') && isName(b) && isPunct(next, '(')) return true; // `Olaf does takeAway(R2S1)`
     return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
   }
 

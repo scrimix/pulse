@@ -38,20 +38,20 @@ A value keeps its unit through the run, and a type says what a value can be: `Li
 
 </details>
 
-### ❓ 6.3 `set`: make a record or change it
-One line that makes a thing if it is not there and changes it if it is (`set Command[mtu] by CommandsService { … }`), for a thing that is one thing over time and rebuilt again and again. [Proposal and review](../archive/proposal-set.md).
+### 👀 6.3 `new or change`: make a record or change it
+One line that makes a thing if it is not there and changes it if it is (`new or change Command[mtu] by CommandsService { … }`), for a thing that is one thing over time and rebuilt again and again. [Proposal and review](../archive/proposal-set.md).
 - Why: a battery's command for a quarter is made by the first trade and changed by every later one. In the model that one path is two scenes that differ only in `new` against `change`, so every story has to know which applies, and removing one story breaks another's loops.
-- Open: ❓ whether to take it, and the name (`set`, `put`, or `new or change`, which the review recommends).
+- Decided: taken, as `new or change` (the designer, 2026-12-22). Open: the hint across a scenario file; the same-moment check.
 
 <details><summary>Steps</summary>
 
-- ❓ whether, and the name
-- ⬜ refuse a `set` whose values read the thing's own stored fields (they would differ between new and changed)
-- ⬜ the checks of both `new` and `change` before the run; refused in `start`
-- ⬜ report a kind that more than one party `set`s (the first one owns it)
-- ⬜ a hint when a `set` is always new, or always a change, across a scenario file
-- ⬜ a `set` counts as a write in the same-moment check ([tasks](../tasks.md), 2)
-- ⬜ tests, formatter, highlighting, the language reference, `docs/design.md`
-- ⬜ used where the case came from, and in other kinds that are rebuilt (`BatteryForecast[mtu]`, `Baseline[day]`)
+- ✅ whether, and the name: `new or change` (rejected `set`, `put`, `upsert`)
+- ❌ refuse one whose values read the thing's own stored fields: `new`'s check already refuses a field with no value yet, and with a default a position that adds up trades is right (the designer)
+- 👀 the checks of both `new` and `change` before the run; allowed in a story that repeats and in a loop; `start` has no `new` at all
+- 👀 report a kind that more than one party makes or changes, also where they do not meet on one thing (the designer: modules own the writing to a kind)
+- ⬜ a hint when one is always new, or always a change, across a scenario file
+- ⬜ it counts as a write in the same-moment check ([tasks](../tasks.md), 2), once that check is built
+- 👀 tests, formatter, highlighting, going to a definition, the language reference, the README and the help, `docs/design.md`
+- ⬜ used in a model: the case came from a model that is not in this repo; the energy model has no thing rebuilt like that yet (`BatteryForecast[mtu]`, `Baseline[day]` are in that model too)
 
 </details>

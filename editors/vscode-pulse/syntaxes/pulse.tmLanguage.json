@@ -388,7 +388,7 @@
       "comment": "Story lines: things are blue where their place says so; who acts may be a module or a thing, and extension.js knows which.",
       "patterns": [
         {
-          "begin": "^\\s*(new)\\s+([A-Z][A-Za-z0-9_]*)(?:\\s+([A-Za-z][A-Za-z0-9_]*)|(?=\\[))",
+          "begin": "^\\s*(new(?:\\s+or\\s+change)?)\\s+([A-Z][A-Za-z0-9_]*)(?:\\s+([A-Za-z][A-Za-z0-9_]*)|(?=\\[))",
           "beginCaptures": {
             "1": {
               "name": "keyword.control.pulse"
@@ -587,6 +587,20 @@
               "include": "#story-values"
             }
           ]
+        },
+        {
+          "match": "^\\s*([A-Z][A-Za-z0-9_]*)\\s+(does)\\s+([a-z][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.pulse"
+            },
+            "2": {
+              "name": "keyword.control.pulse"
+            },
+            "3": {
+              "name": "entity.name.function.pulse"
+            }
+          }
         },
         {
           "match": "^\\s*([A-Z][A-Za-z0-9_]*)\\s*(->)(?=\\s*[A-Z][A-Za-z0-9_]*\\s*\\()",

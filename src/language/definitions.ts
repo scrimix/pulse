@@ -72,7 +72,7 @@ function declaredAt(tokens: Token[], name: string): number[] {
     const before = tokens[k - 1];
     if (before?.kind !== 'name') return false;
     if (DECLARES.has(before.text)) return true;
-    return /^[A-Z]/.test(before.text) && (tokens[k - 2] === undefined || isWord(tokens[k - 2], 'new') || isMark(tokens[k - 2], '{', '}', ';', ')'))
+    return /^[A-Z]/.test(before.text) && (tokens[k - 2] === undefined || isWord(tokens[k - 2], 'new') || (isWord(tokens[k - 2], 'change') && isWord(tokens[k - 3], 'or') && isWord(tokens[k - 4], 'new')) || isMark(tokens[k - 2], '{', '}', ';', ')'))
       && (isMark(tokens[k + 1], '{', ';') || isWord(tokens[k + 1], 'at', 'in', 'by'));
   });
   return said.length ? said : named.filter((k) => /^[A-Z]/.test(name) && givenToScene(tokens, k));

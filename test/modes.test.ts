@@ -159,8 +159,6 @@ test('only a transition changes the mode, between modes there are', () => {
     'Full: Battery has no mode Full; it has Running, Empty',
     'mode = Empty: only a transition changes the mode (transition A -> B when …)',
   ].map((detail) => expect.stringContaining(detail.split(': ').slice(-1)[0])));
-  const sampled = play('state charge: MWh; action hold(p: MW) { power = p; } every 1min { charge = charge - power * 1min; }', '');
-  expect(sampled.model.problems.map((p) => [p.kind, p.subject])).toEqual([['sampled', 'Battery: every 1min']]);
 });
 
 test('modes and transitions keep their form', () => {

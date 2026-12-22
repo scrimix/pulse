@@ -167,7 +167,7 @@ $&`);
   test('what is available can be old: a part breaks while the trader is selling', () => {
     const r = evening((text) => nothingBreaks(text).replace(/( *)story Day2EveningSun/, `
     story APartBreaksEarly at 1d + 15h + 1s {
-      BigBattery -> breakPart(2)
+      BigBattery does breakPart(2)
       BigBattery -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
       change EveningPlan by Dispatcher from PowerIsLimited { canGive; }
       new Availability TooLate by Dispatcher { power: EveningPlan.available; energy: last(EveningPlan.chargeLeft); }

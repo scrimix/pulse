@@ -162,6 +162,7 @@ change AnnCart by Ann { items: self.items + [Chair]; }                    // `it
 - A decision says what it was made out of, and its outcome: `new Sale AuctionSale by Trader from AfterReserve, Evening { power: [4, 4, 3]; }`. A bare result (`total: 120 EUR`) says nothing about where it is from; fine where that does not matter.
 - Write the line where it happens: after the message that makes them do it, before the one that names the new thing. Statuses need no line.
 - Read every `change` of a list twice: no check notices that something was lost from it.
+- **`new or change Command[mtu] by Service from Trade { power; }`** makes the thing if it is not there, and changes it if it is; the trace says which. It passes the checks of both. A value can use what the thing was: the first time that is its default (`sold: self.sold + Trade.power` adds up a quarter's trades, from `state sold: MW = 0`), and without one it is an error. Two parties that make or change things of one kind are reported: whoever comes first owns the one they meet on. Where a second one would be a mistake, `new` says so and the run reports it.
 
 ### Constraints
 
@@ -281,15 +282,17 @@ knowledge Batteries {
   device Battery {
     capacity: MWh;                                       // given per instance
     state charge: MWh;                                   // `state`: changes during a run
+    on Supply(power, until) => supplyGrid(power, until);  // told a message, it starts an action
     action supplyGrid(power: MW, until: Time) {
       move charge to max(0, charge - power * (until - now())) over until - now();   // simulated, interpolated
     }
   }
+  message Supply { power: MW; until: Time; }
   message Reading { battery: id Battery; charge: MWh; }
 }
 ```
 
-In a story, `Aggregator -> supplyGrid(4, 20h) -> AnnBattery` tells a device what to do; whoever says it must know `Batteries`. What the battery does or has left, a module learns only when a device says it. Actions have no guards: a device does what it is told, and constraints report what was impossible.
+In a story, `Aggregator -> Supply(4, 20h) -> AnnBattery` tells a device what to do; whoever says it must know `Batteries`. What the battery does or has left, a module learns only when a device says it. Actions have no guards: a device does what it is told, and constraints report what was impossible.
 
 Action steps: `field = v`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `abort` (ends whatever else the device is doing, where it is), `forall x in S [where c]: step`, `emit Message(field: v)`. A device or node can also react by itself: `when condition => step`.
 
@@ -309,9 +312,9 @@ device Conveyor {
 story Store at 5s {
   Part Right01 in mll { article: CAB600R; }
   mll -> PartIn(Right01) -> Warehouse                    // said by the node where parts enter
-  Warehouse -> transfer(mll, belt.entry) -> Robot
+  Warehouse -> Transfer(mll, belt.entry) -> Robot        // the robot's `on Transfer` starts its action
   belt -> Arrived(belt.end) -> Warehouse                 // goes on when the belt says so
-  Warehouse -> transfer(belt.end, R1S2) -> Robot2
+  Warehouse -> Transfer(belt.end, R1S2) -> Robot2
 }
 ```
 
@@ -321,7 +324,7 @@ Let devices say only what they can tell: a belt knows that something arrived, no
 
 ### A device acting unasked
 
-Whoever moves or changes things in the world is a device, a human operator too. Only devices have actions. An operator is not controlled by the system: the scenario starts the action, and modules know what it emits.
+Whoever moves or changes things in the world is a device, a human operator too. Only devices have actions. Nobody tells an operator what to do, and a machine also does things nobody told it to (a gripper fails, a belt stops on an overload): `does` in a story starts one of its actions, with no receiver. Modules learn of it only in a line of their own.
 
 ```pulse
 device Operator {
@@ -331,8 +334,11 @@ device Operator {
   }
 }
 
-Olaf -> takeAway(R2S1)                                   // no receiver: no module told Olaf to
+Olaf does takeAway(R2S1)                                 // he does it; nobody told him to
 Olaf -> PartLifted(R2S1) -> Warehouse                    // the warehouse notices
+
+WarehouseRobot1 does fail()                              // a machine too: the cause is not named
+Wear -> PartBreaks(1) -> BigBattery                      // the world, where the cause matters
 ```
 
 ## Things on a floor (only if the domain has them)

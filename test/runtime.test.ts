@@ -215,12 +215,15 @@ describe('stories that wait for a device', () => {
     expect(r.stuck).toMatchObject([{ story: 'Ship', line: 'chariot -> StoppedAt(zone2Dock) -> Shipping' }]);
   });
 
-  test('what a device does unasked needs no receiver; a message does', () => {
+  test('what a device does unasked is `does`, with no receiver; a message has one', () => {
     const staticProblems = (from: string, to: string) => byHand('PartIsGone', (s) => s.replace(from, to)).model.problems.map((f) => f.detail);
-    expect(staticProblems('Olaf -> takeAway(R2S1)', 'Warehouse -> takeAway(R2S1)')).toEqual(['takeAway is an action of Operator; Warehouse is not one', 'sends takeAway, which its definition does not list']);
+    expect(staticProblems('Olaf does takeAway(R2S1)', 'Warehouse does takeAway(R2S1)')).toEqual(['takeAway is an action of Operator; Warehouse is not one', 'sends takeAway, which its definition does not list']);
     expect(() => byHand('PartIsGone', (s) => s.replace('device Operator', 'entity Operator'))).toThrow('only a device has actions');
+    expect(staticProblems('Olaf does takeAway(R2S1)', 'Olaf -> takeAway(R2S1)')).toContain('takeAway is an action that Olaf does by itself: Olaf does takeAway(R2S1)');
+    expect(staticProblems('Olaf -> PartLifted(R2S1) -> Warehouse', 'Olaf does PartLifted(R2S1)')).toContain('PartLifted is a message, not an action: tell somebody (Olaf -> PartLifted(…) -> Whom)');
+    expect(() => byHand('PartIsGone', (s) => s.replace('Olaf does takeAway(R2S1)', 'Olaf does takeAway(R2S1) -> Warehouse'))).toThrow('Olaf does it by itself, and nobody is told');
     expect(staticProblems('Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization', 'Shipping -> ShieldInPlace(CabinetCargo, Stack01)')).toContain('nobody is told ShieldInPlace');
-    expect(formatPulse('story X at 0s {\nOlaf   ->takeAway( R2S1 )\nA -> Told(x) -> B\n}')).toBe('story X at 0s {\n  Olaf -> takeAway(R2S1)\n  A -> Told(x) -> B\n}\n');
+    expect(formatPulse('story X at 0s {\nOlaf   does takeAway( R2S1 )\nA -> Told(x) -> B\n}')).toBe('story X at 0s {\n  Olaf does takeAway(R2S1)\n  A -> Told(x) -> B\n}\n');
   });
 });
 

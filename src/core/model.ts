@@ -1,7 +1,7 @@
 // Resolves parsed system, layout and scenario files into one model, and runs the static checks.
 
 import type {
-  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Handler, Loop, Mode, ModeChange, Rule, Scenario, ScenarioFile, Step, Story, StoryLine,
+  ActionDecl, Decl, Edge, Expr, Fact, FieldDecl, Instance, LayoutFile, DeviceNodeDecl, Handler, Mode, ModeChange, Rule, Scenario, ScenarioFile, Step, Story, StoryLine,
   SystemFile, Transition, TypeRef,
 } from '../language/ast.ts';
 import type { Split } from '../language/clock.ts';
@@ -32,8 +32,6 @@ export interface Kind {
   actions: Map<string, ActionDecl>;
   /** What a device does when it is told a message: `on Setpoint(power) => run(power);`, by the message. */
   handlers: Map<string, Handler>;
-  /** `every 1s { … }`: what a device does on its own cycle, in the order they are declared. */
-  loops: Loop[];
   rules: Rule[];
   /** `mode Running every dt { … }`: the modes it can be in, the first where it starts; its `mode` field says which. */
   modes: Mode[];
@@ -66,7 +64,7 @@ export interface ModuleDef {
 /** The states of an entity (`Cargo.status`) and the allowed moves between them. The first state is initial. */
 export interface LifecycleDef { kind: string; field: string; states: string[]; transitions: Transition[] }
 
-/** A message. `actor`: an action of that kind of device, done by itself in a story (`Olaf -> takeAway(R2S1)`). */
+/** A message. `actor`: an action of that kind of device, done by itself in a story (`Olaf does takeAway(R2S1)`). */
 export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] }
 /** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; file?: string; story: string }
@@ -81,7 +79,7 @@ export interface IssueDef { name: string; doc: string; by: string[]; reads: stri
  * uses another one without saying that it knows it; `unhandled`, a device is told a message it has no `on` for.
  */
 export interface Problem {
-  kind: 'error' | 'owner' | 'unheard' | 'must-know' | 'stale-copy' | 'indirect' | 'unhandled' | 'sampled';
+  kind: 'error' | 'owner' | 'unheard' | 'must-know' | 'stale-copy' | 'indirect' | 'unhandled';
   subject: string;
   detail: string;
 }
@@ -174,7 +172,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         if (moded.length && decl.fields.some((f) => f.name === 'mode')) model.problems.push({ kind: 'error', subject: `${decl.name}.mode`, detail: `${decl.name} has modes, and its mode is the field that says which: give this field another name` });
         model.kinds.set(decl.name, {
           name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
-          actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])), loops: decl.loops, rules: decl.rules, modes: decl.modes, transitions: decl.transitions,
+          actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])), rules: decl.rules, modes: decl.modes, transitions: decl.transitions,
         });
         // One message starts one action.
         decl.handlers.forEach((h, k) => { if (decl.handlers.findIndex((other) => other.message === h.message) < k) model.problems.push({ kind: 'error', subject: `${decl.name}: ${h.src}`, detail: `${decl.name} already has an \`on ${h.message}\`: one message starts one action` }); });
@@ -318,7 +316,6 @@ function says(kind: Kind): Set<string> {
     if (step.s === 'if') { visit(step.then); visit(step.else); }
   });
   for (const action of kind.actions.values()) visit(action.body);
-  kind.loops.forEach((loop) => visit(loop.body));
   kind.rules.forEach((rule) => visit(rule.body));
   return found;
 }
@@ -729,7 +726,7 @@ function checkModes(model: Model, report: (kind: Problem['kind'], subject: strin
       if (step) report('error', subject, `${step.src}: the transition itself says which mode comes`);
     }
     if (!names.size) continue;
-    const writers: [string, Step[]][] = [...[...kind.actions.values()].map((a) => [`${kind.name}.${a.name}`, a.body] as [string, Step[]]), ...kind.loops.map((l) => [`${kind.name}: ${l.src}`, l.body] as [string, Step[]]), ...kind.rules.map((r) => [`${kind.name}: ${r.src}`, r.body] as [string, Step[]]), ...kind.modes.map((m) => [`${kind.name}: ${m.src}`, m.body ?? []] as [string, Step[]])];
+    const writers: [string, Step[]][] = [...[...kind.actions.values()].map((a) => [`${kind.name}.${a.name}`, a.body] as [string, Step[]]), ...kind.rules.map((r) => [`${kind.name}: ${r.src}`, r.body] as [string, Step[]]), ...kind.modes.map((m) => [`${kind.name}: ${m.src}`, m.body ?? []] as [string, Step[]])];
     for (const [subject, body] of writers) {
       const step = writesField(body, 'mode');
       if (step) report('error', subject, `${step.src}: only a transition changes the mode (transition A -> B when …)`);
@@ -739,12 +736,6 @@ function checkModes(model: Model, report: (kind: Problem['kind'], subject: strin
 
 /** `on Message(fields) => action(values)`: the message and the action exist, and fit. A device told a message it has no `on` for does nothing with it. */
 function checkHandlers(model: Model, report: (kind: Problem['kind'], subject: string, detail: string) => void): void {
-  // A loop goes round in an instant: what takes time is an action's.
-  const timed = (steps: Step[]): Step[] => steps.flatMap((step) => (['wait', 'move', 'abort'].includes(step.s) ? [step] : step.s === 'if' ? timed([...step.then, ...step.else]) : step.s === 'forall' ? timed(step.body) : []));
-  for (const kind of model.kinds.values()) for (const loop of kind.loops) for (const step of timed(loop.body)) report('error', `${kind.name}: ${loop.src}`, `${step.src}: a loop does what it does at once; what takes time is an action, started by a message`);
-  // A loop that says nothing samples what a mode says exactly.
-  const says = (steps: Step[]): boolean => steps.some((step) => step.s === 'emit' || (step.s === 'if' && says([...step.then, ...step.else])) || (step.s === 'forall' && says(step.body)));
-  for (const kind of model.kinds.values()) for (const loop of kind.loops) if (!says(loop.body)) report('sampled', `${kind.name}: ${loop.src.split('{')[0].trim()}`, `the loop says nothing, and only samples how ${kind.name} changes: say it with a mode (mode Running every dt { … }) and its transitions (transition A -> B when …)`);
   checkModes(model, report);
   for (const kind of model.kinds.values()) for (const handler of kind.handlers.values()) {
     const subject = `${kind.name}: ${handler.src}`;
@@ -904,6 +895,10 @@ function makes(model: Model, module: string): [string, string][] {
  */
 function checkMakers(model: Model, report: (kind: Problem['kind'], subject: string, detail: string) => void): void {
   const makers = new Map<string, string>();
+  // Whoever comes first makes it and owns it. Two parties of one kind may meet on one thing in another scenario, if not in these.
+  const either = new Map<string, Set<string>>();
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.orChange && line.instance.by) either.set(line.instance.kind, new Set([...(either.get(line.instance.kind) ?? []), line.instance.by]));
+  for (const [kind, parties] of either) if (parties.size > 1) report('owner', kind, `is made or changed by ${[...parties].join(' and by ')}: whoever comes first owns the one they meet on, and the other changes somebody else's`);
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.instance.by) makers.set(line.instance.name, line.instance.by);
   for (const story of model.scenario.stories) for (const line of story.lines) {
     if (line.l === 'message') {
@@ -919,6 +914,8 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
     if (!thing?.by) continue;
     const { by, from = [], kind, name, fields, loc } = thing;
     const changes = line.l === 'change';
+    // `new or change` is either, so it passes the checks of both.
+    const either = line.l === 'new' && Boolean(line.orChange);
     if (!kind) { report('error', lineOf(story, loc), `${name} is changed, but no such thing is there or comes into being`); continue; }
     const before = story.lines.slice(0, story.lines.indexOf(line));
     for (const source of from) {
@@ -930,13 +927,14 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       if (!from.includes(message) && !heardBefore(before, message, by)) report('unheard', lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
     }
     const given = fields.map((field) => field.name);
+    // It may be new, so what it uses of itself needs a value without this line: a key, a default.
     if (!changes) for (const field of fields) for (const missing of notYet(model, kind, field.value)) {
       report('error', lineOf(story, loc), `${name}.${field.name}: ${field.value.src} uses ${missing}, which has no value yet: only this line gives it one`);
     }
     for (const { name: field } of fields) {
       if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) report('error', lineOf(story, loc), `${kind} has no ${field}`);
     }
-    if (changes) {
+    if (changes || either) {
       // `AddProduct` does not say which product: it can only make a new one.
       for (const source of from) {
         const message = model.messages.get(source);
@@ -947,7 +945,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       if (!fields.length) report('error', lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
       for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) report('error', lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
       const maker = makers.get(name);
-      if (maker !== undefined && maker !== by) report('owner', lineOf(story, loc), `${by} changes ${name}, which is ${maker}'s: only ${maker} changes it`);
+      if (!either && maker !== undefined && maker !== by) report('owner', lineOf(story, loc), `${by} changes ${name}, which is ${maker}'s: only ${maker} changes it`);
     }
     if (!model.modules.has(by)) {
       if (!instanceKind(model, by)) report('error', lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
@@ -1019,22 +1017,28 @@ const heardBefore = (before: StoryLine[], message: string, party: string): boole
 export function workedOn(model: Model, stories = model.scenario.stories, kindOf = (name: string) => instanceKind(model, name)): Map<string, Set<string>> {
   const whole = (type: TypeRef): boolean => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity');
   const found = new Map<string, Set<string>>();
-  for (const story of stories) for (const line of story.lines) if (line.l === 'change') {
-    const kind = kindOf(line.change.name);
-    for (const { name } of kind ? line.change.fields : []) {
+  for (const story of stories) for (const line of story.lines) {
+    const change = changeIn(line);
+    const kind = change && kindOf(change.name);
+    for (const { name } of kind ? change.fields : []) {
       const type = fieldType(model, kind!, name);
-      if (type && whole(type)) found.set(`${kind}.${name}`, new Set([...(found.get(`${kind}.${name}`) ?? []), lineOf(story, line.change.loc)]));
+      if (type && whole(type)) found.set(`${kind}.${name}`, new Set([...(found.get(`${kind}.${name}`) ?? []), lineOf(story, change!.loc)]));
     }
   }
   return found;
 }
 
+/** What a line changes, if it changes a thing that is there: a `change`, and a `new or change` too. */
+const changeIn = (line: StoryLine): { name: string; fields: { name: string }[]; loc: SourceLocation } | undefined =>
+  line.l === 'change' ? line.change : line.l === 'new' && line.orChange ? line.instance : undefined;
+
 /** A field that is worked on, holding copies of a kind that is changed too, keeps each as it was when it was put in. */
 function checkStaleCopies(model: Model, report: (subject: string, detail: string) => void): void {
   const changed = new Map<string, Set<string>>();
-  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'change') {
-    const kind = instanceKind(model, line.change.name);
-    if (kind) changed.set(kind, new Set([...(changed.get(kind) ?? []), lineOf(story, line.change.loc)]));
+  for (const story of model.scenario.stories) for (const line of story.lines) {
+    const change = changeIn(line);
+    const kind = change && instanceKind(model, change.name);
+    if (kind) changed.set(kind, new Set([...(changed.get(kind) ?? []), lineOf(story, change!.loc)]));
   }
   const whole = (type: TypeRef): string | undefined => (type.t === 'list' || type.t === 'optional' ? whole(type.of) : type.t === 'named' && model.kinds.get(type.name)?.tag === 'entity' ? type.name : undefined);
   for (const [name, where] of workedOn(model)) {
@@ -1050,12 +1054,12 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
   for (const flow of model.flows) for (const end of [flow.from, ...flow.to]) {
     if (!model.modules.has(end) && !model.kinds.has(end)) report(`${flow.story}, ${flow.file ? `${flow.file} ` : ''}line ${flow.line}`, `${end} is not a module or a person`);
   }
-  for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new') {
+  for (const story of model.scenario.stories) if (story.every) for (const line of story.lines) if (line.l === 'new' && !line.orChange) {
     report(lineOf(story, line.instance.loc), `${line.instance.name} would come into being again each time the story repeats`);
   }
   // The same line, unrolled from a `for`, makes the same name again.
   const born = new Map<string, SourceLocation>();
-  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new') {
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && !line.orChange) {
     const { name, loc } = line.instance;
     const before = born.get(name);
     // Something with a key is a matter for the run: there is one of it, and the design makes a second.
@@ -1073,7 +1077,9 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
     const fields = model.messages.get(line.message)?.fields;
     if (!fields) { report(where, `message ${line.message} is not defined`); continue; }
     const { actor } = model.messages.get(line.message)!;
-    if (!actor && !line.to.length) report(where, `nobody is told ${line.message}`);
+    if (!actor && line.does) report(where, `${line.message} is a message, not an action: tell somebody (${line.from} -> ${line.message}(…) -> Whom)`);
+    else if (!actor && !line.to.length) report(where, `nobody is told ${line.message}`);
+    if (actor && !line.to.length && !line.does) report(where, `${line.message} is an action that ${line.from} does by itself: ${line.from} does ${line.src.replace(/^\w+\s*->\s*/, '')}`);
     if (actor && line.to.length) report(where, `${line.message} is an action of ${actor}: tell ${line.to.join(', ')} a message it has an \`on\` for`);
     else if (actor && partyOf(model, line.from) !== actor) report(where, `${line.message} is an action of ${actor}; ${line.from} is not one`);
     // A device that reports things is waited for, so a report it never makes is a mistake.

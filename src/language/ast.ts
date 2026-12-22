@@ -67,7 +67,6 @@ export type Step = (
 ) & { at: SourceLocation; src: string };
 
 /** `every 1s { … }`: what a device does on its own cycle, from the start of the run to its horizon. */
-export interface Loop { every: Expr; body: Step[]; src: string; at: SourceLocation }
 
 /** `mode Running every dt { … }`: a mode the device can be in, and how its values change while it is (`dt`, a moment). The first one is where it starts. */
 export interface Mode { name: string; body?: Step[]; src: string; at: SourceLocation }
@@ -105,7 +104,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; loops: Loop[]; rules: Rule[]; modes: Mode[]; transitions: ModeChange[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; rules: Rule[]; modes: Mode[]; transitions: ModeChange[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
   | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[] }
@@ -156,7 +155,7 @@ export interface LayoutFile {
 
 /**
  * One line of a story: a message (or, to a device, one of its actions) with its values, time passing,
- * something new coming into being, or something changing. A message without receivers is an action the device does unasked.
+ * something new coming into being, or something changing. `Olaf does takeAway(R2S1)` is an action a device or person does unasked.
  */
 export type StoryLine =
   | {
@@ -166,9 +165,12 @@ export type StoryLine =
       /** As written: `product: Lamp` has a name. Positional values come first. */
       given: { name?: string; value: Expr }[];
       to: string[]; src: string; at: SourceLocation;
+      /** `Olaf does takeAway(R2S1)`: one of its own actions, done unasked. */
+      does?: true;
     }
   | { l: 'wait'; over: Expr }
-  | { l: 'new'; instance: Instance }
+  /** `new or change Command[q] by Service { … }`: makes the thing if it is not there, and changes it if it is. */
+  | { l: 'new'; instance: Instance; orChange?: true }
   /** `change Lamp by Catalog from ChangeProduct;`: the same thing, with other values. */
   | { l: 'change'; change: Change };
 
@@ -189,7 +191,7 @@ export interface Scenario {
   /** The file it is imported from, seen from this one. */
   from?: string;
   doc: string;
-  /** `run from 14:30 until 15:15;`: the first moment of the run; the devices' loops start there. */
+  /** `run from 14:30 until 15:15;`: the first moment of the run. */
   begins?: Expr;
   until?: Expr;
   instances: Instance[];

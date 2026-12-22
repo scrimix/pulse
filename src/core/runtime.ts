@@ -5,7 +5,7 @@ import { around, clockText } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
-import type { Change, FieldDecl, Expr, Loop, ModeChange, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
+import type { Change, FieldDecl, Expr, ModeChange, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
   fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
   splitNamed, writtenAt,
@@ -27,8 +27,7 @@ export interface TraceEvent {
   index: number;
   time: number;
   /** `new`: a thing that a story brings into being; a step of its own, before the message that names it. `change`: a thing that is there gets other values, because of a message or a story line. */
-  /** `loop`: a round of a device's `every`. */
-  kind: 'start' | 'new' | 'change' | 'message' | 'action' | 'physics' | 'loop' | 'transition' | 'end';
+  kind: 'start' | 'new' | 'change' | 'message' | 'action' | 'physics' | 'transition' | 'end';
   label: string;
   module?: string;
   device?: string;
@@ -324,8 +323,7 @@ class Runtime {
   private readonly usage: Usage = { used: new Map() };
   private readonly deviceNodes = new Map<string, { device: string; name: string }>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
-  /** `rank`: at one moment, stories and what they start come first (0), then the devices' loops in the order they are declared. */
-  private readonly queue: { time: number; rank: number; seq: number; run: () => void | boolean; meta: EventMeta; /** A transition worked out from a rate: it does not end the time that it was worked out for. */ crossing?: boolean }[] = [];
+  private readonly queue: { time: number; seq: number; run: () => void | boolean; meta: EventMeta; /** A transition worked out from a rate: it does not end the time that it was worked out for. */ crossing?: boolean }[] = [];
   private readonly triggers = new Map<string, boolean>();
   private readonly order = new Map<string, number>();
   private readonly tellings: Telling[] = [];
@@ -340,12 +338,8 @@ class Runtime {
   /** How often a device aborted: what it had started before does not go on. */
   private readonly aborted = new Map<string, number>();
   private seq = 0;
-  /** How many times devices have said something: a loop's round that said nothing and changed nothing is no event. */
-  private emitted = 0;
   /** What a device said that no story has, once each. */
   private readonly unwritten = new Set<string>();
-  /** A loop is going round. */
-  private looping = false;
   /** What a calculated field or a constraint read when it was last worked out (`id.field`): whether it reads what changes in a mode. */
   private readonly worked = new Map<string, Reading>();
   /** When each `id.field` was last written, by the count of writes. */
@@ -444,7 +438,6 @@ class Runtime {
     this.commit();
     this.follow();
     this.scheduleStories();
-    this.startLoops();
     this.settle();
     this.predict();
     let stopped: Run['stopped'];
@@ -611,32 +604,6 @@ class Runtime {
     }
   }
 
-  /** Each device's loops go round on their own cycle from the start to the horizon, whatever the stories do. */
-  private startLoops(): void {
-    let rank = 0;
-    for (const entity of [...this.state.values()]) for (const loop of this.model.kinds.get(entity.kind)?.loops ?? []) {
-      const every = this.seconds(this.workOut(loop.every, entity.id));
-      if (!(every > 0)) throw new Error(`${entity.id}: ${loop.src}: the period must be positive`);
-      this.tick(entity.id, loop, this.begins, every, ++rank);
-    }
-  }
-
-  /** One round of a loop. Its reads are judged like anybody's; a round that changes nothing and says nothing is no event. */
-  private tick(device: string, loop: Loop, time: number, every: number, rank: number): void {
-    if (time > this.until + 1e-9) return;
-    this.schedule(time, { kind: 'loop', label: `${device}: ${loop.src}`, device }, () => {
-      this.tick(device, loop, time + every, every, rank);
-      const written = this.current!.writes.length;
-      const said = this.emitted;
-      const ctx: Ctx = { module: device, reads: [] };
-      this.looping = true;
-      this.exec(loop.body, 0, { ...this.live(new Map(), device), ctx }, () => {});
-      this.looping = false;
-      this.checkKnowledge(loop.src, ctx, []);
-      return this.current!.writes.length > written || this.emitted > said;
-    }, rank);
-  }
-
   private begin(story: Story, time: number): void {
     const telling: Telling = { story, next: 0, heard: new Set(), said: new Map(), over: false };
     // What a device says before the story starts is not for this story.
@@ -703,7 +670,6 @@ class Runtime {
    * the same time). What no story waits for is heard by nobody.
    */
   private emit(emitter: string, type: string, payload: Record<string, Value>): void {
-    this.emitted++;
     const fields = this.model.messages.get(type)?.fields ?? [];
     const matches = (line: StoryLine): line is MessageLine => line.l === 'message' && line.from === emitter && line.message === type
       && line.values.length === fields.length && line.values.every((value, k) => sameThing(this.workOut(value), payload[fields[k].name] ?? null));
@@ -727,8 +693,6 @@ class Runtime {
     this.unwritten.add(key);
     const shown = Object.entries(payload).map(([name, value]) => `${name}: ${show(value)}`).join(', ');
     const written = this.model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'message' && line.from === emitter && line.message === type));
-    // A loop goes round whatever the stories do: what it says while no story listens is heard by nobody.
-    if (written && this.looping) return;
     this.knowledgeViolations.push({ module: emitter, rule: `${emitter} -> ${type}(${shown})`, time: this.now, event: this.current!.index, problems: [written ? `says ${type}, and no story waits for it then` : `says ${type}, and no story has that line`] });
   }
 
@@ -751,6 +715,12 @@ class Runtime {
     this.schedule(time, { kind: 'new', label: called, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, instance.loc) }, () => {
       const event = this.current!;
       this.halfway = Boolean(line);
+      // Made by the first line that comes, changed by every later one; the trace says which.
+      if (thing.orChange && this.state.has(name)) {
+        Object.assign(event, { kind: 'change', label: name });
+        this.changing({ name, by: by!, from, fields: instance.fields, loc: instance.loc }, telling, line);
+        return;
+      }
       if (this.state.has(name)) {
         this.knowledgeViolations.push({ module: maker ?? name, rule: event.label, time: this.now, event: event.index, problems: [`${name} already exists${per ? `: there is one ${kind} per ${per.join(', ')}` : ''}`] });
         return;
@@ -878,35 +848,40 @@ class Runtime {
       });
       return;
     }
-    this.schedule(time, { kind: 'change', label: name, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, change.loc) }, () => {
-      const event = this.current!;
-      this.halfway = Boolean(line);
-      const rule = `change ${name}`;
-      const odd = (problem: string, kind?: KnowledgeViolation['kind']) => this.knowledgeViolations.push({ module: by, rule, time: this.now, event: event.index, problems: [problem], ...(kind ? { kind } : {}) });
-      if (!this.state.has(name)) { odd(`${name} is not there yet`); return; }
-      this.calculate();
-      const { kind } = this.state.get(name)!;
-      const owner = this.makers.get(name);
-      if (owner !== undefined && owner !== by) odd(`changes ${name}, which is ${owner}'s: only ${owner} changes it`, 'changes');
-      this.takeFrom(telling, name, by, from, 'changes');
-      for (const message of from ?? []) {
-        const said = this.hearing.get(message);
-        if (!isObject(said)) continue;
-        const about = this.subjectOf(message, said, kind);
-        if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
-      }
-      const before = this.state.get(name)!.fields;
-      const fields = change.fields;
-      const ctx = this.contextOf(by);
-      // All values are worked out from how things were before the change; its own fields by their names.
-      const given = fields.map((field) => [field, this.givenTo(fieldType(this.model, kind, field.name), field.value, name, ctx)] as const);
-      for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name));
-      this.sayChanged(name, from, before, fields);
-      if (ctx) this.checkKnowledge(rule, ctx, []);
-      this.checkNothing(by, rule, kind, name, given);
-      this.checkStale(by, rule, given.map(([, value]) => value), name);
-      this.doneHearing(rule);
-    });
+    this.schedule(time, { kind: 'change', label: name, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, change.loc) }, () => this.changing(change, telling, line));
+  }
+
+  /** A thing that is there gets other values: a step of its own. */
+  private changing(change: Change, telling: Telling, line?: MessageLine): void {
+    const { name, by, from } = change;
+    const maker = this.model.modules.has(by) ? by : undefined;
+    const event = this.current!;
+    this.halfway = Boolean(line);
+    const rule = `change ${name}`;
+    const odd = (problem: string, kind?: KnowledgeViolation['kind']) => this.knowledgeViolations.push({ module: by, rule, time: this.now, event: event.index, problems: [problem], ...(kind ? { kind } : {}) });
+    if (!this.state.has(name)) { odd(`${name} is not there yet`); return; }
+    this.calculate();
+    const { kind } = this.state.get(name)!;
+    const owner = this.makers.get(name);
+    if (owner !== undefined && owner !== by) odd(`changes ${name}, which is ${owner}'s: only ${owner} changes it`, 'changes');
+    this.takeFrom(telling, name, by, from, 'changes');
+    for (const message of from ?? []) {
+      const said = this.hearing.get(message);
+      if (!isObject(said)) continue;
+      const about = this.subjectOf(message, said, kind);
+      if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
+    }
+    const before = this.state.get(name)!.fields;
+    const fields = change.fields;
+    const ctx = this.contextOf(by);
+    // All values are worked out from how things were before the change; its own fields by their names.
+    const given = fields.map((field) => [field, this.givenTo(fieldType(this.model, kind, field.name), field.value, name, ctx)] as const);
+    for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name));
+    this.sayChanged(name, from, before, fields);
+    if (ctx) this.checkKnowledge(rule, ctx, []);
+    this.checkNothing(by, rule, kind, name, given);
+    this.checkStale(by, rule, given.map(([, value]) => value), name);
+    this.doneHearing(rule);
   }
 
   /** What this event changed about the thing, for the trace: `Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct`. */
@@ -933,7 +908,7 @@ class Runtime {
     const kinds = new Set<string>();
     for (const next of story.lines.slice(story.lines.indexOf(line) + 1)) {
       if (next.l === 'message' && next.message === line.message) break;
-      if (next.l === 'new' && next.instance.from?.includes(line.message)) kinds.add(next.instance.kind);
+      if (next.l === 'new' && next.instance.from?.includes(line.message) && !(next.orChange && this.state.has(next.instance.name))) kinds.add(next.instance.kind);
     }
     return kinds;
   }
@@ -944,6 +919,7 @@ class Runtime {
     for (const next of story.lines.slice(story.lines.indexOf(line) + 1)) {
       if (next.l === 'message' && next.message === line.message) break;
       if (next.l === 'change' && next.change.from?.includes(line.message)) things.add(next.change.name);
+      if (next.l === 'new' && next.orChange && next.instance.from?.includes(line.message) && this.state.has(next.instance.name)) things.add(next.instance.name);
     }
     return things;
   }
@@ -1323,14 +1299,14 @@ class Runtime {
 
   // ------------------------------------------------------------ events and state
 
-  private schedule(time: number, meta: EventMeta, run: () => void | boolean, rank = 0, crossing = false): void {
-    const entry = { time: roundTime(time), rank, seq: this.seq++, run, meta, ...(crossing ? { crossing } : {}) };
+  private schedule(time: number, meta: EventMeta, run: () => void | boolean, crossing = false): void {
+    const entry = { time: roundTime(time), seq: this.seq++, run, meta, ...(crossing ? { crossing } : {}) };
     let lo = 0;
     let hi = this.queue.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       const other = this.queue[mid];
-      if (other.time < entry.time || (other.time === entry.time && (other.rank < entry.rank || (other.rank === entry.rank && other.seq < entry.seq)))) lo = mid + 1;
+      if (other.time < entry.time || (other.time === entry.time && other.seq < entry.seq)) lo = mid + 1;
       else hi = mid;
     }
     this.queue.splice(lo, 0, entry);
@@ -1415,6 +1391,8 @@ class Runtime {
     const maker = this.makers.get(read.entity);
     const owner = this.ownerOf(read.kind, read.field);
     if (maker === party || owner === party) return true;
+    // Where a thing is, is physical: a device or a person sees it, also of a thing somebody made.
+    if (read.field === 'location' && !this.model.modules.has(party)) return true;
     // The world: people see it; a module is told it by a device, or keeps a copy of its own (`replica of`).
     if (!this.copied(read.kind)) return !this.model.modules.has(party) || read.kind === 'Transit';
     // Nobody's: there from the start, and no module writes it.
@@ -1641,7 +1619,7 @@ class Runtime {
     this.drawn = { key, reads: reading.reads, at: this.writeCount };
     if (found) {
       const { id, move } = found;
-      this.schedule(found.at, { kind: 'transition', label: `${id}: ${this.state.get(id)!.fields.mode} -> ${move.to}`, device: id, cause: this.current?.index }, () => gen === this.flowGen && this.change(id, move), 0, true);
+      this.schedule(found.at, { kind: 'transition', label: `${id}: ${this.state.get(id)!.fields.mode} -> ${move.to}`, device: id, cause: this.current?.index }, () => gen === this.flowGen && this.change(id, move), true);
     }
   }
 
@@ -1712,7 +1690,7 @@ class Runtime {
         if (gen !== this.predictGen) return false;
         this.triggers.set(key, true);
         this.exec(rule.body, 0, this.live(new Map(), self), () => {});
-      }, 0, true);
+      }, true);
     }
     for (const constraint of this.model.constraints) {
       if ([...this.open.values()].some((v) => v.constraint === constraint.name)) continue;
@@ -1721,7 +1699,7 @@ class Runtime {
       if (!reading?.flowing) continue;
       const at = first((time) => !holds(time), Boolean(reading.curved));
       if (at === undefined) continue;
-      this.schedule(at, { kind: 'physics', label: `${constraint.name} breaks`, cause: this.current?.index }, () => gen === this.predictGen, 0, true);
+      this.schedule(at, { kind: 'physics', label: `${constraint.name} breaks`, cause: this.current?.index }, () => gen === this.predictGen, true);
     }
   }
 
@@ -1961,9 +1939,14 @@ class Runtime {
       start: { moment: this.current!.index, time: this.now },
     };
     this.actions.push(record);
-    this.exec(decl.body, 0, this.live(vars, device), () => {
+    // Its reads are judged like anybody's: what it does at once, and then what it does after each wait.
+    const ctx: Ctx = { module: device, reads: [] };
+    const judge = () => { if (ctx.reads.length) this.checkKnowledge(`${device}.${action}`, ctx, []); ctx.reads = []; };
+    this.exec(decl.body, 0, { ...this.live(vars, device), ctx }, () => {
       record.end = { moment: this.current!.index, time: this.now };
+      judge();
     });
+    judge();
   }
 
   private lvalue(expr: Expr, env: Env): { entity: string; field: string; update: (value: Value) => Value } {

@@ -164,7 +164,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   }
   out.push('', 'Trace');
   for (const event of run.events) {
-    if (options.brief && (event.kind === 'action' || event.kind === 'physics' || event.kind === 'loop')) continue;
+    if (options.brief && (event.kind === 'action' || event.kind === 'physics')) continue;
     const who = (event.module ?? event.device ?? '').padEnd(15);
     out.push(`  ${time(event.time).padStart(8)}  ${event.kind.padEnd(8)} ${who} ${event.label}`);
     for (const v of run.violations.filter((x) => x.start.moment === event.index)) {

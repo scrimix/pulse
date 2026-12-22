@@ -20,8 +20,8 @@ The plan of work: how it is written down, and the initiatives. Tasks outside an 
 | | Initiative | |
 |---|---|---|
 | [05](initiatives/05-the-real-world-and-the-system.md) | The real world and the system: devices, the world, the furniture line | 🔨 |
-| [06](initiatives/06-language-expressivity.md) | Language expressivity: units and types, a module per key, `set` | 🔨 |
+| [06](initiatives/06-language-expressivity.md) | Language expressivity: units and types, a module per key, `new or change` | 🔨 |
 
-[Tasks outside an initiative](tasks.md): the release 0.5.8, two stories at one moment, the example models, the views, the skill.
+[Tasks outside an initiative](tasks.md): the release 0.5.8, two stories at one moment, the example models, the views, the skill, reviewing the old decisions.
 
 Ideas that are not planned: [docs/ideas.md](../docs/ideas.md).
