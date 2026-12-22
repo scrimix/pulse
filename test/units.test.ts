@@ -53,8 +53,8 @@ describe('units', () => {
     expect(worksOut('Number', 'capacity / 1 MWh')).toBe('6');
     expect(worksOut('list of MW', '[1, 2]')).toBe('[1, 2] MW');
     expect(worksOut('MW', 'if worn > 1 then 2 else power')).toBe('2 MW');
-    expect(worksOut('Time', 'readAt + 90min')).toBe('1d 3h 30min');
-    expect(worksOut('Time', 'readAt - 2h')).toBe('1d');
+    expect(worksOut('Time', 'readAt + 90min')).toBe('1d + 3:30');
+    expect(worksOut('Time', 'readAt - 2h')).toBe('1d + 0:00');
   });
 
   test('what does not fit is found', () => {

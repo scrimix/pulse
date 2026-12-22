@@ -147,19 +147,20 @@ export function measureKey(model: Model, type: TypeRef): string | undefined {
 
 // ------------------------------------------------------------------ as text
 
-const round = (n: number) => Math.round(n * 1000) / 1000 + 0;
+/** To a thousandth, or to more places: two values that differ do not show the same. */
+const round = (n: number, places = 3) => Math.round(n * 10 ** places) / 10 ** places + 0;
 
 /** 1d 17h 30min */
-function timeText(t: number): string {
-  let rest = round(Math.abs(t));
+function timeText(t: number, places = 3): string {
+  let rest = round(Math.abs(t), places);
   const parts: string[] = [];
   for (const [unit, size] of [['d', 86400], ['h', 3600], ['min', 60]] as const) {
     const n = Math.floor(rest / size);
     if (n) parts.push(`${n}${unit}`);
-    rest = round(rest - n * size);
+    rest = round(rest - n * size, places);
   }
   if (rest || !parts.length) parts.push(`${rest}s`);
-  return (t < 0 && Number(round(t)) ? '-' : '') + parts.join(' ');
+  return (t < 0 && Number(round(t, places)) ? '-' : '') + parts.join(' ');
 }
 
 /** The unit to show a value in: its own, else one the model has for it, else its base units. */
@@ -181,12 +182,15 @@ function shownIn(model: Model, q: Quantity): { size: number; label: string } {
 
 const nameOf = (model: Model, q: Quantity) => (isNumber(q) ? 'Number' : isTime(q) ? (q.moment ? 'Time' : 'Duration') : shownIn(model, q).label);
 
-/** A value with its unit: `6 MWh`, `[4, 4] MW`, `1d 17h`. An amount shows in the unit of where it is, else in its own. */
-export function showAs(model: Model, value: unknown, as: Known): string {
+/**
+ * A value with its unit: `6 MWh`, `[4, 4] MW`, `17h 30min`, and a moment as it is written: `1d + 17:00`. An amount
+ * shows in the unit of where it is, else in its own; `places` after the point.
+ */
+export function showAs(model: Model, value: unknown, as: Known, places = 3): string {
   // A quarter is known by its start.
   if (isInterval(value) && as && 'interval' in as && as.of) return clockText(value.interval[0]);
-  if (Array.isArray(value) && as && 'list' in as && as.list && 'interval' in as.list) return `[${value.map((x) => showAs(model, x, as.list)).join(', ')}]`;
-  if (isSpan(value)) return `${showAs(model, value.span[0], as && 'span' in as ? { quantity: as.span } : undefined)} .. ${showAs(model, value.span[1], as && 'span' in as ? { quantity: as.span } : undefined)}`;
+  if (Array.isArray(value) && as && 'list' in as && as.list && 'interval' in as.list) return `[${value.map((x) => showAs(model, x, as.list, places)).join(', ')}]`;
+  if (isSpan(value)) return `${showAs(model, value.span[0], as && 'span' in as ? { quantity: as.span } : undefined, places)} .. ${showAs(model, value.span[1], as && 'span' in as ? { quantity: as.span } : undefined, places)}`;
   const wanted = as && ('quantity' in as ? as.quantity : 'list' in as && as.list && 'quantity' in as.list ? as.list.quantity : undefined);
   const items = Array.isArray(value) && !isPoint(value) ? value : undefined;
   const own = isAmount(value) ? value : items?.find(isAmount);
@@ -194,7 +198,7 @@ export function showAs(model: Model, value: unknown, as: Known): string {
   const quantity = own && (!wanted || wanted.zero || measureKeyOf(wanted) !== own.measure) ? own.unit : wanted;
   if (quantity && !isNumber(quantity) && !quantity.zero) {
     const unit = shownIn(model, quantity);
-    const one = (n: number) => (isTime(quantity) ? timeText(n) : String(round(n / unit.size)));
+    const one = (n: number) => (isTime(quantity) ? (quantity.moment ? clockText(n) : timeText(n, places)) : String(round(n / unit.size, places)));
     const suffix = isTime(quantity) ? '' : ` ${unit.label === 'Length' ? '' : unit.label}`.trimEnd();
     if (isAmount(value)) return one(value.n) + suffix;
     if (typeof value === 'number') return one(value) + suffix;
@@ -205,7 +209,7 @@ export function showAs(model: Model, value: unknown, as: Known): string {
   // A record shows each of its values in its own unit.
   const record = as && 'thing' in as ? model.types.get(as.thing) : undefined;
   if (record?.d === 'type' && record.fields && isObject(value) && !isRef(value) && !Object.keys(value).some((k) => model.keyFields.has(k))) {
-    return `{ ${Object.entries(value).map(([k, x]) => `${k}: ${showAs(model, x, knownField(model, as && 'thing' in as ? as.thing : undefined, k))}`).join('; ')} }`;
+    return `{ ${Object.entries(value).map(([k, x]) => `${k}: ${showAs(model, x, knownField(model, as && 'thing' in as ? as.thing : undefined, k), places)}`).join('; ')} }`;
   }
   return show(value, model.keyFields);
 }
@@ -339,7 +343,7 @@ export class Amounts {
   length = (metres: number) => this.of(metres, builtin.Length);
 }
 
-showAmountsWith((a) => (isTime(a.unit) ? timeText(a.n) : `${round(a.n / a.unit.size)}${a.unit.label === 'Length' ? '' : ` ${a.unit.label}`}`));
+showAmountsWith((a) => (isTime(a.unit) ? (a.unit.moment ? clockText(a.n) : timeText(a.n)) : `${round(a.n / a.unit.size)}${a.unit.label === 'Length' ? '' : ` ${a.unit.label}`}`));
 
 // ------------------------------------------------------------------ checks
 
@@ -955,4 +959,4 @@ function scale(e: Expr, size: number): void {
 }
 
 /** A value kept in a field of a thing, as text. */
-export const showField = (model: Model, kind: string | undefined, field: string, value: Value): string => showAs(model, value, knownField(model, kind, field));
+export const showField = (model: Model, kind: string | undefined, field: string, value: Value, places?: number): string => showAs(model, value, knownField(model, kind, field), places);

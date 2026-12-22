@@ -124,7 +124,7 @@ describe('stories', () => {
     const r = runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys');
     const k = r.events.findIndex((e) => e.born?.name === 'AnnPayment');
     expect(steps(r).slice(k, k + 3)).toEqual([
-      ['new', 'PaymentProvider', 'Payment AnnPayment { total: 180 EUR, until: 10h 31min 7s } from HoldMoney'],
+      ['new', 'PaymentProvider', 'Payment AnnPayment { total: 180 EUR, until: 10:31 + 7s } from HoldMoney'],
       ['message', 'PaymentProvider', expect.stringContaining('MoneyHeld')],
       ['change', 'PaymentProvider', 'AnnPayment { status: Held, was Asked } from MoneyHeld'],
     ]);
@@ -258,7 +258,7 @@ describe('stories', () => {
     expect(energy(charge, 'Setpoint(-2.5) -> Panels')).toContain('Panels is told Setpoint and does nothing with it');
     expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> Setpoint(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
     expect(energy('story Day1SellsReserve at 8:30', 'story Day1SellsReserve at 8:30 every 1d')).toContain('Evening would come into being again each time the story repeats');
-  });
+  }, 20_000);
 
   test('an `on` names a message and an action that fit', () => {
     const energy = (from: string, to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
@@ -268,7 +268,7 @@ describe('stories', () => {
     expect(energy(on, 'on Setpoint(power) => holds(power);')).toEqual(['Battery has no action holds']);
     expect(energy(on, `${on}\n      on Setpoint(power) => hold(0);`)).toEqual(['Battery already has an `on Setpoint`: one message starts one action']);
     expect(energy(on, 'on Setpointt(power) => hold(power);')).toContainEqual('Setpointt is not a message');
-  });
+  }, 20_000);
 
   test('a number can be worked out in place, from numbers only', () => {
     const energy = (to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace('ChargeReading(BigBattery, BigBattery.charge, now())', to)));

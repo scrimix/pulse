@@ -112,8 +112,8 @@ describe('a loop through a range', () => {
     expect(r.errors).toEqual([]);
     expect(r.run.model.scenario.stories.map((s) => s.name)).toEqual(['Measured[12:15]', 'Measured[12:30]', 'Measured[12:45]', 'After']);
     expect(r.said).toEqual([
-      '12:30 Planner -> Tick(12:15, Quarter(12:15).end = 12h 30min) -> Site', '12:45 Planner -> Tick(12:30, Quarter(12:30).end = 12h 45min) -> Site',
-      '12:45 + 1s Planner -> Tick(13:00, 13:15) -> Site', '13:00 Planner -> Tick(12:45, Quarter(12:45).end = 13h) -> Site',
+      '12:30 Planner -> Tick(12:15, Quarter(12:15).end = 12:30) -> Site', '12:45 Planner -> Tick(12:30, Quarter(12:30).end = 12:45) -> Site',
+      '12:45 + 1s Planner -> Tick(13:00, 13:15) -> Site', '13:00 Planner -> Tick(12:45, Quarter(12:45).end = 13:00) -> Site',
     ]);
   });
 

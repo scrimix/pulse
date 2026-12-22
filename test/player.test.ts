@@ -234,7 +234,7 @@ describe('views for any model', () => {
       // The provider makes the payment right after that, a step of its own, from what Checkout told it.
       const made = played.events.find((e) => e.born?.name === 'AnnPayment')!;
       renderStories(played, svg as unknown as SVGSVGElement, made.time, [], made.index);
-      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from HoldMoneytotal180 EURuntil10h 31min 7s$/);
+      expect(text(svg.innerHTML).split('new Payment').at(-1)).toMatch(/^ AnnPayment from HoldMoneytotal180 EURuntil10:31 \+ 7s$/);
       expect(svg.innerHTML).not.toContain('marker-end'); // nothing is sent
       expect(svg.innerHTML).toMatch(/data-module="PaymentProvider"><rect[^>]*stroke="#3fd0c9"/);
       // Nor does it look as if the provider answered with all it has on record: an id is all that is sent.

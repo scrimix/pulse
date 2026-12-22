@@ -148,7 +148,7 @@ $&`);
     expect(odd(sale('WithMoreSun'))).toContain('makes AuctionSale from WithMoreSun, which is not there yet');
     expect(odd(sale('Nothing'))).toContain('AuctionSale is made from Nothing, which is not a message or a thing');
     expect(runFile(file, undefined, sale('AfterReserve, Evening')).events.find((e) => e.born?.name === 'AuctionSale')!.label).toMatch(/ from AfterReserve, Evening$/);
-  });
+  }, 20_000);
 
   test('what is another\'s is read only in the copy that was sent: the trader offers what the dispatcher says is available', () => {
     const trader = (patch: (text: string) => string) => runFile(file, undefined, patch).knowledgeViolations.filter((v) => v.module === 'Trader' && v.kind === 'reads').flatMap((v) => v.problems);

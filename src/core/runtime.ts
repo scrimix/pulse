@@ -346,13 +346,15 @@ class Runtime {
   private readonly unwritten = new Set<string>();
   /** A loop is going round. */
   private looping = false;
-  /** What a calculated field read when it was last worked out (`id.field`), whether it reads time, and the count of writes and things then. */
-  private readonly worked = new Map<string, Reading & { at: number; size: number; time: number }>();
+  /** What a calculated field or a constraint read when it was last worked out (`id.field`): whether it reads what changes in a mode. */
+  private readonly worked = new Map<string, Reading>();
   /** When each `id.field` was last written, by the count of writes. */
   private readonly writtenAt = new Map<string, number>();
   private writeCount = 0;
   /** How many things there were when calculate() last gave each its fields. */
   private calculatedSize = -1;
+  /** The state the calculated fields were last worked out for. */
+  private calculatedAt?: { state: Map<string, Entity>; writes: number; time: number; size: number; views: number };
   /** What the formula being worked out reads. */
   private reading: Reading | undefined;
   /** For each state that changes at a rate (`id.field`): the rate its line was drawn with, and what that read. */
@@ -918,6 +920,8 @@ class Runtime {
       let was = this.showField(name, field, before[field] ?? null);
       // The same things, other copies: say what is in them.
       if ((holdsCopy(now[field]) || holdsCopy(before[field])) && (text === was || text.endsWith(` = ${was}`))) [text, was] = [this.showCopies(name, field, now[field] ?? null), this.showCopies(name, field, before[field] ?? null)];
+      // Different values that show the same, `6 MWh, was 6 MWh`: with more places until they do not.
+      for (let places = 4; text === was && places <= 9; places++) [text, was] = [this.showField(name, field, now[field] ?? null, places), this.showField(name, field, before[field] ?? null, places)];
       return { name: field, text, was };
     });
     event.changed = { name, kind, from, fields };
@@ -1339,6 +1343,10 @@ class Runtime {
   private calculate(): void {
     const fields = this.calculatedFields ??= [...this.model.kinds.values()].flatMap((kind) => kind.fields.filter(isCalculated).map((field) => ({ kind: kind.name, field })));
     if (!fields.length) return;
+    // Nothing written, nothing new, the same moment and step: the same state, so the same values. Not while the start is
+    // set up, which fills fields in place.
+    const unchanged = this.starting ? undefined : this.calculatedAt;
+    if (unchanged && unchanged.state === this.state && unchanged.writes === this.writeCount && unchanged.time === this.now && unchanged.size === this.state.size && unchanged.views === this.views.length) return;
     // One that cannot be worked out yet is none, not missing: `if metered == none then …` can ask.
     if (this.state.size !== this.calculatedSize) {
       for (const { kind, field } of fields) for (const [id, entity] of this.state) {
@@ -1348,22 +1356,23 @@ class Runtime {
     const before = new Map<string, Entity>();
     const written = this.current!.writes.length;
     const logged = this.writeLog.length;
+    // Every one is worked out; after that, again only those that read what was written after them.
+    const workedAt = new Map<string, number>();
     for (let round = 0; ; round++) {
       const seen = this.current!.writes.length;
       for (const { kind, field } of fields) for (const entity of [...this.state.values()]) {
         if (entity.kind !== kind) continue;
-        // Worked out again only when something it read has changed since, a thing came into being, or the moment moved for one that reads time.
         const key = `${entity.id}.${field.name}`;
-        const known = this.starting ? undefined : this.worked.get(key);
-        if (known && known.size === this.state.size && (!known.timed || known.time === this.now) && [...known.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= known.at)) continue;
+        const at = workedAt.get(key);
+        if (at !== undefined && [...this.worked.get(key)!.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= at)) continue;
+        workedAt.set(key, this.writeCount);
         const outer = this.reading;
         const reading: Reading = { reads: new Set<string>(), timed: false };
         this.reading = reading;
-        const at = this.writeCount;
         const value = this.workOut(field.init!, entity.id);
         this.reading = outer;
         if (outer) { reading.reads.forEach((read) => outer.reads.add(read)); outer.timed ||= reading.timed; outer.flowing ||= reading.flowing; outer.curved ||= reading.curved; }
-        this.worked.set(key, { ...reading, at, size: this.state.size, time: this.now });
+        this.worked.set(key, reading);
         if (!before.has(entity.id)) before.set(entity.id, this.state.get(entity.id)!);
         this.write(entity.id, field.name, value);
       }
@@ -1371,6 +1380,7 @@ class Runtime {
       if (round > fields.length * this.state.size) throw new EvalError(`${fields.map((f) => `${f.kind}.${f.field.name}`).join(', ')}: calculated from each other without end`);
     }
     this.calculatedSize = this.state.size;
+    this.calculatedAt = { state: this.state, writes: this.writeCount, time: this.now, size: this.state.size, views: this.views.length };
     // Only the outcome is recorded, not the rounds.
     const changed = new Map(this.current!.writes.splice(written).map((w) => [`${w.entity}.${w.field}`, w]));
     this.writeLog.splice(logged);
@@ -1995,13 +2005,9 @@ class Runtime {
   private checkConstraints(): void {
     const env = this.latest();
     for (const constraint of this.model.constraints) {
-      // Nothing it reads has changed, and it does not read time: it holds or fails as before.
       const key = `constraint ${constraint.name}`;
-      const known = this.worked.get(key);
-      if (known && known.size === this.state.size && (!known.timed || known.time === env.view.time) && [...known.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= known.at)) continue;
       const reading: Reading = { reads: new Set<string>(), timed: false };
       this.reading = reading;
-      const at = this.writeCount;
       const breaches = new Map<string, string>();
       try {
         const f = constraint.formula;
@@ -2015,7 +2021,7 @@ class Runtime {
         breaches.set('error', `cannot evaluate: ${(error as Error).message}`);
       }
       this.reading = undefined;
-      this.worked.set(key, { ...reading, at, size: this.state.size, time: env.view.time });
+      this.worked.set(key, reading);
       const moment: Moment = { moment: env.view.index, time: env.view.time };
       for (const [key, detail] of breaches) {
         const id = `${constraint.name}/${key}`;
@@ -2038,8 +2044,8 @@ class Runtime {
   }
 
   /** A value with the unit of the field it is in. */
-  private showField(id: string, field: string, v: Value): string {
-    return showField(this.model, this.state.get(id)?.kind, field, v);
+  private showField(id: string, field: string, v: Value, places?: number): string {
+    return showField(this.model, this.state.get(id)?.kind, field, v, places);
   }
 
   /** What an expression gives, in its unit; a plain 0 or nothing known about it takes that of `beside`. */
