@@ -88,6 +88,7 @@ export interface Violation {
 
 /** Which things a value names: a copy is compared as the thing it is a copy of. */
 const which = (v: Value): Value => (Array.isArray(v) ? v.map(which) : isCopy(v) ? ref(v.ref) : v);
+const holdsCopy = (v: Value | undefined): boolean => isCopy(v) || (Array.isArray(v) && v.some(holdsCopy));
 
 export interface KnowledgeViolation {
   module: string;
@@ -897,7 +898,7 @@ class Runtime {
       let text = said ? this.workedOut(name, said) : this.showField(name, field, now[field] ?? null);
       let was = this.showField(name, field, before[field] ?? null);
       // The same things, other copies: say what is in them.
-      if (text.endsWith(was)) [text, was] = [this.showCopies(now[field] ?? null), this.showCopies(before[field] ?? null)];
+      if ((holdsCopy(now[field]) || holdsCopy(before[field])) && (text === was || text.endsWith(` = ${was}`))) [text, was] = [this.showCopies(name, field, now[field] ?? null), this.showCopies(name, field, before[field] ?? null)];
       return { name: field, text, was };
     });
     event.changed = { name, kind, from, fields };
@@ -945,8 +946,10 @@ class Runtime {
   }
 
   /** A copy with what it says: `Lamp { description: a desk lamp, price: 95 EUR }`. */
-  private showCopies(v: Value): string {
-    if (Array.isArray(v)) return `[${v.map((item) => this.showCopies(item)).join(', ')}]`;
+  private showCopies(id: string, field: string, v: Value): string {
+    // Only copies are shown by what is in them; anything else in the unit of its field.
+    if (!holdsCopy(v)) return this.showField(id, field, v);
+    if (Array.isArray(v)) return `[${v.map((item) => (isCopy(item) ? this.showCopies(id, field, item) : show(item))).join(', ')}]`;
     if (!isCopy(v)) return show(v);
     const kind = this.state.get(v.ref)?.kind ?? '';
     const fields = (this.model.kinds.get(kind)?.fields ?? []).filter((f) => !f.lifecycle && !isCalculated(f) && f.name in v.copy);
