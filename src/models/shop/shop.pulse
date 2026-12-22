@@ -13,9 +13,9 @@ system Shop {
 
     message AddProduct { price: EUR; description: Text; }
     message ChangeProduct { product: id Product; price: EUR; description: Text; }
-    message ShowProducts { products: list of Product; }
+    message ShowProducts { products: List<Product>; }
     // How are these now? Answered with ShowProducts.
-    message AskForProducts { products: list of id Product; }
+    message AskForProducts { products: List<id Product>; }
   }
 
   // What a customer picks and orders, and what the shop promises.
@@ -25,7 +25,7 @@ system Shop {
     entity Customer;
     // The customer's: each product as it was shown.
     entity Cart {
-      items: list of Product;
+      items: List<Product>;
       total: EUR = sum(x in items: x.price);
     }
     entity Order {
@@ -106,7 +106,7 @@ system Shop {
     }
     // Items held for somebody, then packed and handed over.
     entity Packing {
-      items: list of id Product;
+      items: List<id Product>;
       // Not confirmed by then, the items are for sale again.
       state heldUntil: Time = now() + 30min;
       address: Text?;
@@ -128,10 +128,10 @@ system Shop {
     message SupplyDelivered { product: id Product; quantity: Number; }
     message ShowStock { product: id Product; availability: Availability; }
 
-    message HoldItems { items: list of id Product; }
+    message HoldItems { items: List<id Product>; }
     message ItemsHeld { packing: id Packing; until: Time; }
     // Not all of them are there, so nothing is held.
-    message SoldOut { items: list of id Product; }
+    message SoldOut { items: List<id Product>; }
     message HoldExpired { packing: id Packing; }
 
     message PackItems { packing: id Packing; address: Text; }

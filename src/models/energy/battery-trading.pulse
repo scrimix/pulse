@@ -95,7 +95,7 @@ system BatteryTrading {
     // What should go out through the connection, as it was planned when it was made. The last one counts.
     entity Schedule {
       start: Time;
-      power: list of MW;
+      power: List<MW>;
       output: MW = power[floor((now() - start) / 15min)];
     }
 
@@ -118,7 +118,7 @@ system BatteryTrading {
 
   // How much the sun is expected to give; each forecast is better than the last.
   knowledge Sun {
-    entity Forecast { power: list of MW; }
+    entity Forecast { power: List<MW>; }
 
     message SolarForecast { forecast: Forecast; }
   }
@@ -139,25 +139,25 @@ system BatteryTrading {
       // What the contract allows through the cable.
       limit: MW;
       // As last forecast.
-      sun: list of MW;
-      sold: list of MW;
-      orders: list of ReserveOrder;
-      calls: list of Activation;
+      sun: List<MW>;
+      sold: List<MW>;
+      orders: List<ReserveOrder>;
+      calls: List<Activation>;
       // Sun the battery is still to store before the evening.
-      charging: list of Charging;
+      charging: List<Charging>;
       // Reserve that was ordered and not taken back.
-      reserved: list of MW = map(
+      reserved: List<MW> = map(
         q: Quarter in evening:
           sum(o in orders where q in o.offer.period: o.offer.power)
           - sum(x in Outage where x.start <= q.start: x.power)
       );
       // What is sold, and what is called.
-      output: list of MW =
+      output: List<MW> =
         map(q: Quarter, i in evening: sold[i] + sum(a in calls where a.quarter == q: a.power));
       // What sun and battery can give, at most what the cable carries, less what is sold and reserved.
-      available: list of MW = map(s, i in sold: min(limit, sun[i] + canGive) - s - reserved[i]);
+      available: List<MW> = map(s, i in sold: min(limit, sun[i] + canGive) - s - reserved[i]);
       // In the battery at the end of each quarter, if the sun is as forecast and all reserve is called.
-      chargeLeft: list of MWh = map(
+      chargeLeft: List<MWh> = map(
         s,
         i in sold:
           charge
@@ -178,7 +178,7 @@ system BatteryTrading {
     // As it was when it was worked out; the last one counts.
     entity Availability {
       // In each quarter.
-      power: list of MW;
+      power: List<MW>;
       // For the whole evening.
       energy: MWh;
     }
@@ -190,7 +190,7 @@ system BatteryTrading {
   // What a company tells the grid balancer that it has sold.
   knowledge BalancePlans {
     // Everything sold by then, for each quarter. The last one counts.
-    entity BalancePlan { power: list of MW; }
+    entity BalancePlan { power: List<MW>; }
 
     message SubmitPlan { plan: BalancePlan; }
   }
@@ -202,8 +202,8 @@ system BatteryTrading {
     entity Sale {
       market: Market;
       // What the trader chose to offer.
-      power: list of MW;
-      price: list of EUR / MWh;
+      power: List<MW>;
+      price: List<EUR / MWh>;
       status: lifecycle;
       income: EUR = sum(p, i in power: p * price[i] * 15min);
     }
@@ -215,10 +215,10 @@ system BatteryTrading {
       sold: MW = sum(s in Sale where s.status == Made: s.power[number]);
     }
     // The prices of the day-ahead auction.
-    entity AuctionResult { price: list of EUR / MWh; }
+    entity AuctionResult { price: List<EUR / MWh>; }
 
     message OfferSale { sale: Sale; }
-    message SaleMade { sale: id Sale; price: list of EUR / MWh; }
+    message SaleMade { sale: id Sale; price: List<EUR / MWh>; }
     // The auction's prices, for everybody.
     message PricesPublished { result: AuctionResult; }
   }
@@ -255,9 +255,9 @@ system BatteryTrading {
     entity DeliveryLog {
       meter: id Meter;
       plan: BalancePlan?;
-      outages: list of Outage;
+      outages: List<Outage>;
       // The meter's count at the start of the evening and at the end of each quarter.
-      registers: list of MWh;
+      registers: List<MWh>;
     }
     // The balancer's check of each quarter.
     entity Delivery[quarter: Quarter] {
@@ -288,8 +288,8 @@ system BatteryTrading {
     // For each quarter.
     entity DeliveryReport {
       order: ReserveOrder;
-      missing: list of MWh;
-      reserveMissing: list of MW * h;
+      missing: List<MWh>;
+      reserveMissing: List<MW * h>;
     }
 
     message EveningIsChecked { report: DeliveryReport; }
@@ -302,8 +302,8 @@ system BatteryTrading {
     // Sold energy that is missing costs the imbalance price. Reserve that was not there is not paid, and costs a penalty, called or not.
     entity Settlement {
       report: DeliveryReport;
-      dayAheadPrice: list of EUR / MWh;
-      imbalancePrice: list of EUR / MWh;
+      dayAheadPrice: List<EUR / MWh>;
+      imbalancePrice: List<EUR / MWh>;
       imbalanceCost: EUR = sum(m, i in report.missing: m * imbalancePrice[i]);
       reserveMissing: MW * h = sum(report.reserveMissing);
       reservePaid: EUR =

@@ -5,6 +5,7 @@ import { base } from './helpers';
 import { formatRun } from '../src/core/report';
 import { simulate } from '../src/core/runtime';
 import { formatPulse } from '../src/language/format';
+import { parseSystem } from '../src/language/parser';
 
 /** A battery that is told what to do, with more fields, constraints and story lines. */
 const battery = ({ fields = '', more = '', given = '', lines = '' } = {}) => {
@@ -39,7 +40,7 @@ const worksOut = (type: string, formula: string) => {
 
 describe('units', () => {
   test('a number is written in the unit of its field, or with its own', () => {
-    const at = (given: string) => base(simulate(battery({ fields: 'left: MWh; all: list of MWh;', given })).views.at(-1)!.state.get('Big')!.fields);
+    const at = (given: string) => base(simulate(battery({ fields: 'left: MWh; all: List<MWh>;', given })).views.at(-1)!.state.get('Big')!.fields);
     expect(at('left: 2; all: [1, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 2 MWh; all: [1 MWh, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 4 MW * 30min;')).toMatchObject({ left: 7200 });
@@ -51,7 +52,7 @@ describe('units', () => {
     expect(worksOut('EUR', 'capacity * price')).toBe('600 EUR');
     expect(worksOut('EUR', 'capacity * 25 EUR / MWh')).toBe('150 EUR');
     expect(worksOut('Number', 'capacity / 1 MWh')).toBe('6');
-    expect(worksOut('list of MW', '[1, 2]')).toBe('[1, 2] MW');
+    expect(worksOut('List<MW>', '[1, 2]')).toBe('[1, 2] MW');
     expect(worksOut('MW', 'if worn > 1 then 2 else power')).toBe('2 MW');
     expect(worksOut('Time', 'readAt + 90min')).toBe('1d + 3:30');
     expect(worksOut('Time', 'readAt - 2h')).toBe('1d + 0:00');
@@ -147,9 +148,18 @@ describe('units', () => {
     expect(staticProblems({ fields: 'note: symbol;' })).toEqual(['is symbol, which is not defined']);
   });
 
-  test('a list says `of` what it is', () => {
-    expect(staticProblems({ fields: 'all: list of MWh;' })).toEqual([]);
-    expect(() => battery({ fields: 'all: list MWh;' })).toThrow('a list says what is in it: "list of MWh"');
+  test('a container says in brackets what is in it, and `?` belongs to what it follows', () => {
+    expect(staticProblems({ fields: 'all: List<MWh>; some: List<MWh?>?; by: Dict<Number, List<EUR / MWh>>; limit: Range<MWh>?;' })).toEqual([]);
+    const field = (type: string) => (parseSystem(`system S { entity A { x: ${type}; } }`).decls[0] as { fields: { type: unknown }[] }).fields[0].type;
+    expect(field('List<MWh?>')).toEqual({ t: 'list', of: { t: 'optional', of: { t: 'named', name: 'MWh' } } });
+    expect(field('List<MWh>?')).toEqual({ t: 'optional', of: { t: 'list', of: { t: 'named', name: 'MWh' } } });
+    expect(field('Dict<Quarter, MW>')).toEqual({ t: 'dict', key: { t: 'named', name: 'Quarter' }, value: { t: 'named', name: 'MW' } });
+    expect(() => battery({ fields: 'all: list of MWh;' })).toThrow('a container is written with what is in it in brackets: List<MWh>');
+    expect(() => battery({ fields: 'all: range of MWh;' })).toThrow('Range<MWh>');
+    expect(() => battery({ fields: 'at: map Quarter to MWh;' })).toThrow('Dict<Part, Location>');
+    const formatted = formatPulse('system S { entity A { x: List< EUR/MWh ? > ?; y: Dict<Quarter,List<MW>>; } }');
+    expect(formatted).toContain('x: List<EUR / MWh?>?;');
+    expect(formatted).toContain('y: Dict<Quarter, List<MW>>;');
   });
 
   test('a named value names a field of the message, once, and leaves no field out', () => {
@@ -175,7 +185,7 @@ describe('units', () => {
 
   test('the report shows units, and formatting keeps them', () => {
     expect(formatRun(simulate(battery({ lines: 'A -> Reading(Big, Big.capacity, now()) -> B' })))).toContain('Reading(Big, Big.capacity = 6 MWh, now())');
-    const source = 'system X {\n  unit MWh = MW * h;\n  type T { price: list of EUR / MWh; left: MWh = 25 MWh + 15min * x; }\n}\n';
+    const source = 'system X {\n  unit MWh = MW * h;\n  type T { price: List<EUR / MWh>; left: MWh = 25 MWh + 15min * x; }\n}\n';
     expect(formatPulse(source)).toBe(source);
   });
 });

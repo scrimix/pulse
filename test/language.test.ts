@@ -151,7 +151,7 @@ test('VS Code shows the colours of the player', () => {
 
 test('a formula can name an item and its place in the list', () => {
   const at = (formula: string) => {
-    const system = `system S { knowledge K { entity E { a: list of Number; b: list of Number; out: list of Number = ${formula}; } } constraint Small { kind: quality; formula { forall x, i in first(map(e in E: e.a)): x < 3 } } }`;
+    const system = `system S { knowledge K { entity E { a: List<Number>; b: List<Number>; out: List<Number> = ${formula}; } } constraint Small { kind: quality; formula { forall x, i in first(map(e in E: e.a)): x < 3 } } }`;
     const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 1s; E One { a: [1, 2, 3]; b: [10, 20, 30]; } } }' } }));
     expect(run.model.problems).toEqual([]);
     return { x: run.views.at(-1)!.state.get('One')!.fields.out, violated: run.violations.map((v) => v.key) };

@@ -22,13 +22,13 @@ system Shop {
     entity Customer;
     entity Cart {
       customer: Customer;
-      items: list of Product;
+      items: List<Product>;
     }
     entity Order {
       cart: Cart;
       // Where this order goes.
       address: Text;
-      items: list of Product = cart.items;
+      items: List<Product> = cart.items;
       total: Number = sum(x in items: x.price);
       status: lifecycle;
     }
@@ -76,7 +76,7 @@ system Shop {
     entity Stock {
       product: id Product;
       // One entry per delivery.
-      supplied: list of Number;
+      supplied: List<Number>;
       // Held while the customer pays.
       reserved: Number = sum(
           s in StockShare where s.status == Reserved: count(x in s.order.items where x == product)

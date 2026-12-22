@@ -22,7 +22,7 @@ describe('a message field named like a field of the thing it carries', () => {
   test('is no claim about that thing, whole, by id or in a list', () => {
     expect(play('version: Number;', 'version: Doc;', `${two} Writer -> Send(D2) -> Reader`)).toEqual([]);
     expect(play('version: Number;', 'version: id Doc;', `${two} Writer -> Send(D2) -> Reader`)).toEqual([]);
-    expect(play('version: Number;', 'version: list of Doc;', `${two} Writer -> Send([D1, D2]) -> Reader`)).toEqual([]);
+    expect(play('version: Number;', 'version: List<Doc>;', `${two} Writer -> Send([D1, D2]) -> Reader`)).toEqual([]);
   });
 
   test('nor about another thing in the message', () => {

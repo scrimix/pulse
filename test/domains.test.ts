@@ -528,7 +528,7 @@ $&`)
 
   test('an id says only which one: nothing is worked out from what is behind it', () => {
     const found = (from: string, to: string) => ann((s) => s.replace(from, to)).model.problems.map((f) => `${f.subject} ${f.detail}`);
-    expect(found('items: list of Product;', 'items: list of id Product;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
+    expect(found('items: List<Product>;', 'items: List<id Product>;')).toEqual(['Cart.total x.price: x says only which Product it is (id), not its price: hold a copy, or ask its owner']);
     expect(found('cart: Cart;\n', 'cart: id Cart;\n')).toEqual([
       'Order.total cart.total: cart says only which Cart it is (id), not its total: hold a copy, or ask its owner',
       ...[6, 8].map((line) => `Order, line 41, in PrepareOrder, scenes.pulse line ${line} AnnOrder.cart.items: AnnOrder.cart says only which Cart it is (id), not its items: hold a copy, or ask its owner`),

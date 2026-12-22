@@ -83,7 +83,7 @@ describe('what is wrong with a key', () => {
 
   test('in the system', () => {
     const none = 'wait 1s;';
-    expect(errors(none, (s) => s.replace('slot: Number]', 'slot: list of Number]'))).toContain('slot cannot be in a key: a key is a thing, a choice, a Number, a Text, a Time or a type with a split');
+    expect(errors(none, (s) => s.replace('slot: Number]', 'slot: List<Number>]'))).toContain('slot cannot be in a key: a key is a thing, a choice, a Number, a Text, a Time or a type with a split');
     expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c.battery] != none'))).toContain('Command[c.battery]: the key of Command is battery, slot');
     expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c, c.slot] != none'))).toContain('Command[c, c.slot]: Command.battery is a Battery; c is a Command');
     expect(() => play('', (s) => s.replace('power: MW;\n    }', 'power: MW; slot: Number;\n    }'))).toThrow(/slot is already in the key of Command/);

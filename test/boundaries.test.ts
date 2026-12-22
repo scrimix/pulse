@@ -5,7 +5,7 @@ import { besides } from '../src/player/models';
 import { modelFiles } from './helpers';
 
 const products = 'knowledge Products { entity Product { price: Number; } message Priced { product: id Product; } }';
-const orders = (knows = 'knows: Products;') => `knowledge Orders { ${knows} entity Cart { items: list of Product; } entity Order { cart: Cart; } }`;
+const orders = (knows = 'knows: Products;') => `knowledge Orders { ${knows} entity Cart { items: List<Product>; } entity Order { cart: Cart; } }`;
 const found = (...blocks: string[]) => compile({
   scenarioFile: 's.pulse',
   files: { 'x.pulse': `system X { ${blocks.join('\n')} }`, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 1s; } }' },

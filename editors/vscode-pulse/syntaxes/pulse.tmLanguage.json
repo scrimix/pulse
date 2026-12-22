@@ -288,7 +288,7 @@
         },
         {
           "name": "storage.type.builtin.pulse",
-          "match": "\\b(list\\s+of|list|map|lifecycle)\\b"
+          "match": "\\b(List|Dict|Range|lifecycle)\\b"
         }
       ]
     },

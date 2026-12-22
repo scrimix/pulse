@@ -91,7 +91,7 @@ test('power goes toward the setpoint as fast as the battery can, and no further 
 });
 
 const limited = `state charge: MWh;
-      limit: range of MWh;
+      limit: Range<MWh>;
       action hold(p: MW) { setpoint = p; power = p; }
       mode Running every dt { charge -= power * dt; }
       mode LimitReached;

@@ -117,7 +117,7 @@ system FamilyDoctor {
       Valid -> Withdrawn on WithdrawPrescription;
     }
     // Drugs that are dangerous together.
-    entity Interaction { drugs: list of id Drug; }
+    entity Interaction { drugs: List<id Drug>; }
     // What a pharmacy sold, with or without a prescription.
     entity Purchase {
       patient: id Patient;
@@ -134,7 +134,7 @@ system FamilyDoctor {
     message AskForDrug { patient: id Patient; drug: id Drug; }
     // By the patient's id code: what can still be bought.
     message AskForPrescriptions { patient: id Patient; }
-    message ShowPrescriptions { prescriptions: list of Prescription; }
+    message ShowPrescriptions { prescriptions: List<Prescription>; }
     message SellDrug { purchase: id Purchase; }
     message PrescriptionUsed { prescription: id Prescription; }
   }

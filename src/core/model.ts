@@ -420,7 +420,7 @@ export function idsIn(type: TypeRef): string[] {
   switch (type.t) {
     case 'id': return [type.of];
     case 'list': case 'optional': return idsIn(type.of);
-    case 'map': return [...idsIn(type.key), ...idsIn(type.value)];
+    case 'dict': return [...idsIn(type.key), ...idsIn(type.value)];
     case 'tuple': return type.items.flatMap(idsIn);
     default: return [];
   }
@@ -551,7 +551,7 @@ export function isSubtype(model: Model, kind: string, type: string): boolean {
 function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Set<string>()): Set<string> {
   switch (type.t) {
     case 'optional': case 'list': case 'range': return typeNames(model, type.of, into, seen);
-    case 'map': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
+    case 'dict': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
     case 'word': case 'id': case 'unit': return into;
     case 'named': {

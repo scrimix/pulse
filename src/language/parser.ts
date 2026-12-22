@@ -489,18 +489,17 @@ class Parser {
 
   private type(): TypeRef {
     let type: TypeRef;
-    if (this.isW('range') && this.peek()?.text === 'of') {
+    const container = ['List', 'Dict', 'Range'].find((name) => this.isW(name) && this.peek()?.text === '<');
+    const old = this.isW('list') && this.peek()?.text === 'of' ? 'List' : this.isW('map') ? 'Dict' : this.isW('range') && this.peek()?.text === 'of' ? 'Range' : undefined;
+    if (old) this.fail(`a container is written with what is in it in brackets: ${old === 'Dict' ? 'Dict<Part, Location>' : `${old}<MWh>`}`);
+    if (container) {
       this.i += 2;
-      type = { t: 'range', of: this.type() };
-    }
-    else if (this.optW('list')) {
-      if (!this.optW('of')) this.fail(`a list says what is in it: "list of ${this.current?.text ?? 'Product'}"`);
-      type = { t: 'list', of: this.type() };
-    }
-    else if (this.optW('map')) {
-      const key = this.type();
-      this.word('to');
-      type = { t: 'map', key, value: this.type() };
+      const of = this.type();
+      if (container === 'Dict') {
+        this.punct(',');
+        type = { t: 'dict', key: of, value: this.type() };
+      } else type = { t: container === 'List' ? 'list' : 'range', of };
+      this.punct('>');
     } else if (this.isW('id') && this.peek()?.kind === 'name') {
       this.i++;
       type = { t: 'id', of: this.ident() };

@@ -40,11 +40,11 @@ export type TypeRef =
   | { t: 'named'; name: string }
   | { t: 'optional'; of: TypeRef }
   | { t: 'list'; of: TypeRef }
-  | { t: 'map'; key: TypeRef; value: TypeRef }
+  | { t: 'dict'; key: TypeRef; value: TypeRef }
   | { t: 'tuple'; items: TypeRef[] }
   /** `id Order`: which order, without what is in it. */
   | { t: 'id'; of: string }
-  /** `range of MWh`: from one value to another, both in it (`limit.min`, `limit.max`). */
+  /** `Range<MWh>`: from one value to another, both in it (`limit.min`, `limit.max`). */
   | { t: 'range'; of: TypeRef }
   /** `EUR / MWh`: worked out from units. One unit on its own is `named`. */
   | { t: 'unit'; times: string[]; per: string[] }
@@ -81,7 +81,7 @@ export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at:
 /** `key` marks the field that identifies a record type's values (a spec's article number). */
 /**
  * `replica of e`: the field is a module's copy of a world value. For a map field, each entry's value
- * copies `e` with `key` bound to the entry's key (`state at: map Part to Location replica of key.location`).
+ * copies `e` with `key` bound to the entry's key (`state at: Dict<Part, Location> replica of key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, worked out by the owner over what its thing holds. */
 export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`, from its `mode` declarations. */ modes?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; at: SourceLocation }

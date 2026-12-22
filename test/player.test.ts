@@ -302,14 +302,14 @@ test('the scene in the help is played by both stories, and the README has the sa
     knowledge Goods { entity Product; }
     knowledge Holding {
       knows: Goods;
-      entity Packing { items: list of Product; }
-      message HoldItems { items: list of Product; }
+      entity Packing { items: List<Product>; }
+      message HoldItems { items: List<Product>; }
       message ItemsHeld { packing: id Packing; }
     }
     knowledge Orders {
       knows: Goods;
       entity Customer;
-      entity Cart { items: list of Product; }
+      entity Cart { items: List<Product>; }
       entity Order { cart: Cart; }
       message PlaceOrder { cart: Cart; }
     }

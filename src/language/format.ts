@@ -48,8 +48,29 @@ export function formatPulse(source: string, width = formatWidth): string {
     const at = (error as { at?: { line: number; column: number } }).at ?? { line: 1, column: 1 };
     throw new PulseFormatError((error as Error).message.replace(/^.*?:\d+:\d+: /, ''), at.line, at.column);
   }
-  const items = new Structure(tokens).file();
+  const items = new Structure(containers(tokens)).file();
   return render(itemsDoc(items, hardline), width).trimEnd() + '\n';
+}
+
+/** `List<EUR / MWh?>`, `Dict<Part, Location>`: one piece, so that its brackets are not read as `<` and `>`. */
+function containers(tokens: Tok[]): Tok[] {
+  const out: Tok[] = [];
+  for (let k = 0; k < tokens.length; k++) {
+    const token = tokens[k];
+    if (!(token.kind === 'name' && ['List', 'Dict', 'Range'].includes(token.text) && isPunct(tokens[k + 1], '<'))) { out.push(token); continue; }
+    let text = token.text;
+    let depth = 0;
+    for (k++; k < tokens.length; k++) {
+      const t = tokens[k];
+      if (t.kind === 'comment') break;
+      const tight = ['<', '>', ',', '?'].includes(t.text) || /[< ]$/.test(text);
+      text += `${tight ? '' : ' '}${t.text}${t.text === ',' ? ' ' : ''}`;
+      if (isPunct(t, '<')) depth++;
+      if (isPunct(t, '>') && --depth === 0) break;
+    }
+    out.push({ ...token, text });
+  }
+  return out;
 }
 
 /** Non-whitespace token texts, for checking that formatting preserved the program. */

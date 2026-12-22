@@ -138,7 +138,7 @@ test('a device says only when a line of a story happens: what no story has, or a
 
 test('a part of a list: from one place until another, either end open, and below zero from the end', () => {
   const sums = (formula: string) => play(`state sum: Number = 0;
-      state power: list of Number = [1, 2, 3, 4, 5];
+      state power: List<Number> = [1, 2, 3, 4, 5];
       every 1min { sum = sum(${formula}); }`, '', '', '0s').views.at(-1)!.state.get('Bess')!.fields.sum;
   expect(['power[1..3]', 'power[..2]', 'power[3..]', 'power[-2..]', 'power[-10..2]', 'power[4..9]', 'power[2..2]'].map(sums)).toEqual([5, 3, 9, 9, 3, 5, 0]);
   expect(formatPulse('x = power[ 1 .. 3 ] + a[-60 ..] + b[..i + 1];\n')).toBe('x = power[1..3] + a[-60..] + b[..i + 1];\n');

@@ -124,7 +124,7 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   if (!type) return undefined;
   if (type.t === 'optional') return known(model, type.of);
   if (type.t === 'list') return { list: known(model, type.of) };
-  if (type.t === 'map') return { map: known(model, type.value) };
+  if (type.t === 'dict') return { map: known(model, type.value) };
   if (type.t === 'id') return { thing: type.of, id: true };
   if (type.t === 'range') { const of = known(model, type.of); return of && 'quantity' in of ? { span: of.quantity } : undefined; }
   const quantity = measure(model, type);
@@ -481,7 +481,7 @@ class UnitCheck {
     const { model } = this;
     const visit = (t: TypeRef): void => {
       if (t.t === 'optional' || t.t === 'list') visit(t.of);
-      if (t.t === 'map') { visit(t.key); visit(t.value); }
+      if (t.t === 'dict') { visit(t.key); visit(t.value); }
       if (t.t === 'tuple') t.items.forEach(visit);
       if (t.t === 'unit') for (const name of [...t.times, ...t.per]) if (!unitOf(model, name)) this.say(`${name} is not a unit`);
       if (t.t === 'named' && !unitOf(model, t.name) && t.name !== 'Time' && !model.units.has(t.name) && !model.types.has(t.name) && !model.kinds.has(t.name) && !otherTypes.has(t.name)) this.say(`is ${t.name}, which is not defined`);

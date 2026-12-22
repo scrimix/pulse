@@ -2109,7 +2109,7 @@ class Runtime {
           const vars = new Map<string, Value>(key === undefined ? [] : [['key', ref(key)]]);
           return this.eval(field.replicaOf!, { ...env, vars, self: entity.id, ctx: undefined });
         };
-        if (field.type.t === 'map' && isObject(value) && !isRef(value)) {
+        if (field.type.t === 'dict' && isObject(value) && !isRef(value)) {
           for (const [key, believed] of Object.entries(value)) compare(believed, world(key), key);
         } else compare(value, world());
       }
