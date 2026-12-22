@@ -1,6 +1,6 @@
-# Backlog
+# Ideas
 
-Not scheduled. Each item says what it would give and why it waits. Items marked **Decision** need the designer before they can be scheduled.
+What Pulse might do one day, not planned. Each says what it would give and why it waits. When one is taken up, it becomes a task (`tasks/`) and leaves this list. **Decision** marks one that needs the designer first.
 
 ## The canvas
 
@@ -27,7 +27,6 @@ Only if design sessions show a need; each adds constructs, and constructs are ma
 
 ## Language (from the generalization backlog in `docs/design.md`)
 
-- Module roles with many instances: in sprint 5 (`module Monitor[site: id Site]`).
 - Entity supertypes ("an access by any app").
 - Copies of numbers compared with a tolerance or a declared staleness.
 - "Layout" is a floor word; without geometry it is the installed base and its partitions.

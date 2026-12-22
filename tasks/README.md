@@ -1,31 +1,27 @@
 # Tasks
 
-The plan of work, in sprints. One file per sprint (`sprint-NN-<topic>.md`), plus `backlog.md` for work not yet scheduled.
+The plan of work: how it is written down, and the initiatives. Tasks outside an initiative are in [tasks.md](tasks.md).
 
-Each task has an id (`S1.2` = sprint 1, task 2), a status, and what it covers:
+## How work is written down
 
-- **todo**: not started.
-- **doing**: in progress.
-- **done**: finished and verified: tests, type check and format pass, and views were looked at with `pnpm shot`.
-- **dropped**: decided against, with the reason.
+- **An initiative** is a large goal, in `initiatives/`, numbered in order: what Pulse should be able to say once it is reached, why, and its tasks. A group of tasks is not an initiative by itself.
+- **A task** is one topic, by its meaning ("the world", "units and types"), not by the order the work was done in. Its heading has its status icon, its number and its name; under it, what it is, in a few lines with an example, **Why** (the problem that made it), and what is **open**. Tasks of an initiative are numbered inside it (`5.1`); others are numbered in `tasks.md`.
+- **Steps** are the smaller pieces of a task, folded under it (`<details>`), one line each with its icon. They are for whoever does the work; a reader can skip them.
+- **When it is updated**: a task's text at checkpoints (a release, a decision that changes what the task is), not after every design decision; those go to `docs/design.md`, with what was rejected. Its steps when they change. A done step is not rewritten: new work on the same thing is a new step. A dropped one stays, ❌, with the reason.
+- **A spec** is the detail of a task: the use case, the proposal, the review, the decisions. It is linked from the task.
+- **What gets written down**: what changes the language, needs the designer's decision, or takes more than one commit; and every problem discussed and not solved at once, as a task or a step, when it comes up. It is not started unless it blocks the work at hand. Small fixes need nothing.
+- **A release** is a task of its own, and ends with the designer's review.
+- When an initiative is done, it gets a short **Outcome** (what ran and passed, what was learned) and moves to `archive/`. Sprints 1 to 5 are there, as they were written.
 
-**Decision** marks a question for the designer (the human). The task does not go past it without an answer.
+**Status:** ⬜ todo · 🔨 doing · 👀 done, waiting for the designer's review · ✅ done (tests, type check and format pass, views looked at with `pnpm shot`) · ❓ a decision for the designer: no further without an answer · 💤 waits for something · ❌ dropped, with the reason.
 
-A sprint is done when every task in it is done or dropped. Its file then gets a short **Outcome**: what ran and passed, and what was learned. Significant decisions also go to `docs/design.md`.
+## Initiatives
 
-| Sprint | Topic | Status |
+| | Initiative | |
 |---|---|---|
-| [1](sprint-01-large-systems.md) | Large example systems | todo |
-| [2](sprint-02-views-for-large-systems.md) | Views for large systems (alongside sprint 1) | todo |
-| [3](sprint-03-skill.md) | The Pulse skill, written last | doing |
-| [4](sprint-04-copies-and-ids.md) | Copies and ids: no hidden live values, ownership by the maker, stale copies found | done |
-| [5](sprint-05-devices-and-instances.md) | Devices that run, commands as messages, a module per key | doing |
-| [Backlog](backlog.md) | Not scheduled | |
+| [05](initiatives/05-the-real-world-and-the-system.md) | The real world and the system: devices, the world, the furniture line | 🔨 |
+| [06](initiatives/06-language-expressivity.md) | Language expressivity: units and types, a module per key, `set` | 🔨 |
 
-## Done before the sprints
+[Tasks outside an initiative](tasks.md): the release 0.5.8, two stories at one moment, the example models, the views, the skill.
 
-- Examples from three other domains (offboarding, battery fleet, medication) and the general primitives they needed. They turned out to be single features, not systems; sprint 1 replaces them.
-- The language changed instead of bending models: delayed decisions judged when made, conditions over a kind (`$x is Kind`), unnamed `create`.
-- Framing: a run examines the designer's understanding and cannot prove correctness; knowledge ownership is a heuristic (reads outside declared knowledge are findings, not errors); "modelled world"; the human decides.
-- Player: any model; data flow, floor, state and sequence views; knowledge distribution heatmap; `pnpm shot` screenshots.
-- A first draft of the skill in `plugins/pulse` (rewritten in sprint 3).
+Ideas that are not planned: [docs/ideas.md](../docs/ideas.md).

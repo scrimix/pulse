@@ -1,0 +1,36 @@
+# Tasks outside an initiative
+
+How they are written: [README.md](README.md).
+
+### ⬜ 1 Release 0.5.8
+After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1.
+- Why: each step is reviewed before the next; the plugin is still at 0.5.7.
+- Open: the parcel-locker example in help and README got the door commands `PullOpen`, `PullTooHard`, `PushShut`, converted mechanically, wording not agreed.
+
+<details><summary>Steps</summary>
+
+- ⬜ the designer's review
+- ⬜ help, README, the skill and `AGENTS.md`: modes, transitions, the world, `List<…>` (wording agreed first) (S5.16)
+- ⬜ VS Code rebuilt (S5.17)
+- ⬜ the version
+
+</details>
+
+### ⬜ 2 Two stories at one moment that touch one field
+When one of them writes it, report it.
+- Why: their order decides the outcome, and in the real system nobody knows that order either. The run plays them in a fixed order and says nothing (S5.15).
+
+### 👀 3 Review the healthcare model
+- Why: it replaced the planned hospital example and was decided without the designer ([sprint 1](archive/sprint-01-large-systems.md), S1.4). The energy model, which replaced grid balancing (S1.5), had its choices looked at on 2026-12-22 with no problems found.
+
+### ⬜ 4 Model card payments, a large example
+- Why: a system with many parties and money in transit (a charge captured twice, a hold that outlives the order, a chargeback against a settled payment) is what Pulse is for, and no model has it ([sprint 1](archive/sprint-01-large-systems.md), S1.3).
+
+### 💤 5 Model the identity lifecycle, a large example
+- Why: access that outlives an employee is a common failure across HR, identity provider and apps ([sprint 1](archive/sprint-01-large-systems.md), S1.6). In doubt since 2026-12-14.
+
+### ⬜ 6 Make the views readable for ten modules or more
+- Why: the shop's eleven modules sit in one row with names colliding, flow labels overlap, the Knowledge tab is cut at the edge, and repeated messages bury the finding ([sprint 2](archive/sprint-02-views-for-large-systems.md), S2.1–S2.8).
+
+### 🔨 7 Try the skill in a fresh project, by a fresh session and then by another person
+- Why: only its author has tried it, and its language reference was never checked construct by construct ([sprint 3](archive/sprint-03-skill.md), S3.2, S3.5).
