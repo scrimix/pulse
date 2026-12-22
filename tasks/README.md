@@ -19,6 +19,7 @@ A sprint is done when every task in it is done or dropped. Its file then gets a 
 | [2](sprint-02-views-for-large-systems.md) | Views for large systems (alongside sprint 1) | todo |
 | [3](sprint-03-skill.md) | The Pulse skill, written last | doing |
 | [4](sprint-04-copies-and-ids.md) | Copies and ids: no hidden live values, ownership by the maker, stale copies found | done |
+| [5](sprint-05-devices-and-instances.md) | Devices that run, commands as messages, a module per key | todo |
 | [Backlog](backlog.md) | Not scheduled | |
 
 ## Done before the sprints

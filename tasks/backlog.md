@@ -27,7 +27,7 @@ Only if design sessions show a need; each adds constructs, and constructs are ma
 
 ## Language (from the generalization backlog in `docs/design.md`)
 
-- Module roles with many instances (likely needed in sprint 1).
+- Module roles with many instances: in sprint 5 (`module Monitor[site: id Site]`).
 - Entity supertypes ("an access by any app").
 - Copies of numbers compared with a tolerance or a declared staleness.
 - "Layout" is a floor word; without geometry it is the installed base and its partitions.
