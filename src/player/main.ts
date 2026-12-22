@@ -32,8 +32,6 @@ const VIEW_DOC: Record<View, string> = {
   code: 'the model as it is written · in the scenario, the line being played is marked',
 };
 
-/** How long a problem with what a module reads or is told stays up as an alert (simulated seconds). */
-const KNOWLEDGE_ALERT = 30;
 
 const $ = <T extends HTMLElement | SVGSVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const esc = (s: unknown) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -358,33 +356,12 @@ function showPlace(place: Place | undefined, openIt: boolean) {
   el?.classList.add('flash');
 }
 
-/** Alerts over the view: constraint violations while they last, knowledge violations for a while. */
-function renderAlerts() {
-  const active = run.violations.filter((v) => v.start.time <= t && v.start.moment <= now && (!v.end || v.end.time > t || v.end.moment > now));
-  const recent = run.knowledgeViolations.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
-  const transitions = badTransitions().filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
-  const stale = run.staleCopies.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
-  const decided = run.driftDecisions.filter((v) => v.event <= now && t - v.time < KNOWLEDGE_ALERT);
-  // One box for each constraint, however many things break it.
-  const broken = new Map<string, typeof active>();
-  for (const v of active) broken.set(v.constraint, [...(broken.get(v.constraint) ?? []), v]);
-  $('alerts').innerHTML = [
-    ...run.stuck.filter((v) => v.event <= now).map((v) => `<div class="alert" data-t="${v.since}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.story)}</b> waits to the end of the run<small>${esc(v.line)}</small></div>`),
-    ...[...broken].map(([name, all]) => `<div class="alert" data-t="${all[0].start.time}" data-i="${all[0].start.moment}"${tipFor(...all)}><b>⚠ ${esc(name)}</b> · ${esc(all.map((v) => v.key).join(', '))}<small>${esc(all[0].detail)}</small></div>`),
-    ...recent.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>${esc(v.module)}</b> read or wrote outside its declared knowledge<small>${esc(v.problems[0])}${v.problems.length > 1 ? ` (+${v.problems.length - 1})` : ''}</small></div>`),
-    ...decided.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.module)}</b> used a wrong copy<small>${esc(v.drifts[0])}</small></div>`),
-    ...stale.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(v.who)}</b> uses it after it changed<small>${esc(staleText(run, v.copies[0], fmt))}</small></div>`),
-    ...transitions.map((v) => `<div class="alert knowledge" data-t="${v.time}" data-i="${v.event}"${tipFor(v)}><b>⚠ ${esc(transitionText(v))}</b> bad transition<small>${esc(v.problems[0])}</small></div>`),
-  ].join('');
-}
-
 function frame() {
   ($('time') as HTMLInputElement).value = String(position);
   if (open.includes('floor')) renderLive(run, $<SVGSVGElement>('world'), t);
   if (open.includes('dataflow')) renderStories(run, $<SVGSVGElement>('dataflow'), t, focus, now, position % 1);
   if (open.includes('state')) showState();
   if (open.includes('code')) showPlayedLine();
-  renderAlerts();
   $('clock').textContent = `${t < 0 ? 'start' : fmt(t)} · ${now + 1}/${run.events.length} events`;
   for (const el of $('tab-trace').children) {
     const i = Number((el as HTMLElement).dataset.i);
@@ -645,7 +622,7 @@ document.addEventListener('click', (e) => {
   if (target && !target.closest('select')) {
     const [time, index] = [Number(target.dataset.t), target.dataset.i === undefined ? undefined : Number(target.dataset.i)];
     moveTo(positionOf(time, index), index);
-    // A marker or an alert brings its line in the trace into sight.
+    // A marker brings its line in the trace into sight.
     if (!target.closest('#tab-trace')) following = true;
     frame();
     // A problem opens the code at its line; anything else shows its line if the code is open, in whichever file.
