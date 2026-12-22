@@ -190,7 +190,7 @@ describe('stories', () => {
     expect(adds).toEqual(['Lamp is changed from AddProduct, which does not say which Product it is about: it can only make a new one']);
     expect(odd(shop('new Product Lamp by Catalog from ChangeProduct { price; description; }'))).toContain('Lamp already exists');
     expect(odd(shop('change DanCart by Dan from ChangeProduct { items: []; }'))).toContain('DanCart is changed from ChangeProduct, which does not say which Cart it is about: it can only make a new one');
-    expect(() => shop('change Lamp from ChangeProduct { price; description; }')).toThrow('say who changes it: change Lamp by …');
+    expect(staticProblems(shop('change Lamp from ChangeProduct { price; description; }'))).toContain('say who changes it: change Lamp by …');
     expect(odd(shop('change Lamp by Catalog from ChangeProduct;'))).toContain('Lamp is changed, but the line does not say what changes: { field: value; }');
     expect(() => shop(line, ['new Stock LampStock', 'Stock LampStock'])).toThrow('something new is written "new Stock LampStock …"');
     // A list gets one more entry; nothing changes without a line that says so.
@@ -247,13 +247,24 @@ describe('stories', () => {
     expect(r.staleCopies.flatMap((c) => c.copies.map((x) => `${c.who}: ${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`))).toEqual(['AnnOrder: AnnCart Chair.description a wooden chair -> a steel chair', 'AnnOrder: AnnCart Chair.price 100 -> 120']);
   });
 
-  test('a command to a device must be one of its actions, and a repeated story brings nothing into being', () => {
+  test('a command to a device is a message it has an `on` for, and a repeated story brings nothing into being', () => {
     const energy = (from: string, to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
-    const charge = 'run(-StoreSun.charging.power) -> BigBattery';
-    expect(energy(charge, 'run(-2.5, 1d + 13h) -> BigBattery')).toEqual(['run carries wanted; given 2 values']);
-    expect(energy(charge, 'run(-2.5) -> PowerExchange')).toContain('run is an action of Battery; PowerExchange is not one');
-    expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> run(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
+    const charge = 'Setpoint(-StoreSun.charging.power) -> BigBattery';
+    expect(energy(charge, 'Setpoint(-2.5, 1d + 13h) -> BigBattery')).toEqual(['Setpoint carries power; given 2 values']);
+    expect(energy(charge, 'hold(-2.5) -> BigBattery')).toContain('hold is an action of Battery: tell BigBattery a message it has an `on` for');
+    expect(energy(charge, 'Setpoint(-2.5) -> Panels')).toContain('Panels is told Setpoint and does nothing with it');
+    expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> Setpoint(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
     expect(energy('story Day1SellsReserve at 8:30', 'story Day1SellsReserve at 8:30 every 1d')).toContain('Evening would come into being again each time the story repeats');
+  });
+
+  test('an `on` names a message and an action that fit', () => {
+    const energy = (from: string, to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
+    const on = 'on Setpoint(power) => hold(power);';
+    expect(energy(on, 'on Setpoint(power, more) => hold(power);')).toEqual(['Setpoint carries power; named 2']);
+    expect(energy(on, 'on Setpoint(power) => hold(power, 1);')).toEqual(['hold takes wanted; given 2']);
+    expect(energy(on, 'on Setpoint(power) => holds(power);')).toEqual(['Battery has no action holds']);
+    expect(energy(on, `${on}\n      on Setpoint(power) => hold(0);`)).toEqual(['Battery already has an `on Setpoint`: one message starts one action']);
+    expect(energy(on, 'on Setpointt(power) => hold(power);')).toContainEqual('Setpointt is not a message');
   });
 
   test('a number can be worked out in place, from numbers only', () => {

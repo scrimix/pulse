@@ -149,7 +149,7 @@ export const startText = ({ name, field, value, was }: Model['startsWith'][numbe
 export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   const out: string[] = [];
   const { model } = run;
-  out.push(`${model.name} · scenario ${model.scenario.name} · until ${run.until}s`);
+  out.push(`${model.name} · scenario ${model.scenario.name} · ${run.begins ? `from ${run.begins}s ` : ''}until ${run.until}s`);
   if (model.scenario.doc) out.push(model.scenario.doc);
   if (model.startsWith.length) out.push('', 'Different at the start', ...model.startsWith.map((x) => `  ${startText(x)}`));
   const errors = model.problems.filter((p) => p.kind === 'error');
@@ -164,7 +164,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   }
   out.push('', 'Trace');
   for (const event of run.events) {
-    if (options.brief && (event.kind === 'action' || event.kind === 'physics')) continue;
+    if (options.brief && (event.kind === 'action' || event.kind === 'physics' || event.kind === 'loop')) continue;
     const who = (event.module ?? event.device ?? '').padEnd(15);
     out.push(`  ${time(event.time).padStart(8)}  ${event.kind.padEnd(8)} ${who} ${event.label}`);
     for (const v of run.violations.filter((x) => x.start.moment === event.index)) {

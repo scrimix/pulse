@@ -65,7 +65,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after',
-  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'for', 'do', 'by', 'located', 'carries', 'outline', 'replica', 'emit',
+  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'for', 'do', 'by', 'located', 'carries', 'outline', 'replica', 'emit', 'mode', 'transition',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -239,6 +239,9 @@ function itemsDoc(items: Item[], separator: Doc): Doc {
       ? item.token.text
       : [statementDoc(item.parts), item.trailing ? ` ${item.trailing.text}` : ''];
     if (k === 0) return doc;
+    // `} else {`: the steps of an `if` go on after the block they follow.
+    const before = items[k - 1];
+    if (item.kind === 'statement' && isName(item.parts[0] as Tok, 'else') && before.kind === 'statement' && before.parts.at(-1)?.kind === 'block' && !before.trailing) return [' ', doc];
     return item.blank && separator === hardline ? [hardline, hardline, doc] : [separator, doc];
   });
 }
@@ -401,7 +404,8 @@ function bareExpression(tokens: Tok[]): Doc {
   for (const ops of isStep ? logic : [...logic, ...arithmetic]) {
     const { pieces, operators } = operands(tokens, ops);
     if (ops[0] === '..' && pieces.length === 2) {
-      const space = apart(tokens) ? ' ' : '';
+      // An open end (`[..i + 1]`, `[-60..]`) keeps the dots on the side that is there.
+      const space = apart(tokens) && pieces.every((piece) => piece.length) ? ' ' : '';
       return [expression(pieces[0]), space, printed(operators[0]), space, expression(pieces[1])];
     }
     if (pieces.length > 1 && pieces.every((piece) => piece.length)) {
@@ -477,6 +481,8 @@ function branchDoc(tokens: Tok[]): Doc {
   const then = ownWord(tokens, start + 1, 'then');
   const condition = [prefix, start ? ' ' : '', printed(tokens[start]), ' ', indent(expression(tokens.slice(start + 1, then)))];
   if (then === tokens.length) return condition;
+  // A step: its steps are in the block that follows.
+  if (then === tokens.length - 1) return [condition, ' ', printed(tokens[then])];
   return group([condition, ' ', printed(tokens[then]), indent([line, expression(tokens.slice(then + 1))])]);
 }
 

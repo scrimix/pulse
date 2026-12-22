@@ -54,7 +54,7 @@ describe('furniture line', () => {
     const slow = told(shipped((s) => s.replaceAll('liftTime: 3s', 'liftTime: 60s').replace('run until 600s', 'run until 900s')));
     const at = (type: string, to: string) => slow.messages.find((m) => m.type === type && m.to === to)!.time;
     expect(at('PartMilled', 'Palletization')).toBeLessThan(at('ShieldInPlace', 'Palletization'));
-    expect(at('transfer', 'PalletRobot1')).toBeGreaterThan(at('ShieldInPlace', 'Palletization'));
+    expect(at('Transfer', 'PalletRobot1')).toBeGreaterThan(at('ShieldInPlace', 'Palletization'));
     expect([violated(slow), status(slow, 'CabinetShipment')]).toEqual([[], 'OnChariot']);
   });
 
@@ -70,7 +70,9 @@ describe('furniture line', () => {
   });
 
   test('PartIsGone, and the shelf does not notice: the robot brings nothing, and the run says who waits', () => {
-    const r = told(unnoticed());
+    const r = unnoticed();
+    // What the operator does is said for nobody.
+    expect([r.model.problems, problems(r)]).toEqual([[], ['says PartLifted, and no story has that line']]);
     expect(violated(r)).toEqual(['StartsComplete/LeftRequest']);
     expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Left01]', field: 'believedAt', believed: { ref: 'R2S1' }, actual: null, start: { time: 110 } }]);
     expect(r.driftDecisions).toMatchObject([{ module: 'Warehouse', drifts: ['StoredPart[Left01].believedAt = R2S1, modelled world: none'] }]);
@@ -116,7 +118,7 @@ describe('furniture line', () => {
     expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && a.action === 'transfer').at(-1)!.end!.time).toBe(at);
     expect(r.actions.every((a) => a.end)).toBe(true);
     const restart = r.messages.find((m) => m.type === 'PlantRestarted')!.time;
-    expect(r.messages.some((m) => m.type === 'transfer' && m.time > at && m.time < restart)).toBe(false);
+    expect(r.messages.some((m) => m.type === 'Transfer' && m.time > at && m.time < restart)).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'FeedRight' }]);
     expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Right01]', believed: { ref: 'R1S2' }, actual: { ref: 'WarehouseRobot1' } }]);
   });
@@ -132,11 +134,11 @@ describe('furniture line: what else can go wrong', () => {
     const early = shipped((s) => s.replace('story StartCargo after PlanCargo, Store', 'story StartCargo after PlanCargo').replace('story FeedRight after FeedLeft', 'story FeedRight after StartCargo'));
     expect(violated(early)).toContain('StartsComplete/RightRequest');
     // Nothing is in the warehouse's record for the left side yet, so there is no place to send the robot to.
-    expect(problems(early)).toContain('tells WarehouseRobot1 to transfer without saying from; nothing happens');
+    expect(problems(early)).toContain('tells WarehouseRobot1 Transfer without saying from; nothing happens');
   });
 
   test('parts are stacked without a shield', () => {
-    expect(violated(shipped((s) => without(/shift\(chariot\.deck, Stack01\)|Shifted\(chariot\.deck, Stack01\)/)(s)))).toContain('ShieldUnderParts/Left01');
+    expect(violated(shipped((s) => without(/Shift\(chariot\.deck, Stack01\)|Shifted\(chariot\.deck, Stack01\)/)(s)))).toContain('ShieldUnderParts/Left01');
   });
 
   test('the top is stacked before the right side', () => {
@@ -148,7 +150,7 @@ describe('furniture line: what else can go wrong', () => {
   test('the CNC line takes a part in only when it is set up and empty', () => {
     const r = told(shipped());
     const at = (type: string) => r.messages.filter((m) => m.type === type && m.from === 'upperCnc').map((m) => m.time);
-    const loads = r.messages.filter((m) => m.type === 'load').map((m) => m.time);
+    const loads = r.messages.filter((m) => m.type === 'Load').map((m) => m.time);
     at('TakenIn').forEach((time, k) => {
       expect(time).toBeGreaterThanOrEqual(loads[k] + 30);
       if (k) expect(time).toBeGreaterThan(at('Milled')[k - 1]);
@@ -159,7 +161,7 @@ describe('furniture line: what else can go wrong', () => {
   });
 
   test('no good program: the part passes through as it is, and the line says so', () => {
-    const r = shipped((s) => s.replace('load(CAB600L, CAB600L.layout)', 'load(CAB600L, none)'));
+    const r = shipped((s) => s.replace('Load(CAB600L, CAB600L.layout)', 'Load(CAB600L, none)'));
     expect(r.messages.some((m) => m.type === 'Milled')).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'MillLeft', line: 'upperCnc -> Milled(upperCnc.end) -> Machining' }, { story: 'FeedRight' }]);
     expect(r.views.at(-1)!.state.get('Left01')!.fields.milled ?? null).toBeNull();
@@ -177,7 +179,7 @@ describe('stories that wait for a device', () => {
     const arrived = r.actions.find((a) => a.device === 'MllRobot')!.start.time + 40 / 3 + 11; // two thirds of a cycle, and the belt
     expect(at('Arrived', 'rackFeed12').time).toBeCloseTo(arrived, 3);
     expect(at('Arrived', 'rackFeed12').payload).toEqual({ node: { ref: 'rackFeed12.end' } });
-    expect(r.messages.find((m) => m.type === 'transfer' && m.to === 'WarehouseRobot1')!.time).toBeCloseTo(arrived + 1, 3);
+    expect(r.messages.find((m) => m.type === 'Transfer' && m.to === 'WarehouseRobot1')!.time).toBeCloseTo(arrived + 1, 3);
   });
 
   test('who brings identity: only the source says which part it is', () => {
@@ -191,7 +193,7 @@ describe('stories that wait for a device', () => {
     const r = told(shipped((s) => s.replaceAll('deckTime: 8s', 'deckTime: 0.5s')));
     expect([violated(r), r.stuck, status(r, 'CabinetShipment')]).toEqual([[], [], 'OnChariot']);
     const shifted = r.messages.find((m) => m.type === 'Shifted')!;
-    expect(shifted.time).toBeCloseTo(r.messages.find((m) => m.type === 'shift')!.time + 0.5, 3); // heard when it was said
+    expect(shifted.time).toBeCloseTo(r.messages.find((m) => m.type === 'Shift')!.time + 0.5, 3); // heard when it was said
   });
 
   test('two stories that wait for the same belt: the one that began first is told first', () => {
@@ -224,7 +226,7 @@ describe('stories that wait for a device', () => {
 
 describe('what a module can know', () => {
   test('a module that sees only signals cannot look where a part is', () => {
-    const r = shipped((s) => s.replace('transfer(StoredPart[Left01].believedAt, upperFeed.entry)', 'transfer(Left01.location, upperFeed.entry)'));
+    const r = shipped((s) => s.replace('Transfer(StoredPart[Left01].believedAt, upperFeed.entry)', 'Transfer(Left01.location, upperFeed.entry)'));
     expect(problems(r)).toEqual(['reads Left01.location = R2S1, which is the world: a device tells it']);
   });
 

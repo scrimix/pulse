@@ -60,6 +60,7 @@ system FurnitureLine {
         move $m to end along path over pathLength(path) / speed;
         emit Arrived(node: end);
       }
+      on Release() => release();
       // Lets what waits at the end pass on to the next belt.
       action release() {
         forall m in Entity where m.location == end: m.location = next;
@@ -74,6 +75,8 @@ system FurnitureLine {
       state failed: Bool = false;
       // Those it has been given and not finished.
       state orders: Number = 0;
+      on Transfer(from, to) => transfer(from, to);
+      on Repair() => repair();
       action transfer(from: Location, to: Location) {
         orders = orders + 1;
         move tool to point(from) over cycle / 3;
@@ -117,6 +120,10 @@ system FurnitureLine {
       }
     }
 
+    // Take what lies at one place to the other.
+    message Transfer { from: Location; to: Location; }
+    message Release;
+    message Repair;
     message Arrived { node: Node; }
     // The thing is put down; the robot is still on its way back.
     message TransferDone { from: Location; to: Location; }
@@ -184,6 +191,7 @@ system FurnitureLine {
         forall m in Part where m.location == end and m.milled == none: emit JobFailed(at: end);
       }
       // For one part. Without code the program is missing or broken.
+      on Load(article, code) => load(article, code);
       action load(article: id Article, code: Layout?) {
         orders = orders + 1;
         wait setup;
@@ -208,6 +216,8 @@ system FurnitureLine {
     }
 
     // The infeed is free for the next part.
+    // Mill the next part that comes in as this article, with this program.
+    message Load { article: id Article; code: Layout?; }
     message TakenIn { from: Node; }
     message Milled { at: Node; }
     // The part is wrong, or the program is missing or broken.
@@ -287,6 +297,7 @@ system FurnitureLine {
       state lift: Number = 0;
       // Those it has been given and not finished.
       state orders: Number = 0;
+      on Carry(from, to) => carry(from, to);
       action carry(from: Location, to: Location) {
         orders = orders + 1;
         move carriage to point(from) over distance(carriage, point(from)) / speed;
@@ -311,6 +322,8 @@ system FurnitureLine {
       // Those it has been given and not finished.
       state orders: Number = 0;
       node deck at pos;
+      on Drive(to) => drive(to);
+      on Shift(from, to) => shift(from, to);
       action drive(to: id RailStop) {
         orders = orders + 1;
         stop = none;
@@ -328,6 +341,10 @@ system FurnitureLine {
       }
     }
 
+    message Carry { from: Location; to: Location; }
+    message Drive { to: id RailStop; }
+    // From the deck to a zone, or back.
+    message Shift { from: Location; to: Location; }
     message Carried { from: Location; to: Location; }
     message StoppedAt { stop: id RailStop; }
     message Shifted { from: Location; to: Location; }
@@ -349,7 +366,7 @@ system FurnitureLine {
     writes: Cargo;
     receives: SetContents, PartsAreIn, ShieldInPlace, PartMilled, TransferDone, Ready, PartFailed,
       DeviceFailed, PlantRestarted;
-    sends: GetSet, MillParts, ShipCargo, StartMilling, transfer, CargoStacked, CargoSplit;
+    sends: GetSet, MillParts, ShipCargo, StartMilling, Transfer, CargoStacked, CargoSplit;
   }
 
   // Chooses a slot and a robot for each part, reserves parts and brings them out.
@@ -358,16 +375,16 @@ system FurnitureLine {
     writes: StoredPart;
     receives: RequestPart, PartIn, Arrived, TransferDone, Ready, Deliver, PartLifted, PartPut,
       PartComesBack, DeviceFailed, PlantRestarted;
-    sends: transfer, PartReserved, release;
+    sends: Transfer, PartReserved, Release;
   }
 
   // Gets the parts of a cargo from the warehouse, and keeps the CNC lines fed and loaded.
   module Machining {
     knows: Parts, Plant, Moving, Storage, Milling, Packing, PlantStop, id FurnitureSet;
     writes: PartRequest;
-    receives: MillParts, PartReserved, StartMilling, TakenIn, Milled, JobFailed, CargoSplit,
-      DeviceFailed, PlantRestarted;
-    sends: RequestPart, PartsAreIn, Deliver, load, PartMilled, PartFailed, PartComesBack;
+    receives: MillParts, PartReserved, StartMilling, Arrived, TakenIn, Milled, JobFailed,
+      CargoSplit, DeviceFailed, PlantRestarted;
+    sends: RequestPart, PartsAreIn, Deliver, Load, PartMilled, PartFailed, PartComesBack;
   }
 
   // Lays a shield for each cargo when its stacking starts, and drives it out.
@@ -375,7 +392,7 @@ system FurnitureLine {
     knows: Packing, Dispatch, PlantStop, id FurnitureSet, id Article;
     writes: Shipment;
     receives: ShipCargo, Carried, StoppedAt, Shifted, CargoStacked, DeviceFailed, PlantRestarted;
-    sends: carry, drive, shift, ShieldInPlace;
+    sends: Carry, Drive, Shift, ShieldInPlace;
   }
 
   // ------------------------------------------------------------------ what must hold, most important first

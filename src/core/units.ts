@@ -6,7 +6,7 @@ import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
+import { fieldType, givenIn, heardIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
 import { isInterval, isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -32,7 +32,7 @@ export interface Quantity {
 }
 
 /** What is known of a value; nothing when it is not a number, a thing or a list of them. */
-export type Known = { quantity: Quantity } | { interval: true; /** Of a type with a split: its name, and the split. */ of?: string; split?: Split } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
+export type Known = { quantity: Quantity } | { span: Quantity } | { interval: true; /** Of a type with a split: its name, and the split. */ of?: string; split?: Split } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
 
 const number: Quantity = { powers: {}, form: {}, size: 1, label: 'Number' };
 const duration: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Duration' };
@@ -126,6 +126,7 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   if (type.t === 'list') return { list: known(model, type.of) };
   if (type.t === 'map') return { map: known(model, type.value) };
   if (type.t === 'id') return { thing: type.of, id: true };
+  if (type.t === 'range') { const of = known(model, type.of); return of && 'quantity' in of ? { span: of.quantity } : undefined; }
   const quantity = measure(model, type);
   if (quantity) return { quantity };
   if (type.t !== 'named') return undefined;
@@ -251,6 +252,23 @@ class UnitCheck {
         const vars = new Map(action.params.map((param) => [param.name, this.declared(param.type)] as const));
         this.steps(action.body, { vars, self: kind.name });
       }
+      for (const loop of kind.loops) {
+        this.where = `${kind.name}: ${loop.src}`;
+        const scope = { vars: new Map(), self: kind.name };
+        this.give(loop.every, { quantity: duration }, scope);
+        this.steps(loop.body, scope);
+      }
+      for (const mode of kind.modes) if (mode.body) {
+        this.where = `${kind.name}: ${mode.src}`;
+        this.steps(mode.body, { vars: new Map([['dt', { quantity: duration }]]), self: kind.name });
+      }
+      for (const t of kind.transitions) {
+        this.where = `${kind.name}: ${t.src}`;
+        // A message it hears is true in the step it comes.
+        const scope = { vars: new Map([...heardIn(t.when, model)].map((name) => [name, undefined] as [string, Known])), self: kind.name };
+        this.infer(t.when, scope);
+        this.steps(t.body, scope);
+      }
       for (const rule of kind.rules) {
         this.where = kind.name;
         const scope = { vars: new Map(), self: kind.name };
@@ -282,6 +300,7 @@ class UnitCheck {
     this.reading = true; // the stories
     this.where = model.scenario.name;
     if (model.scenario.until) this.give(model.scenario.until, { quantity: moment }, nothing());
+    if (model.scenario.begins) this.give(model.scenario.begins, { quantity: moment }, nothing());
     for (const story of model.scenario.stories) {
       this.where = lineOf(story);
       if (story.start) this.give(story.start, { quantity: moment }, nothing());
@@ -344,6 +363,13 @@ class UnitCheck {
         const inner = this.bind(scope, step.name, this.item(this.infer(step.source, scope)));
         if (step.where) this.infer(step.where, inner);
         this.steps(step.body, inner);
+        break;
+      }
+      case 'let': scope = this.bind(scope, step.name, this.infer(step.value, scope)); break;
+      case 'if': {
+        this.infer(step.cond, scope);
+        this.steps(step.then, scope);
+        this.steps(step.else, scope);
         break;
       }
       case 'emit': for (const arg of step.args) {
@@ -480,6 +506,11 @@ class UnitCheck {
         const target = one(e.target);
         // A constraint sees the whole system from outside, and a device the world; what somebody works out, they read.
         if (this.reading && target && 'thing' in target && target.id) this.say(`${e.src}: ${e.target.src} says only which ${target.thing} it is (id), not its ${e.field}: hold a copy, or ask its owner`);
+        if (target && 'span' in target) {
+          if (e.field === 'min' || e.field === 'max') return { quantity: target.span };
+          this.say(`${e.src}: ${e.target.src} is a range, from min to max; it has no ${e.field}`);
+          return undefined;
+        }
         if (target && 'interval' in target) {
           if (e.field === 'start' || e.field === 'end') return { quantity: moment };
           if (e.field === 'length') return { quantity: duration };
@@ -514,6 +545,14 @@ class UnitCheck {
         if (index && 'quantity' in index && !isNumber(index.quantity)) this.say(`${e.src}: a place in a list is a Number, not ${this.name(index.quantity)}`);
         return target.list;
       }
+      case 'slice': {
+        for (const side of [e.from, e.to]) {
+          const place = side && one(side);
+          if (place && 'quantity' in place && !isNumber(place.quantity)) this.say(`${e.src}: a place in a list is a Number, not ${this.name(place.quantity)}`);
+        }
+        const target = one(e.target);
+        return target && 'list' in target ? target : undefined;
+      }
       case 'unary': {
         const value = one(e.e);
         return e.op === '-' ? value : undefined;
@@ -547,6 +586,13 @@ class UnitCheck {
         return undefined;
       }
       case 'range': {
+        // `1 MWh .. 6 MWh`: from one value to another, not a time.
+        const low = this.infer(e.from, scope);
+        if (low && 'quantity' in low && !isTime(low.quantity)) {
+          this.give(e.to, low, scope);
+          Object.assign(e, { span: true });
+          return { span: low.quantity };
+        }
         this.give(e.from, { quantity: moment }, scope);
         this.give(e.to, { quantity: moment }, scope);
         const [from, to] = [writtenTime(e.from), writtenTime(e.to)];
@@ -589,6 +635,10 @@ class UnitCheck {
     if ((e.op === '==' || e.op === '!=') && a && 'interval' in a && writtenTime(e.right) !== undefined) { this.giveInterval(e.right, a, scope, e.src); return undefined; }
     const b = this.infer(e.right, scope);
     if ((e.op === '==' || e.op === '!=') && b && 'interval' in b && writtenTime(e.left) !== undefined) { this.giveInterval(e.left, b, scope, e.src); return undefined; }
+    if (e.op === 'in' && b && 'span' in b) {
+      if (a && 'quantity' in a) this.alike(e, a, { quantity: b.span }, 'compares');
+      return undefined;
+    }
     if (e.op === 'in' && b && 'interval' in b) {
       if (a && 'quantity' in a && !isTime(a.quantity)) this.say(`${e.src}: ${this.name(a.quantity)} is no moment in an Interval`);
       return undefined;
@@ -655,6 +705,10 @@ class UnitCheck {
         return item;
       }
       case 'min': case 'max': return args.length === 1 ? this.item(args[0]) : args.reduce((a, b) => this.alike(e, a, b, 'compares'));
+      case 'clamp': {
+        if (args.length !== 3) this.say(`${e.src}: clamp(value, lowest, highest); given ${args.length}`);
+        return args.reduce((a, b) => this.alike(e, a, b, 'compares'));
+      }
       default: return undefined;
     }
   }
@@ -672,7 +726,7 @@ class UnitCheck {
   /** Every choice of an enum and every status: what a name that stands for no thing can be. */
   private get words(): Set<string> {
     const { types, lifecycles } = this.model;
-    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states)]);
+    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states), ...[...this.model.kinds.values()].flatMap((kind) => kind.modes.map((m) => m.name))]);
   }
   private allWords?: Set<string>;
 
@@ -696,6 +750,7 @@ class UnitCheck {
     if (type?.d === 'enum') return type.values;
     const of = e.k === 'member' ? this.model.measures.get(e.target) : e.k === 'name' && scope.self && !scope.vars.has(e.name) ? { thing: scope.self } : undefined;
     const field = e.k === 'member' ? e.field : e.k === 'name' ? e.name : '';
+    if (of && 'thing' in of && field === 'mode' && this.model.kinds.get(of.thing)?.modes.length) return this.model.kinds.get(of.thing)!.modes.map((m) => m.name);
     return of && 'thing' in of ? this.model.lifecycles.get(`${of.thing}.${field}`)?.states : undefined;
   }
 
@@ -730,12 +785,14 @@ class UnitCheck {
     if (own) return known(model, own);
     const kind = scope.told ? instanceKind(model, name) : undefined;
     if (kind) return { thing: kind };
+    // A world is one, under its own name.
+    if (model.kinds.get(name)?.tag === 'world') return { thing: name };
     return model.kinds.has(name) ? { kind: name } : undefined;
   }
 }
 
 /** What a formula can call (`call` in `runtime.ts`). */
-const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'sum', 'length', 'pathLength', 'first', 'last', 'became']);
+const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'clamp', 'sum', 'length', 'pathLength', 'first', 'last', 'became']);
 
 /** Types that are no numbers, and that the language has. */
 const otherTypes = new Set(['Interval', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);

@@ -5,13 +5,13 @@ import { around, clockText } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
-import type { Change, FieldDecl, Expr, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
+import type { Change, FieldDecl, Expr, Loop, ModeChange, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
+  fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
   splitNamed, writtenAt,
 } from './model.ts';
 import {
-  type Copy, deepEqual, distance, isCopy, isInterval, isKind, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
+  type Copy, deepEqual, distance, isCopy, isInterval, isKind, isSpan, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
   sameThing, show, tolerance, type Moment, type Point, type Value,
 } from './values.ts';
 import { known, showAs, showField } from './units.ts';
@@ -27,7 +27,8 @@ export interface TraceEvent {
   index: number;
   time: number;
   /** `new`: a thing that a story brings into being; a step of its own, before the message that names it. `change`: a thing that is there gets other values, because of a message or a story line. */
-  kind: 'start' | 'new' | 'change' | 'message' | 'action' | 'physics' | 'end';
+  /** `loop`: a round of a device's `every`. */
+  kind: 'start' | 'new' | 'change' | 'message' | 'action' | 'physics' | 'loop' | 'transition' | 'end';
   label: string;
   module?: string;
   device?: string;
@@ -161,6 +162,8 @@ export interface Usage {
 
 export interface Run {
   model: Model;
+  /** `run from`: the first moment, 0 unless the scenario says another. */
+  begins: number;
   until: number;
   views: View[];
   events: TraceEvent[];
@@ -230,7 +233,14 @@ interface Env {
   /** Working out a formula over a copy: its fields are the copy's. */
   copy?: Copy;
   ctx?: Ctx;
+  /** Looking at a moment between two steps: what is calculated from what changes at a rate is worked out for it. */
+  probe?: boolean;
+  /** Working out a mode in small steps: everything calculated is worked out again from what it reads. */
+  fresh?: boolean;
 }
+
+/** What a formula read: `timed`, it reads time; `flowing`, something that changes at a rate between steps; `curved`, not in a straight line. */
+interface Reading { reads: Set<string>; timed: boolean; flowing?: boolean; curved?: boolean }
 
 const roundTime = (t: number) => Math.round(t * 1e6) / 1e6;
 
@@ -309,7 +319,8 @@ class Runtime {
   private readonly usage: Usage = { used: new Map() };
   private readonly deviceNodes = new Map<string, { device: string; name: string }>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
-  private readonly queue: { time: number; seq: number; run: () => void | boolean; meta: EventMeta }[] = [];
+  /** `rank`: at one moment, stories and what they start come first (0), then the devices' loops in the order they are declared. */
+  private readonly queue: { time: number; rank: number; seq: number; run: () => void | boolean; meta: EventMeta; /** A transition worked out from a rate: it does not end the time that it was worked out for. */ crossing?: boolean }[] = [];
   private readonly triggers = new Map<string, boolean>();
   private readonly order = new Map<string, number>();
   private readonly tellings: Telling[] = [];
@@ -324,11 +335,42 @@ class Runtime {
   /** How often a device aborted: what it had started before does not go on. */
   private readonly aborted = new Map<string, number>();
   private seq = 0;
+  /** How many times devices have said something: a loop's round that said nothing and changed nothing is no event. */
+  private emitted = 0;
+  /** What a device said that no story has, once each. */
+  private readonly unwritten = new Set<string>();
+  /** A loop is going round. */
+  private looping = false;
+  /** What a calculated field read when it was last worked out (`id.field`), whether it reads time, and the count of writes and things then. */
+  private readonly worked = new Map<string, Reading & { at: number; size: number; time: number }>();
+  /** When each `id.field` was last written, by the count of writes. */
+  private readonly writtenAt = new Map<string, number>();
+  private writeCount = 0;
+  /** How many things there were when calculate() last gave each its fields. */
+  private calculatedSize = -1;
+  /** What the formula being worked out reads. */
+  private reading: Reading | undefined;
+  /** For each state that changes at a rate (`id.field`): the rate its line was drawn with, and what that read. */
+  /** What the modes were last worked out from, so that they are worked out again only when that changes. */
+  private drawn?: { key: string; reads: Set<string>; at: number };
+  /** Each new drawing of the modes makes the moments the last one found void. */
+  private flowGen = 0;
+  /** The messages each device was told in this step: what a transition's `when Message` hears. */
+  private delivered = new Map<string, Set<string>>();
+  /** Devices whose transition is to come right after this step. */
+  private readonly shifting = new Set<string>();
+  /** How many transitions each device made at this moment: a mode that goes round without end is an error. */
+  private shifts = { time: -1, count: new Map<string, number>() };
+  private calcDecls?: Map<string, Map<string, FieldDecl>>;
+  /** Moments worked out after the last step; a new step works them out again. */
+  private predictGen = 0;
   private starting = false;
   private transits = 0;
   private now = 0;
   private current: TraceEvent | undefined;
   private until = 0;
+  /** The first moment of the run (`run from`). */
+  private begins = 0;
 
   constructor(model: Model) {
     this.model = model;
@@ -339,21 +381,35 @@ class Runtime {
   private step(meta: EventMeta, run: () => void | boolean): boolean {
     const last = this.current;
     this.current = { ...meta, index: this.views.length, time: this.now, writes: [] };
+    this.delivered = new Map();
     if (run() === false) {
       this.current = last;
       return false;
     }
     this.calculate();
+    this.shift();
+    this.flow();
     this.commit();
     return true;
+  }
+
+  /** The steps that come right after one, and what they bring, in order. */
+  private follow(): void {
+    while (this.following.length) {
+      const { meta, run } = this.following.shift()!;
+      this.step(meta, run);
+    }
   }
 
   // ------------------------------------------------------------ setup
 
   run(): Run {
     this.until = this.model.scenario.until ? this.num(this.staticEval(this.model.scenario.until)) : 10;
+    this.begins = this.model.scenario.begins ? this.num(this.staticEval(this.model.scenario.begins)) : 0;
+    if (this.begins > this.until) throw new Error(`the run begins at ${clockText(this.begins)}, after it ends at ${clockText(this.until)}`);
+    this.now = this.begins;
     this.buildState();
-    this.current = { index: 0, time: 0, kind: 'start', label: 'initial state', writes: [] };
+    this.current = { index: 0, time: this.begins, kind: 'start', label: 'initial state', writes: [] };
     // Before the start is set up, nobody works anything out.
     this.starting = true;
     // Its values can use calculated fields, which use other values: until nothing changes.
@@ -371,19 +427,25 @@ class Runtime {
     }
     this.starting = false;
     this.calculate();
+    this.shift();
+    this.flow();
     this.current.writes = [];
     this.commit();
+    this.follow();
     this.scheduleStories();
+    this.startLoops();
     this.settle();
+    this.predict();
     while (this.queue.length && this.queue[0].time <= this.until + 1e-9) {
       const next = this.queue.shift()!;
       this.now = next.time;
       // Nothing happened (a story only got to a line it waits at): no event is recorded.
-      if (!this.step(next.meta, next.run)) continue;
-      for (const { meta, run } of this.following.splice(0)) this.step(meta, run);
+      if (!this.step(next.meta, next.run)) { this.predict(); continue; }
+      this.follow();
       // A new thing and the message it is written before are judged together, after the message and what it changes.
       if (!this.halfway) this.settle();
       this.halfway = false;
+      this.predict();
     }
     // The horizon is an event: constraints are checked once more at `until`, so an obligation whose
     // deadline passed after the last event (a train that never arrives) is still judged.
@@ -393,7 +455,7 @@ class Runtime {
     this.checkConstraints();
     this.checkMirrors();
     return {
-      model: this.model, until: this.until, views: this.views, events: this.events, messages: this.messages,
+      model: this.model, begins: this.begins, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations, silenced: this.silenced,
       transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, staleCopies: this.staleCopies, stuck: this.stuck(), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
     };
@@ -516,6 +578,7 @@ class Runtime {
     for (const story of this.model.scenario.stories) {
       if (!story.start) continue;
       const start = this.num(this.staticEval(story.start));
+      if (start < this.begins - 1e-9) throw new Error(`story ${story.name} starts at ${clockText(start)}, before the run begins at ${clockText(this.begins)}`);
       const every = story.every ? this.num(this.staticEval(story.every)) : 0;
       if (story.every && every <= 0) throw new Error(`story ${story.name}: every ${show(every)}: the period must be positive`);
       const last = story.until ? Math.min(this.until, this.num(this.staticEval(story.until))) : this.until;
@@ -524,6 +587,32 @@ class Runtime {
         if (!every) break;
       }
     }
+  }
+
+  /** Each device's loops go round on their own cycle from the start to the horizon, whatever the stories do. */
+  private startLoops(): void {
+    let rank = 0;
+    for (const entity of [...this.state.values()]) for (const loop of this.model.kinds.get(entity.kind)?.loops ?? []) {
+      const every = this.num(this.workOut(loop.every, entity.id));
+      if (!(every > 0)) throw new Error(`${entity.id}: ${loop.src}: the period must be positive`);
+      this.tick(entity.id, loop, this.begins, every, ++rank);
+    }
+  }
+
+  /** One round of a loop. Its reads are judged like anybody's; a round that changes nothing and says nothing is no event. */
+  private tick(device: string, loop: Loop, time: number, every: number, rank: number): void {
+    if (time > this.until + 1e-9) return;
+    this.schedule(time, { kind: 'loop', label: `${device}: ${loop.src}`, device }, () => {
+      this.tick(device, loop, time + every, every, rank);
+      const written = this.current!.writes.length;
+      const said = this.emitted;
+      const ctx: Ctx = { module: device, reads: [] };
+      this.looping = true;
+      this.exec(loop.body, 0, { ...this.live(new Map(), device), ctx }, () => {});
+      this.looping = false;
+      this.checkKnowledge(loop.src, ctx, []);
+      return this.current!.writes.length > written || this.emitted > said;
+    }, rank);
   }
 
   private begin(story: Story, time: number): void {
@@ -592,6 +681,7 @@ class Runtime {
    * the same time). What no story waits for is heard by nobody.
    */
   private emit(emitter: string, type: string, payload: Record<string, Value>): void {
+    this.emitted++;
     const fields = this.model.messages.get(type)?.fields ?? [];
     const matches = (line: StoryLine): line is MessageLine => line.l === 'message' && line.from === emitter && line.message === type
       && line.values.length === fields.length && line.values.every((value, k) => sameThing(this.workOut(value), payload[fields[k].name] ?? null));
@@ -609,6 +699,15 @@ class Runtime {
       hear(x, k, () => {});
       return;
     }
+    // A device says when a line of a story happens; what no story has is said for nobody, which the stories leave out.
+    const key = `${emitter}|${type}`;
+    if (this.unwritten.has(key)) return;
+    this.unwritten.add(key);
+    const shown = Object.entries(payload).map(([name, value]) => `${name}: ${show(value)}`).join(', ');
+    const written = this.model.scenario.stories.some((story) => story.lines.some((line) => line.l === 'message' && line.from === emitter && line.message === type));
+    // A loop goes round whatever the stories do: what it says while no story listens is heard by nobody.
+    if (written && this.looping) return;
+    this.knowledgeViolations.push({ module: emitter, rule: `${emitter} -> ${type}(${shown})`, time: this.now, event: this.current!.index, problems: [written ? `says ${type}, and no story waits for it then` : `says ${type}, and no story has that line`] });
   }
 
   private stuck(): Stuck[] {
@@ -748,6 +847,15 @@ class Runtime {
   private alter(change: Change, time: number, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
     const maker = this.model.modules.has(by) ? by : undefined;
+    // The world changes by itself: nobody is asked whether they could.
+    if (change.byItself && this.model.kinds.get(this.state.get(name)?.kind ?? '')?.tag === 'world') {
+      this.schedule(time, { kind: 'change', label: name, device: name, ...playedAt(telling.story, change.loc) }, () => {
+        const before = this.state.get(name)!.fields;
+        for (const field of change.fields) this.write(name, field.name, this.workOut(field.value, name));
+        this.sayChanged(name, undefined, before, change.fields);
+      });
+      return;
+    }
     this.schedule(time, { kind: 'change', label: name, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, change.loc) }, () => {
       const event = this.current!;
       this.halfway = Boolean(line);
@@ -978,7 +1086,9 @@ class Runtime {
         for (const read of quoted.reads) for (const id of this.things({ value: read.value })) known.add(id);
         this.heard.set(from, known);
       }
-      if (!said && !def?.actor) line.values.forEach((value, k) => {
+      // A device that is told what to do says itself what was missing.
+      const commands = to.filter((receiver) => model.kinds.get(this.state.get(receiver)?.kind ?? '')?.handlers.has(type));
+      if (!said && !def?.actor && commands.length < to.length) line.values.forEach((value, k) => {
         const field = def?.fields[k];
         if (field && field.type.t !== 'optional' && value.k !== 'none' && value.k !== 'name' && (payload[field.name] ?? null) === null) problems.push(`says ${type} without ${field.name}: ${value.src} is none`);
       });
@@ -993,12 +1103,23 @@ class Runtime {
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
       this.keep(type, payload, [from, ...to]);
       if (!said && !alone) this.checkStale(from, line.src, Object.values(payload));
-      // Told to a device, it is done (a line that does not fit the action does nothing; the static checks say why).
-      if (def?.actor && line.values.length === def.fields.length) for (const receiver of to) {
-        if (this.state.get(receiver)?.kind !== def.actor) continue;
+      // Done unasked, it is done (a line that does not fit the action does nothing; the static checks say why).
+      if (def?.actor && alone && line.values.length === def.fields.length && this.state.get(from)?.kind === def.actor) {
         const missing = def.fields.filter((f) => f.type.t !== 'optional' && (payload[f.name] ?? null) === null).map((f) => f.name);
-        if (missing.length) problems.push(`tells ${receiver} to ${type} without saying ${missing.join(', ')}; nothing happens`);
-        else this.command(receiver, type, def.fields.map((f) => payload[f.name] ?? null), model.modules.has(from) ? from : undefined);
+        if (missing.length) problems.push(`does ${type} without saying ${missing.join(', ')}; nothing happens`);
+        else this.command(from, type, def.fields.map((f) => payload[f.name] ?? null));
+      }
+      // Told to a device, it starts the action its `on` names, with the message's fields bound by position.
+      if (def && !def.actor) for (const receiver of to) {
+        if (!this.delivered.has(receiver)) this.delivered.set(receiver, new Set());
+        this.delivered.get(receiver)!.add(type);
+        const handler = model.kinds.get(this.state.get(receiver)?.kind ?? '')?.handlers.get(type);
+        if (!handler || handler.params.length !== def.fields.length || !model.kinds.get(this.state.get(receiver)!.kind)!.actions.has(handler.action)) continue;
+        const missing = def.fields.filter((f) => f.type.t !== 'optional' && (payload[f.name] ?? null) === null).map((f) => f.name);
+        if (missing.length) { problems.push(`tells ${receiver} ${type} without saying ${missing.join(', ')}; nothing happens`); continue; }
+        const vars = new Map(handler.params.map((param, k) => [param, payload[def.fields[k].name] ?? null] as [string, Value]));
+        const args = handler.args.map((arg) => this.eval(arg, this.live(vars, receiver)));
+        this.command(receiver, handler.action, args, model.modules.has(from) ? from : undefined);
       }
       if (ctx) {
         this.checkKnowledge(line.src, ctx, problems);
@@ -1174,38 +1295,58 @@ class Runtime {
 
   // ------------------------------------------------------------ events and state
 
-  private schedule(time: number, meta: EventMeta, run: () => void | boolean): void {
-    const entry = { time: roundTime(time), seq: this.seq++, run, meta };
+  private schedule(time: number, meta: EventMeta, run: () => void | boolean, rank = 0, crossing = false): void {
+    const entry = { time: roundTime(time), rank, seq: this.seq++, run, meta, ...(crossing ? { crossing } : {}) };
     let lo = 0;
     let hi = this.queue.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       const other = this.queue[mid];
-      if (other.time < entry.time || (other.time === entry.time && other.seq < entry.seq)) lo = mid + 1;
+      if (other.time < entry.time || (other.time === entry.time && (other.rank < entry.rank || (other.rank === entry.rank && other.seq < entry.seq)))) lo = mid + 1;
       else hi = mid;
     }
     this.queue.splice(lo, 0, entry);
   }
 
   /** Works out the calculated fields again, until none changes (one may use another, also of another thing). */
+  /** The calculated fields, in the order of their kinds. */
+  private calculatedFields?: { kind: string; field: FieldDecl }[];
+
   private calculate(): void {
-    const fields = [...this.model.kinds.values()].flatMap((kind) => kind.fields.filter(isCalculated).map((field) => ({ kind: kind.name, field })));
+    const fields = this.calculatedFields ??= [...this.model.kinds.values()].flatMap((kind) => kind.fields.filter(isCalculated).map((field) => ({ kind: kind.name, field })));
     if (!fields.length) return;
     // One that cannot be worked out yet is none, not missing: `if metered == none then …` can ask.
-    for (const { kind, field } of fields) for (const [id, entity] of this.state) {
-      if (entity.kind === kind && !(field.name in entity.fields)) this.state.set(id, { ...entity, fields: { ...entity.fields, [field.name]: null } });
+    if (this.state.size !== this.calculatedSize) {
+      for (const { kind, field } of fields) for (const [id, entity] of this.state) {
+        if (entity.kind === kind && !(field.name in entity.fields)) this.state.set(id, { ...entity, fields: { ...entity.fields, [field.name]: null } });
+      }
     }
-    const before = new Map([...this.state].map(([id, entity]) => [id, entity]));
+    const before = new Map<string, Entity>();
     const written = this.current!.writes.length;
     const logged = this.writeLog.length;
     for (let round = 0; ; round++) {
       const seen = this.current!.writes.length;
       for (const { kind, field } of fields) for (const entity of [...this.state.values()]) {
-        if (entity.kind === kind) this.write(entity.id, field.name, this.workOut(field.init!, entity.id));
+        if (entity.kind !== kind) continue;
+        // Worked out again only when something it read has changed since, a thing came into being, or the moment moved for one that reads time.
+        const key = `${entity.id}.${field.name}`;
+        const known = this.starting ? undefined : this.worked.get(key);
+        if (known && known.size === this.state.size && (!known.timed || known.time === this.now) && [...known.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= known.at)) continue;
+        const outer = this.reading;
+        const reading: Reading = { reads: new Set<string>(), timed: false };
+        this.reading = reading;
+        const at = this.writeCount;
+        const value = this.workOut(field.init!, entity.id);
+        this.reading = outer;
+        if (outer) { reading.reads.forEach((read) => outer.reads.add(read)); outer.timed ||= reading.timed; outer.flowing ||= reading.flowing; outer.curved ||= reading.curved; }
+        this.worked.set(key, { ...reading, at, size: this.state.size, time: this.now });
+        if (!before.has(entity.id)) before.set(entity.id, this.state.get(entity.id)!);
+        this.write(entity.id, field.name, value);
       }
       if (this.current!.writes.length === seen) break;
       if (round > fields.length * this.state.size) throw new EvalError(`${fields.map((f) => `${f.kind}.${f.field.name}`).join(', ')}: calculated from each other without end`);
     }
+    this.calculatedSize = this.state.size;
     // Only the outcome is recorded, not the rounds.
     const changed = new Map(this.current!.writes.splice(written).map((w) => [`${w.entity}.${w.field}`, w]));
     this.writeLog.splice(logged);
@@ -1283,6 +1424,7 @@ class Runtime {
     if (!entity) throw new Error(`write to unknown ${id}`);
     const before = entity.fields[field] ?? null;
     if (deepEqual(before, value)) return;
+    this.writtenAt.set(`${id}.${field}`, ++this.writeCount);
     this.state.set(id, { ...entity, fields: { ...entity.fields, [field]: value } });
     this.current!.writes.push(module ? { entity: id, field, before, after: value, module } : { entity: id, field, before, after: value });
     this.writeLog.push({ index: this.current!.index, entity: id, field, after: value });
@@ -1297,6 +1439,260 @@ class Runtime {
   private live(vars = new Map<string, Value>(), self?: string, ctx?: Ctx): Env {
     const view: View = { index: this.current!.index, time: this.now, state: this.state };
     return { view, prev: this.views[this.views.length - 1]?.state ?? this.state, vars, self, ctx };
+  }
+
+  // ------------------------------------------------------------ between steps: rates and transitions
+
+  private calculatedOf(kind: string, field: string): FieldDecl | undefined {
+    this.calcDecls ??= new Map([...this.model.kinds.values()].map((k) => [k.name, new Map(k.fields.filter(isCalculated).map((f) => [f.name, f]))]));
+    return this.calcDecls.get(kind)?.get(field);
+  }
+
+  /** A moment between two steps, as it will be if nothing else happens. */
+  private probeAt(time: number, self?: string, vars = new Map<string, Value>()): Env {
+    return { view: { index: this.views.length, time, state: this.state }, prev: this.state, vars, self, probe: true };
+  }
+
+  /**
+   * After each step: the first transition of each device whose `when` holds is a step of its own, right after.
+   * A message in the condition is true in the step it was told to the device.
+   */
+  private shift(): void {
+    if (this.shifts.time !== this.now) this.shifts = { time: this.now, count: new Map() };
+    for (const entity of [...this.state.values()]) {
+      const kind = this.model.kinds.get(entity.kind);
+      if (!kind?.transitions.length || this.shifting.has(entity.id)) continue;
+      const mode = entity.fields.mode;
+      const heard = this.delivered.get(entity.id) ?? new Set<string>();
+      const move = kind.transitions.find((t) => t.from.includes(String(mode)) && this.truthy(this.eval(t.when, this.live(this.heardBy(t, heard), entity.id))));
+      if (!move) continue;
+      const id = entity.id;
+      const count = (this.shifts.count.get(id) ?? 0) + 1;
+      this.shifts.count.set(id, count);
+      if (count > 100) throw new EvalError(`${id} goes from mode to mode without end at ${clockText(this.now)}: ${move.src}`);
+      this.shifting.add(id);
+      this.following.push({ meta: { kind: 'transition', label: `${id}: ${mode} -> ${move.to}`, device: id, cause: this.current?.index }, run: () => {
+        this.shifting.delete(id);
+        return this.change(id, move);
+      } });
+    }
+  }
+
+  /** The messages a transition names: true if the device was told it in this step. */
+  private heardBy(t: ModeChange, heard: Set<string>): Map<string, Value> {
+    return new Map([...heardIn(t.when, this.model)].map((name) => [name, heard.has(name)] as [string, Value]));
+  }
+
+  /** The device goes into the other mode, and does what the transition says. */
+  private change(id: string, move: ModeChange): boolean {
+    const entity = this.state.get(id);
+    const before = entity?.fields.mode ?? null;
+    if (!entity || !move.from.includes(String(before))) return false;
+    this.transitions.push({ lifecycle: `${entity.kind}.mode`, entity: id, from: before, to: move.to, rule: move.src, time: this.now, event: this.current!.index, problems: [] });
+    this.write(id, 'mode', move.to);
+    this.exec(move.body, 0, this.live(new Map(), id), () => {});
+    return true;
+  }
+
+  /**
+   * The devices in a mode that changes their values are worked out together, in steps that are as small as
+   * the values need (`dt`), from now until the horizon or until a transition comes true. That moment is found
+   * to a microsecond and is a step of its own. Nobody writes these values: no write in the trace.
+   */
+  private flow(): void {
+    const moving: { id: string; body: Step[] }[] = [];
+    for (const entity of this.state.values()) {
+      const kind = this.model.kinds.get(entity.kind);
+      const mode = kind?.modes.find((m) => m.name === entity.fields.mode);
+      if (mode?.body) moving.push({ id: entity.id, body: mode.body });
+    }
+    const key = moving.map((m) => `${m.id}:${this.state.get(m.id)!.fields.mode}`).join(' ');
+    const drawn = this.drawn;
+    if (drawn && drawn.key === key && [...drawn.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= drawn.at)) return;
+    const gen = ++this.flowGen;
+    // What changed in a mode before stays where it got to.
+    for (const entity of [...this.state.values()]) for (const [field, value] of Object.entries(entity.fields)) {
+      if (isMotion(value) && value.motion.rate) this.flowWrite(entity.id, field, motionValue(value.motion, this.now));
+    }
+    if (!moving.length) { this.drawn = { key, reads: new Set(), at: this.writeCount }; return; }
+    type Values = Map<string, Record<string, Value>>;
+    const start: Values = new Map(moving.map((m) => [m.id, { ...this.state.get(m.id)!.fields }]));
+    // One step of dt for all of them, one device after the other.
+    const advance = (from: Values, time: number, dt: number): Values => {
+      const state = new Map(this.state);
+      const next: Values = new Map();
+      for (const [id, fields] of from) { const copy = { ...fields }; next.set(id, copy); state.set(id, { ...this.state.get(id)!, fields: copy }); }
+      for (const m of moving) this.runMode(m.body, m.id, state, time, dt, new Map([['dt', dt]]));
+      return next;
+    };
+    const numbers = (values: Values) => [...values].flatMap(([id, fields]) => Object.entries(fields).filter(([, v]) => typeof v === 'number').map(([f, v]) => [`${id}.${f}`, v as number] as [string, number]));
+    // A step of dt, and the same in two halves: when they agree, the step is fine, and the halves are made better still.
+    const tryStep = (from: Values, time: number, dt: number): { values: Values; error: number } => {
+      const whole = advance(from, time, dt);
+      const half = advance(from, time, dt / 2);
+      const halves = advance(half, time + dt / 2, dt / 2);
+      const [was, one, middle] = [new Map(numbers(from)), new Map(numbers(whole)), new Map(numbers(half))];
+      let error = 0;
+      for (const [id, fields] of halves) for (const [field, v] of Object.entries(fields)) {
+        if (typeof v !== 'number') continue;
+        const k: string = `${id}.${field}`;
+        const [a, b, m] = [one.get(k) ?? v, was.get(k) ?? v, middle.get(k) ?? v];
+        // Both halves change it alike, and so does the whole step (a ramp that comes to its end in the step does not).
+        const diff = Math.max(Math.abs(a - v), Math.abs((m - b) - (v - m)));
+        const room = 1e-3 * Math.abs(v - b) + 1e-9 * Math.max(Math.abs(v), Math.abs(b)) + 1e-12;
+        error = Math.max(error, diff / room);
+        if (Math.abs(a - v) <= room) fields[field] = 2 * v - a;
+      }
+      return { values: halves, error };
+    };
+    const holdsAt = (values: Values, time: number) => {
+      const state = new Map(this.state);
+      for (const [id, fields] of values) state.set(id, { ...this.state.get(id)!, fields });
+      for (const entity of state.values()) {
+        const kind = this.model.kinds.get(entity.kind);
+        if (!kind?.transitions.length) continue;
+        const move = kind.transitions.find((t) => t.from.includes(String(entity.fields.mode)) && this.truthy(this.eval(t.when, { view: { index: this.views.length, time, state }, prev: state, vars: this.heardBy(t, new Set()), self: entity.id, probe: true, fresh: true })));
+        if (move) return { id: entity.id, move };
+      }
+      return undefined;
+    };
+    const outer = this.reading;
+    const reading: Reading = { reads: new Set(), timed: false };
+    this.reading = reading;
+    const times = [this.now];
+    const tracks = new Map<string, number[]>(numbers(start).map(([k, v]) => [k, [v]]));
+    let [t, values, dt] = [this.now, start, this.until - this.now];
+    let found: { at: number; id: string; move: ModeChange } | undefined;
+    try {
+      const already = holdsAt(values, t);
+      while (t < this.until - 1e-9) {
+        dt = Math.min(dt, this.until - t);
+        const tried = tryStep(values, t, dt);
+        if (tried.error > 1 && dt > 1e-3) { dt /= 2; continue; }
+        const coming = already ? undefined : holdsAt(tried.values, t + dt);
+        if (coming) {
+          // It comes true in this step: when, to a microsecond?
+          let [lo, hi, at, which] = [0, dt, tried.values, coming];
+          while (hi - lo > 1e-7) {
+            const mid = (lo + hi) / 2;
+            const there = tryStep(values, t, mid).values;
+            const now = holdsAt(there, t + mid);
+            if (now) [hi, at, which] = [mid, there, now];
+            else lo = mid;
+          }
+          // To a microsecond: the nearest one if it holds there, else the next one.
+          const near = roundTime(t + hi);
+          const there = near > t && near < t + hi ? tryStep(values, t, near - t).values : undefined;
+          const moment = near >= t + hi || (there && holdsAt(there, near)) ? near : Math.ceil((t + hi) * 1e6) / 1e6;
+          [t, values] = [moment, there && moment === near ? there : at];
+          times.push(t);
+          for (const [k, v] of numbers(values)) tracks.get(k)?.push(v);
+          found = { at: t, ...which };
+          break;
+        }
+        [t, values] = [roundTime(t + dt) === roundTime(this.until) ? this.until : t + dt, tried.values];
+        times.push(t);
+        for (const [k, v] of numbers(values)) tracks.get(k)?.push(v);
+        dt *= 2;
+      }
+    } finally { this.reading = outer; }
+    for (const [k, track] of tracks) {
+      const dot = k.indexOf('.');
+      const [id, field] = [k.slice(0, dot), k.slice(dot + 1)];
+      if (track.every((v) => v === track[0])) { this.flowWrite(id, field, track[0]); continue; }
+      this.flowWrite(id, field, { motion: { points: track.map((v) => [v, 0] as Point), times: [...times], t0: times[0], t1: times[times.length - 1], scalar: true, rate: true } });
+    }
+    this.drawn = { key, reads: reading.reads, at: this.writeCount };
+    if (found) {
+      const { id, move } = found;
+      this.schedule(found.at, { kind: 'transition', label: `${id}: ${this.state.get(id)!.fields.mode} -> ${move.to}`, device: id, cause: this.current?.index }, () => gen === this.flowGen && this.change(id, move), 0, true);
+    }
+  }
+
+  /** A mode's steps over dt, on values that nobody else sees yet. */
+  private runMode(steps: Step[], self: string, state: State, time: number, dt: number, vars: Map<string, Value>): void {
+    for (const step of steps) {
+      const env: Env = { view: { index: this.views.length, time, state }, prev: state, vars, self, probe: true, fresh: true };
+      if (step.s === 'let') vars = new Map([...vars, [step.name, this.eval(step.value, env)]]);
+      else if (step.s === 'if') this.runMode(this.truthy(this.eval(step.cond, env)) ? step.then : step.else, self, state, time, dt, new Map(vars));
+      else if (step.s === 'assign') {
+        const field = step.target.k === 'name' ? step.target.name : step.target.k === 'member' && step.target.target.k === 'name' && step.target.target.name === 'self' ? step.target.field : undefined;
+        if (!field || !(field in state.get(self)!.fields)) throw new EvalError(`${self}: ${step.src}: a mode changes only the device's own values`);
+        state.get(self)!.fields[field] = this.eval(step.value, env);
+      }
+    }
+  }
+
+  /** What changes by itself is not written by anybody: no write in the trace. */
+  private flowWrite(id: string, field: string, value: Value): void {
+    const entity = this.state.get(id)!;
+    if (deepEqual(entity.fields[field] ?? null, value)) return;
+    this.state.set(id, { ...entity, fields: { ...entity.fields, [field]: value } });
+    this.writtenAt.set(`${id}.${field}`, ++this.writeCount);
+  }
+
+  /**
+   * When does a `when` of a device come true, or a constraint break, before the next step? Only for what reads
+   * a value that changes in a mode. The moment is found to a microsecond, and is a step of its own.
+   */
+  private predict(): void {
+    if (![...this.worked.values()].some((w) => w.flowing) && ![...this.state.values()].some((e) => Object.values(e.fields).some((v) => isMotion(v) && v.motion.rate))) return;
+    const gen = ++this.predictGen;
+    const end = Math.min(this.queue.find((entry) => !entry.crossing)?.time ?? this.until, this.until);
+    if (end <= this.now) return;
+    // The first moment in (now, end] that it is true, if it becomes true there.
+    const first = (holds: (time: number) => boolean, curved: boolean): number | undefined => {
+      let lo = this.now;
+      let hit: number | undefined;
+      const candidates: number[] = [];
+      if (curved) for (let t = this.now + 60; t < end; t += 60) candidates.push(t);
+      candidates.push(end);
+      for (const t of candidates) { if (holds(t)) { hit = t; break; } lo = t; }
+      if (hit === undefined) return undefined;
+      let hi = hit;
+      while (hi - lo > 1e-6) { const mid = (lo + hi) / 2; if (holds(mid)) hi = mid; else lo = mid; }
+      // The moment to a microsecond: the nearest one, if it is true there.
+      const near = roundTime(hi);
+      return near >= hi || holds(near) ? near : Math.ceil(hi * 1e6) / 1e6;
+    };
+    const watch = (look: () => boolean): Reading | undefined => {
+      const outer = this.reading;
+      const reading: Reading = { reads: new Set(), timed: false };
+      this.reading = reading;
+      try { return look() ? undefined : reading; } catch { return undefined; } finally { this.reading = outer; }
+    };
+    for (const entity of this.state.values()) for (const rule of this.model.kinds.get(entity.kind)?.rules ?? []) {
+      if (freeVars(rule.cond).size || rule.delay) continue;
+      const key = `${rule.at.line}:${rule.at.column}|${entity.id}|`;
+      if (this.triggers.get(key)) continue;
+      const holds = (time: number) => this.truthy(this.eval(rule.cond, this.probeAt(time, entity.id)));
+      const reading = watch(() => holds(this.now));
+      if (!reading?.flowing) continue;
+      const at = first(holds, Boolean(reading.curved));
+      if (at === undefined) continue;
+      const self = entity.id;
+      this.schedule(at, { kind: 'action', label: `${self}: ${rule.src.replace(/\s+do\b[\s\S]*$/, '')}`, device: self, cause: this.current?.index }, () => {
+        if (gen !== this.predictGen) return false;
+        this.triggers.set(key, true);
+        this.exec(rule.body, 0, this.live(new Map(), self), () => {});
+      }, 0, true);
+    }
+    for (const constraint of this.model.constraints) {
+      if ([...this.open.values()].some((v) => v.constraint === constraint.name)) continue;
+      const holds = (time: number) => this.constraintHolds(constraint.formula, this.probeAt(time));
+      const reading = watch(() => !holds(this.now));
+      if (!reading?.flowing) continue;
+      const at = first((time) => !holds(time), Boolean(reading.curved));
+      if (at === undefined) continue;
+      this.schedule(at, { kind: 'physics', label: `${constraint.name} breaks`, cause: this.current?.index }, () => gen === this.predictGen, 0, true);
+    }
+  }
+
+  private constraintHolds(f: Expr, env: Env): boolean {
+    if (f.k === 'quant' && f.q === 'forall') {
+      return this.bound(f, env).every(([, inner]) => (f.where && !this.truthy(this.eval(f.where, inner))) || this.truthy(this.eval(f.body, inner)));
+    }
+    return this.truthy(this.eval(f, env));
   }
 
   // ------------------------------------------------------------ after each event: constraints and triggers
@@ -1399,7 +1795,9 @@ class Runtime {
         case 'assign': {
           const slot = this.lvalue(step.target, live);
           const value = this.eval(step.value, live);
+          const written = this.current!.writes.length;
           this.write(slot.entity, slot.field, slot.update(value));
+          if (this.current!.writes.length === written) break;
           this.calculate();
           if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
@@ -1412,6 +1810,16 @@ class Runtime {
             this.exec(step.body, 0, inner, () => {});
           }
           break;
+        }
+        case 'let': {
+          env = { ...env, vars: new Map([...env.vars, [step.name, this.eval(step.value, live)]]) };
+          break;
+        }
+        case 'if': {
+          const branch = this.truthy(this.eval(step.cond, live)) ? step.then : step.else;
+          const after = env;
+          this.exec(branch, 0, env, () => this.exec(steps, i + 1, after, done));
+          return;
         }
         case 'emit': {
           const payload: Record<string, Value> = {};
@@ -1559,6 +1967,13 @@ class Runtime {
   private checkConstraints(): void {
     const env = this.latest();
     for (const constraint of this.model.constraints) {
+      // Nothing it reads has changed, and it does not read time: it holds or fails as before.
+      const key = `constraint ${constraint.name}`;
+      const known = this.worked.get(key);
+      if (known && known.size === this.state.size && (!known.timed || known.time === env.view.time) && [...known.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= known.at)) continue;
+      const reading: Reading = { reads: new Set<string>(), timed: false };
+      this.reading = reading;
+      const at = this.writeCount;
       const breaches = new Map<string, string>();
       try {
         const f = constraint.formula;
@@ -1571,6 +1986,8 @@ class Runtime {
       } catch (error) {
         breaches.set('error', `cannot evaluate: ${(error as Error).message}`);
       }
+      this.reading = undefined;
+      this.worked.set(key, { ...reading, at, size: this.state.size, time: env.view.time });
       const moment: Moment = { moment: env.view.index, time: env.view.time };
       for (const [key, detail] of breaches) {
         const id = `${constraint.name}/${key}`;
@@ -1788,9 +2205,29 @@ class Runtime {
     const sub = this.deviceNodes.get(`${id}.${field}`);
     if (sub) return ref(`${id}.${field}`);
     const entity = env.view.state.get(id);
+    this.reading?.reads.add(`${id}.${field}`);
     if (!entity) return null;
     let value = entity.fields[field] ?? null;
-    if (isMotion(value)) value = motionValue(value.motion, env.view.time);
+    if (isMotion(value)) {
+      if (this.reading) {
+        this.reading.timed = true;
+        if (value.motion.rate) this.reading.flowing = true;
+        if (value.motion.times) this.reading.curved = true;
+      }
+      value = motionValue(value.motion, env.view.time);
+    } else if (env.fresh) {
+      // Worked out in small steps: what is calculated is worked out again, for that moment.
+      const decl = this.calculatedOf(entity.kind, field);
+      if (decl?.init) value = this.eval(decl.init, { view: env.view, prev: env.prev, vars: new Map(), self: id, probe: true, fresh: true });
+    } else if (this.reading || env.probe) {
+      // Calculated from what changes in a mode: between steps it is worked out for that moment.
+      const worked = this.worked.get(`${id}.${field}`);
+      if (worked?.flowing) {
+        if (this.reading) { this.reading.timed = true; this.reading.flowing = true; this.reading.curved ||= worked.curved; }
+        const decl = env.probe ? this.calculatedOf(entity.kind, field) : undefined;
+        if (decl?.init) value = this.eval(decl.init, { view: env.view, prev: env.prev, vars: new Map(), self: id, probe: true });
+      }
+    }
     if (env.ctx && entity.kind !== 'Transit') env.ctx.reads.push({ entity: id, kind: entity.kind, field, value });
     return value;
   }
@@ -1866,7 +2303,8 @@ class Runtime {
       case 'name': return this.resolve(e.name, env);
       case 'range': {
         const [from, to] = [this.eval(e.from, env), this.eval(e.to, env)];
-        return from === null || to === null ? null : { interval: [this.num(from), this.num(to)] };
+        if (from === null || to === null) return null;
+        return e.span ? { span: [this.num(from), this.num(to)] } : { interval: [this.num(from), this.num(to)] };
       }
       case 'tuple': return e.items.map((item) => this.eval(item, env));
       case 'list': return e.items.map((item) => this.eval(item, env));
@@ -1879,6 +2317,7 @@ class Runtime {
         // A copy says what was so when it was made: the holder's own, and nobody's read.
         if (isCopy(target)) return this.copyField(target, e.field, env);
         if (isRef(target)) return this.read(env, target.ref, e.field);
+        if (isSpan(target)) return e.field === 'min' ? target.span[0] : e.field === 'max' ? target.span[1] : null;
         if (isInterval(target)) {
           const [start, end] = target.interval;
           const length = end - start;
@@ -1905,6 +2344,17 @@ class Runtime {
         if (Array.isArray(target) && typeof key === 'number') return target[key] ?? null;
         if (isObject(target)) return target[show(key)] ?? null;
         throw new EvalError(`cannot index ${e.target.src}`);
+      }
+      case 'slice': {
+        const target = this.eval(e.target, env);
+        if (target === null) return null;
+        if (!Array.isArray(target)) throw new EvalError(`${e.target.src} is not a list`);
+        const place = (side: Expr | undefined, open: number) => {
+          if (!side) return open;
+          const n = this.num(this.eval(side, env));
+          return n < 0 ? Math.max(0, target.length + n) : Math.min(n, target.length);
+        };
+        return target.slice(place(e.from, 0), place(e.to, target.length));
       }
       case 'unary': {
         const v = this.eval(e.e, env);
@@ -1934,6 +2384,7 @@ class Runtime {
         return this.eval(e.body, this.withLet(e, env));
       case 'if': return this.eval(this.truthy(this.eval(e.cond, env)) ? e.then : e.else, env);
       case 'for': {
+        if (this.reading) this.reading.timed = true;
         // Back through the states, as long as it was true in each.
         const since = env.view.time - this.num(this.eval(e.over, env));
         for (let k = env.view.index; k >= 0; k--) {
@@ -1989,6 +2440,7 @@ class Runtime {
         return pa !== null && pb !== null && distance(pa, pb) <= tolerance;
       }
       case 'in': {
+        if (isSpan(b)) return typeof a === 'number' && a >= b.span[0] && a <= b.span[1];
         if (isInterval(b)) {
           const [from, to] = isInterval(a) ? a.interval : [a, a];
           if (typeof from !== 'number' || typeof to !== 'number') return false;
@@ -2029,7 +2481,9 @@ class Runtime {
     switch (fn) {
       case 'point': return this.pointOrNone(arg(0), env);
       // The time of the state being judged: the event's instant, or a past instant under `at`.
-      case 'now': return env.view.time;
+      case 'now':
+        if (this.reading) { this.reading.timed = true; this.reading.flowing = true; this.reading.curved = true; }
+        return env.view.time;
       case 'abs': return Math.abs(this.num(arg(0)));
       case 'floor': return Math.floor(this.num(arg(0)));
       case 'sum': return this.items(arg(0), env).reduce<number>((total, v) => total + this.num(v), 0);
@@ -2037,6 +2491,10 @@ class Runtime {
         const values = (args.length === 1 ? this.items(arg(0), env) : args.map((_, k) => arg(k))).map((v) => this.num(v));
         if (!values.length) return null;
         return fn === 'min' ? Math.min(...values) : Math.max(...values);
+      }
+      case 'clamp': {
+        const [v, lo, hi] = [arg(0), arg(1), arg(2)];
+        return v === null ? null : Math.min(Math.max(this.num(v), lo === null ? -Infinity : this.num(lo)), hi === null ? Infinity : this.num(hi));
       }
       case 'distance': {
         const a = this.pointOrNone(arg(0), env);
@@ -2061,6 +2519,7 @@ class Runtime {
         return isInterval(a) && isInterval(b) ? Math.max(0, Math.min(a.interval[1], b.interval[1]) - Math.max(a.interval[0], b.interval[0])) : 0;
       }
       case 'became': {
+        if (this.reading) this.reading.timed = true;
         const now = this.truthy(arg(0));
         const before = this.truthy(this.eval(args[0], { ...env, view: { ...env.view, index: env.view.index - 1, state: env.prev } }));
         return now && !before && env.view.index > 0;
@@ -2086,6 +2545,7 @@ function typeOf(e: Expr, name: string): string | undefined {
   if (e.k === 'binary' && e.op === 'and') return typeOf(e.left, name) ?? typeOf(e.right, name);
   return undefined;
 }
+
 
 function freeVars(e: Expr, into = new Set<string>()): Set<string> {
   if (e.k === 'var') into.add(e.name);

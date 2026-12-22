@@ -40,7 +40,7 @@ describe('battery trading: sun and battery behind one cable', () => {
   const offers = (power: string) => (text: string) => text.replace('[0, 0, 0, 0, 1, 1, 1, 1]', power);
   const sellsTooMuch = offers('[1, 1, 1, 1, 1, 1, 1, 1]');
   const nothingBreaks = (text: string) => text.replace(/ *story APartBreaks [^]*?\n {4}\}\n/, '');
-  const nobodySaysSo = (text: string) => text.replace(/(-> breakPart\(2\)\n)[^]*?\n(?= {4}\}\n)/, '$1');
+  const nobodySaysSo = (text: string) => text.replace(/(-> PartBreaks\(2\) -> BigBattery\n)[^]*?\n(?= {4}\}\n)/, '$1');
   /** The balancer calls the last two quarters as well. */
   const calledToTheEnd = (text: string) => text.replace(/( *)story Day3Settlement/, `
     story LastCalls at 1d + 18h + 20min {
@@ -94,7 +94,7 @@ $&`);
   test('a cloud within a delivery period: the battery makes up for it, and without the controller it does not', () => {
     expect(each(evening(goesRight), 'metered')[0]).toBe(1);
     // The panels do not say that a cloud is there, so the controller goes on as before.
-    const r = evening((text) => goesRight(text).replace(/(story ACloudPasses.*\n *Panels -> shine\(2\)\n).*\n.*\n/, '$1'));
+    const r = evening((text) => goesRight(text).replace(/(story ACloudPasses.*\n *change Weather \{ sun: 2; \}\n).*\n.*\n/, '$1'));
     expect(violated(r)).toEqual(['PromisedIsDelivered/Delivery[1d + 17:00]']);
   });
 
@@ -126,7 +126,7 @@ $&`);
       expect(complaints(auction('[4, 4, 4, 4, 3, 3, 3, 4]'))).toContain('OfferedSaleIsAvailable/AuctionSale');
     });
     test('power enough, but not the energy: a battery with less in it', () => {
-      const little = (text: string) => text.replace('BigBattery { capacity: 6; charge: 1;', 'BigBattery { capacity: 6; charge: 0;');
+      const little = (text: string) => text.replace('ramp: 3; charge: 1;', 'ramp: 3; charge: 0;');
       expect(complaints(little)).toEqual(['OfferedSaleIsAvailable/AuctionSale']);
       expect(complaints((text) => auction('[3, 3, 3, 3, 3, 3, 3, 3]')(little(text)))).toEqual([]);
     });
@@ -219,7 +219,8 @@ $&`));
   test('a story that repeats, until it stops', () => {
     const r = evening();
     const times = (type: string) => r.messages.filter((m) => m.type === type).map((m) => m.time / 3600 - 24);
-    expect(times('MeterReading')).toEqual([17.25, 17.5, 17.75, 18, 18.25, 18.5, 18.75, 19]);
+    // The count at the start of each quarter, and at its end.
+    expect(times('MeterReading')).toEqual([17, 17.25, 17.5, 17.75, 18, 18.25, 18.5, 18.75, 19]);
     expect(times('ChargeReading').filter((t) => t > 0 && t < 17)).toEqual([11.5, 12.5, 13.5, 14.5, 15.5, 16.5]);
   });
 
@@ -235,9 +236,10 @@ $&`));
     start { change BigBattery { charge: 3.5; } }
   }
 }`) : text));
-    // Full after an hour, an hour before it was told to stop.
+    // Full after an hour, an hour before it was told to stop; its power comes up to 2.5 MW in 5/6 of a second.
     expect(staticProblems(r)).toEqual([]);
-    expect(r.views.find((v) => v.state.get('BigBattery')!.fields.charge === 6 * MWh)!.time).toBe(h(12) + 1);
+    const full = r.events.find((e) => e.label === 'BigBattery: Running -> Full')!;
+    expect(full.time).toBeCloseTo(h(12) + 1 + 5 / 12, 3);
   });
 });
 

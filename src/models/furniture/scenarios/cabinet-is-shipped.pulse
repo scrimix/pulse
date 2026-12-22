@@ -9,67 +9,73 @@ scenarios for "../furniture-line.pulse" {
     // The next part waits on the infeed while the last one is milled.
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      Warehouse -> Transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+      upperFeed -> Arrived(upperFeed.end) -> Machining
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      Warehouse -> Transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+      upperFeed -> Arrived(upperFeed.end) -> Machining
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story FeedTop after FeedRight {
       Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
-      Warehouse -> transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
+      Warehouse -> Transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(StoredPart[Top01].slot, upperFeed.entry) -> Warehouse
+      WarehouseRobot1 -> Ready() -> Warehouse
+      upperFeed -> Arrived(upperFeed.end) -> Machining
       upperCnc -> TakenIn(upperFeed.end) -> Machining
     }
 
     story MillLeft after StartCargo {
-      Machining -> load(CAB600L, CAB600L.layout) -> upperCnc
+      Machining -> Load(CAB600L, CAB600L.layout) -> upperCnc
       upperCnc -> Milled(upperCnc.end) -> Machining
       Machining -> PartMilled(CabinetCargo, CAB600L, upperCnc.end) -> Palletization
     }
 
     story MillRight after MillLeft {
-      Machining -> load(CAB600R, CAB600R.layout) -> upperCnc
+      Machining -> Load(CAB600R, CAB600R.layout) -> upperCnc
       upperCnc -> Milled(upperCnc.end) -> Machining
       Machining -> PartMilled(CabinetCargo, CAB600R, upperCnc.end) -> Palletization
     }
 
     story MillTop after MillRight {
-      Machining -> load(CAB600T, CAB600T.layout) -> upperCnc
+      Machining -> Load(CAB600T, CAB600T.layout) -> upperCnc
       upperCnc -> Milled(upperCnc.end) -> Machining
       Machining -> PartMilled(CabinetCargo, CAB600T, upperCnc.end) -> Palletization
     }
 
     // Placing waits for the shield; milling did not.
     story StackLeft after MillLeft, LayShield {
-      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
       PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
     story StackRight after MillRight, StackLeft {
-      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
       PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
     story StackTop after MillTop, StackRight {
-      Palletization -> transfer(upperCnc.end, Stack01) -> PalletRobot1
+      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
       PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
     story Ship after StackTop {
       Palletization -> CargoStacked(CabinetCargo) -> Shipping
-      Shipping -> shift(zone1, chariot.deck) -> chariot
+      Shipping -> Shift(zone1, chariot.deck) -> chariot
       chariot -> Shifted(zone1, chariot.deck) -> Shipping
-      Shipping -> drive(output) -> chariot
+      Shipping -> Drive(output) -> chariot
       chariot -> StoppedAt(output) -> Shipping
     }
   }

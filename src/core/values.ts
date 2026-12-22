@@ -10,7 +10,7 @@ export interface Ref { ref: string }
 export interface Copy { ref: string; copy: Record<string, Value>; at: number }
 /** A field value that moves linearly along `points` between t0 and t1 (a simulated transition).
  * A scalar motion (a number such as a lift height) uses the x coordinate only. */
-export interface Motion { motion: { points: Point[]; t0: number; t1: number; scalar?: boolean } }
+export interface Motion { motion: { points: Point[]; t0: number; t1: number; scalar?: boolean; /** When it is at each point: it goes from one to the next in time. */ times?: number[]; /** A state that changes at a rate, between the steps of a run. */ rate?: boolean } }
 /** A recorded instant: the state after trace event `moment`. */
 export interface Moment { moment: number; time: number }
 export interface KindValue { kindOf: string }
@@ -18,10 +18,13 @@ export interface KindValue { kindOf: string }
 /** `17:00..19:00`, in seconds; the end is not in it. */
 export interface Interval { interval: [number, number] }
 
+/** `1 MWh .. 6 MWh`: from one value to another, both in it. */
+export interface Span { span: [number, number] }
+
 export type Value =
   | number | string | boolean | null
   | Value[]
-  | Ref | Copy | Motion | KindValue | Interval
+  | Ref | Copy | Motion | KindValue | Interval | Span
   | { [key: string]: Value };
 
 export const ref = (id: string): Ref => ({ ref: id });
@@ -32,6 +35,7 @@ export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref ===
 export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;
 export const isInterval = (v: unknown): v is Interval => isObject(v) && Array.isArray(v.interval);
+export const isSpan = (v: unknown): v is Span => isObject(v) && Array.isArray(v.span);
 export const isKind = (v: unknown): v is KindValue => isObject(v) && 'kindOf' in v;
 export const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
 
@@ -76,6 +80,15 @@ export function along(points: Point[], f: number): Point {
 }
 
 export function motionAt(motion: Motion['motion'], time: number): Point {
+  const { times, points } = motion;
+  if (times) {
+    if (time <= times[0]) return points[0];
+    for (let k = 0; k + 1 < times.length; k++) if (time <= times[k + 1]) {
+      const f = times[k + 1] === times[k] ? 1 : (time - times[k]) / (times[k + 1] - times[k]);
+      return [points[k][0] + (points[k + 1][0] - points[k][0]) * f, points[k][1] + (points[k + 1][1] - points[k][1]) * f];
+    }
+    return points[points.length - 1];
+  }
   const span = motion.t1 - motion.t0;
   return along(motion.points, span <= 0 ? 1 : (time - motion.t0) / span);
 }
@@ -93,7 +106,8 @@ export function show(v: unknown, keys?: Set<string>): string {
   if (isRef(v)) return v.ref.includes('~') ? `${v.ref.split('~')[0]} (moving)` : v.ref;
   if (isKind(v)) return v.kindOf;
   if (isInterval(v)) return intervalText(v.interval);
-  if (isMotion(v)) return `moving to ${show(motionValue(v.motion, v.motion.t1))}`;
+  if (isSpan(v)) return `${round(v.span[0])} .. ${round(v.span[1])}`;
+  if (isMotion(v)) return v.motion.rate ? `${show(v.motion.points[0][0])}, changing` : `moving to ${show(motionValue(v.motion, v.motion.t1))}`;
   const record = v as Record<string, unknown>;
   const key = keys && Object.keys(record).find((k) => keys.has(k));
   if (key) return show(record[key]);

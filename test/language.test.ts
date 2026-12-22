@@ -17,7 +17,7 @@ describe('Pulse language', () => {
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
     expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Plant', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
     expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Plant', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
-    expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'Arrived', 'TransferDone', 'Ready', 'Deliver']);
+    expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'TransferDone', 'Ready', 'Arrived', 'Deliver']);
     expect(model.problems).toEqual([]);
   });
 
@@ -108,7 +108,7 @@ describe('Pulse language', () => {
   });
 
   test('a value must fit: any node or carrier is a Location, a word is not', () => {
-    expect(staticProblems('Shipping -> drive(output)', 'Shipping -> drive(zone1)')).toEqual(['drive.to is RailStop; given PalletizationZone']);
+    expect(staticProblems('Shipping -> Drive(output)', 'Shipping -> Drive(zone1)')).toEqual(['Drive.to is RailStop; given PalletizationZone']);
     expect(staticProblems('CabinetCargo.articles, upper)', '[CAB600L, Stack01], upper)')).toEqual(['MillParts.articles is Article; given Stack']);
     expect(staticProblems('[upper, upper, upper]', '[upper, middle, upper]')).toEqual(['PartsAreIn.sides is upper, lower; given middle']);
     expect(staticProblems('Deliver(Left01, upperFeed.entry)', 'Deliver(Left01, upperFeed.entri)')).toEqual(['Deliver.to is Location; given a word']);

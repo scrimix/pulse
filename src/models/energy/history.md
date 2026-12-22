@@ -216,3 +216,21 @@ No number of the evening changed.
 **Corrected: a false alarm.** `PowerIsPromisedOnce` was broken for the three seconds between the part breaking and the dispatcher saying so. Nobody can be faster than the world, so a minute is allowed now, and the evening runs clean. If nobody says that the part broke, the constraint still finds it (in the tests).
 
 **Quarters, not sums of 15 minutes** (2026-12-21). The model typed the start of each of its 8 delivery periods, twice, and every list was read with `start + i * 15min`. The language now has intervals: `Quarter` is a type, `Position[q]` and `Delivery[q]` are known by their quarter, and an offer and a charging have a period. `Activation` keeps names: whether the balancer may call twice in the same quarter is an open question. No number of the evening changed.
+
+## Sketch 7: a battery that is told a setpoint (2026-12-22, for review)
+
+**Wrong:** the site computer started an action of the battery by hand, `SiteController -> run(2) -> BigBattery`, as if it called a function. `run` moved the charge toward empty or full over the time that was left, and a new command had to `abort` the last one. A real battery is told a setpoint and holds it until it is told another. The panels were told how strongly the sun shone (`Panels -> shine(4)`), and the meter counted by subtracting the battery's charge from what the panels made, so it measured nothing itself.
+
+**Fix:**
+- The battery is told `Setpoint`, and a part breaks by `Wear -> PartBreaks(2) -> BigBattery`. Its power goes toward the setpoint as fast as it can (`ramp`), and no further than it can give.
+- How it changes is said by its modes, `Running`, `Empty` and `Full`, and the transitions between them. A transition is a row of the trace, at the moment it comes true.
+- The sun is a world, `Weather`, which a story changes; the panels give what it gives, at most their peak. It sets at 22:00.
+- The meter counts what goes through the cable, and says its count every quarter of an hour. The balancer takes the readings of the evening and works out each quarter as the difference of two counts.
+
+The battery is full 0.4 seconds later than before (its power takes 5/6 of a second to come up). No number of the evening changed.
+
+**The LLM's wrong versions on the way:**
+- A loop that sampled the battery every 10 seconds: the run took 40 seconds, and how late the battery followed its setpoint depended on the period.
+- A rate on the charge (`changing by -power`), a `when charge reaches 0 MWh` line, and a `given` field in the battery for the meter to read. The designer: the transitions were not written down, and what the meter counts is the meter's.
+- The designer's own sketch had a `limit` and a `LimitReached` state, and the LLM left them out. They are in the language now; this battery runs to empty and full, and does not use them yet.
+- `Running -> LimitReached when charge <= limit.min or …` without the direction of the power: at the limit, a setpoint that charges took the battery out, and it went straight back in. The run showed it.

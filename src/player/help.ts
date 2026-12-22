@@ -217,9 +217,13 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
+      on Scan(parcel) =&gt; scan(parcel);
       action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
+      on EnterCode(code) =&gt; enterCode(code);
       action enterCode(code: Number) { emit CodeEntered(code: code); }
+      on ShowOnMap(box) =&gt; showOnMap(box);
       action showOnMap(box: id Box) { map = box; }
+      on SayWrongCode() =&gt; sayWrongCode();
       action sayWrongCode() { map = none; }
     }
     device Box {
@@ -227,9 +231,12 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
       state door: DoorState = Locked;
       state light: Light = Off;
       // The door opens a little by itself.
+      on PopOpen() =&gt; popOpen();
       action popOpen() { door = Ajar; light = On; }
+      on PullOpen() =&gt; open();
       action open() { door = Open; }
       // The door bounces back and locks.
+      on PullTooHard() =&gt; openTooHard();
       action openTooHard() {
         door = Open;
         wait 1s;
@@ -237,10 +244,23 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
         light = Off;
         emit DoorClosed(box: self);
       }
+      on PutIn(parcel) =&gt; putIn(parcel);
       action putIn(parcel: id Parcel) { inside = parcel; }
+      on TakeOut() =&gt; takeOut();
       action takeOut() { inside = none; }
+      on PushShut() =&gt; close();
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
+    message Scan { parcel: id Parcel; }
+    message EnterCode { code: Number; }
+    message ShowOnMap { box: id Box; }
+    message SayWrongCode;
+    message PopOpen;
+    message PullOpen;
+    message PullTooHard;
+    message PutIn { parcel: id Parcel; }
+    message TakeOut;
+    message PushShut;
     message ParcelScanned { parcel: id Parcel; }
     message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
@@ -271,7 +291,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     knows: Lockers, Deliveries;
     writes: Delivery;
     receives: ParcelScanned, CodeEntered, DoorClosed;
-    sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
+    sends: PopOpen, ShowOnMap, SayWrongCode, ParcelIsHere, ThanksForPickingUp;
   }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -292,30 +312,30 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   Box Box8;
 
   story Deliver at 5min {
-    Carl -&gt; scan(AnnParcel) -&gt; Screen1
+    Carl -&gt; Scan(AnnParcel) -&gt; Screen1
     Screen1 -&gt; ParcelScanned(AnnParcel) -&gt; LockerService
-    LockerService -&gt; popOpen() -&gt; Box7
-    LockerService -&gt; showOnMap(Box7) -&gt; Screen1
-    Carl -&gt; open() -&gt; Box7
-    Carl -&gt; putIn(AnnParcel) -&gt; Box7
-    Carl -&gt; close() -&gt; Box7
+    LockerService -&gt; PopOpen() -&gt; Box7
+    LockerService -&gt; ShowOnMap(Box7) -&gt; Screen1
+    Carl -&gt; PullOpen() -&gt; Box7
+    Carl -&gt; PutIn(AnnParcel) -&gt; Box7
+    Carl -&gt; PushShut() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ParcelIsHere(AnnDelivery, Box7, 4821) -&gt; Ann
     change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
-    Ann -&gt; enterCode(4821) -&gt; Screen1
+    Ann -&gt; EnterCode(4821) -&gt; Screen1
     Screen1 -&gt; CodeEntered(4821) -&gt; LockerService
-    LockerService -&gt; popOpen() -&gt; Box7
-    LockerService -&gt; showOnMap(Box7) -&gt; Screen1
-    Ann -&gt; openTooHard() -&gt; Box7
+    LockerService -&gt; PopOpen() -&gt; Box7
+    LockerService -&gt; ShowOnMap(Box7) -&gt; Screen1
+    Ann -&gt; PullTooHard() -&gt; Box7
     Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
     LockerService -&gt; ThanksForPickingUp(AnnDelivery) -&gt; Ann
   }
   story TryAgain after PickUp {
-    Ann -&gt; enterCode(4821) -&gt; Screen1
+    Ann -&gt; EnterCode(4821) -&gt; Screen1
     Screen1 -&gt; CodeEntered(4821) -&gt; LockerService
-    LockerService -&gt; sayWrongCode() -&gt; Screen1
+    LockerService -&gt; SayWrongCode() -&gt; Screen1
   }
 }</pre>
 <p><b>What the run says:</b> <i>PickedUpIsGone</i> is broken. The locker only notices that the door was closed, and takes that for "picked up". Ann's code no longer works, and her parcel is behind the door. The next courier may even get that box for another parcel.</p>
@@ -346,12 +366,12 @@ Warehouse -&gt; ItemsReserved(AnnOrder) -&gt; Checkout</pre>
 <p>A module can't look into another's data: it asks, or is sent a copy. So the diagram, and what each module has to know, follow from the messages.</p>
 <p><b>A <i>story</i> is one continuous piece of behaviour</b>, such as storing one part. Its lines follow each other, and it waits where the world has to answer first: here, until the belt says that the part arrived. A larger system, such as a factory, is many stories running side by side on one clock, joined by what starts them:</p>
 <pre>story Store at 5s {
-  Warehouse -&gt; transfer(gate, belt.entry) -&gt; Robot
+  Warehouse -&gt; Transfer(gate, belt.entry) -&gt; Robot
   belt -&gt; Arrived(belt.end) -&gt; Warehouse
   Warehouse -&gt; PartIsIn(Part1) -&gt; Machining
 }
 story Mill after Store, PrepareMachine {
-  Machining -&gt; mill(Part1) -&gt; Cnc
+  Machining -&gt; Mill(Part1) -&gt; Cnc
 }
 story CheckStock at 8h every 1h {
   Warehouse -&gt; StockCount(Stock1.left) -&gt; Purchasing

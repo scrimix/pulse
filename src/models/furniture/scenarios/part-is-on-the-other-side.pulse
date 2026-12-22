@@ -53,11 +53,13 @@ scenarios for "../furniture-line.pulse" {
     story StoreRight at 5s {
       new Part Right01 in mll { article: CAB600R; }
       mll -> PartIn(Right01) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
+      MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
+      MllRobot -> Ready() -> Warehouse
       rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
 
       new StoredPart[Right01] by Warehouse from PartIn { slot: R1S2; }
-      Warehouse -> transfer(rackFeed12.end, StoredPart[Right01].slot) -> WarehouseRobot1
+      Warehouse -> Transfer(rackFeed12.end, StoredPart[Right01].slot) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(rackFeed12.end, StoredPart[Right01].slot) -> Warehouse
       Warehouse -> PartReserved(RightRequest, Right01, upper) -> Machining
       change RightRequest by Machining from PartReserved { part; side; }
@@ -67,11 +69,13 @@ scenarios for "../furniture-line.pulse" {
     story StoreTop at 35s {
       new Part Top01 in mll { article: CAB600T; }
       mll -> PartIn(Top01) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
+      MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
+      MllRobot -> Ready() -> Warehouse
       rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
 
       new StoredPart[Top01] by Warehouse from PartIn { slot: R1S1; }
-      Warehouse -> transfer(rackFeed12.end, StoredPart[Top01].slot) -> WarehouseRobot1
+      Warehouse -> Transfer(rackFeed12.end, StoredPart[Top01].slot) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(rackFeed12.end, StoredPart[Top01].slot) -> Warehouse
       Warehouse -> PartReserved(TopRequest, Top01, upper) -> Machining
       change TopRequest by Machining from PartReserved { part; side; }
@@ -81,13 +85,15 @@ scenarios for "../furniture-line.pulse" {
     story StoreLeft at 65s {
       new Part Left01 in mll { article: CAB600L; }
       mll -> PartIn(Left01) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
+      MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
+      MllRobot -> Ready() -> Warehouse
       rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
-      Warehouse -> release() -> rackFeed12
+      Warehouse -> Release() -> rackFeed12
       rackFeed34 -> Arrived(rackFeed34.end) -> Warehouse
 
       new StoredPart[Left01] by Warehouse from PartIn { slot: R3S1; }
-      Warehouse -> transfer(rackFeed34.end, StoredPart[Left01].slot) -> WarehouseRobot2
+      Warehouse -> Transfer(rackFeed34.end, StoredPart[Left01].slot) -> WarehouseRobot2
       WarehouseRobot2 -> TransferDone(rackFeed34.end, StoredPart[Left01].slot) -> Warehouse
       Warehouse -> PartReserved(LeftRequest, Left01, lower) -> Machining
       change LeftRequest by Machining from PartReserved { part; side; }
@@ -103,35 +109,38 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story LayShield after StartCargo {
-      Shipping -> carry(ShieldZone1, chariot.deck) -> gantry1
+      Shipping -> Carry(ShieldZone1, chariot.deck) -> gantry1
       gantry1 -> Carried(ShieldZone1, chariot.deck) -> Shipping
-      Shipping -> drive(zone1Dock) -> chariot
+      Shipping -> Drive(zone1Dock) -> chariot
       chariot -> StoppedAt(zone1Dock) -> Shipping
-      Shipping -> shift(chariot.deck, Stack01) -> chariot
+      Shipping -> Shift(chariot.deck, Stack01) -> chariot
       chariot -> Shifted(chariot.deck, Stack01) -> Shipping
       Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization
     }
 
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, lowerFeed.entry) -> Warehouse
-      Warehouse -> transfer(StoredPart[Left01].believedAt, lowerFeed.entry) -> WarehouseRobot2
+      Warehouse -> Transfer(StoredPart[Left01].believedAt, lowerFeed.entry) -> WarehouseRobot2
       WarehouseRobot2 -> TransferDone(StoredPart[Left01].slot, lowerFeed.entry) -> Warehouse
+      WarehouseRobot2 -> Ready() -> Warehouse
+      lowerFeed -> Arrived(lowerFeed.end) -> Machining
       lowerCnc -> TakenIn(lowerFeed.end) -> Machining
     }
 
     story MillLeft after StartCargo {
-      Machining -> load(CAB600L, CAB600L.layout) -> lowerCnc
+      Machining -> Load(CAB600L, CAB600L.layout) -> lowerCnc
       lowerCnc -> Milled(lowerCnc.end) -> Machining
       Machining -> PartMilled(CabinetCargo, CAB600L, lowerCnc.end) -> Palletization
     }
 
     // Placing waits for the shield; milling did not.
     story StackLeft after MillLeft, LayShield {
-      Palletization -> transfer(lowerCnc.end, central.end) -> PalletRobot2
+      Palletization -> Transfer(lowerCnc.end, central.end) -> PalletRobot2
       PalletRobot2 -> TransferDone(lowerCnc.end, central.end) -> Palletization
-      Palletization -> transfer(central.end, Stack01) -> PalletRobot1
+      Palletization -> Transfer(central.end, Stack01) -> PalletRobot1
       PalletRobot1 -> TransferDone(central.end, Stack01) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
+      PalletRobot2 -> Ready() -> Palletization
     }
   }
 }

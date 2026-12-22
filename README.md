@@ -386,9 +386,13 @@ system ParcelLocker {
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
+      on Scan(parcel) => scan(parcel);
       action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
+      on EnterCode(code) => enterCode(code);
       action enterCode(code: Number) { emit CodeEntered(code: code); }
+      on ShowOnMap(box) => showOnMap(box);
       action showOnMap(box: id Box) { map = box; }
+      on SayWrongCode() => sayWrongCode();
       action sayWrongCode() { map = none; }
     }
     device Box {
@@ -396,9 +400,12 @@ system ParcelLocker {
       state door: DoorState = Locked;
       state light: Light = Off;
       // The door opens a little by itself.
+      on PopOpen() => popOpen();
       action popOpen() { door = Ajar; light = On; }
+      on PullOpen() => open();
       action open() { door = Open; }
       // The door bounces back and locks.
+      on PullTooHard() => openTooHard();
       action openTooHard() {
         door = Open;
         wait 1s;
@@ -406,10 +413,23 @@ system ParcelLocker {
         light = Off;
         emit DoorClosed(box: self);
       }
+      on PutIn(parcel) => putIn(parcel);
       action putIn(parcel: id Parcel) { inside = parcel; }
+      on TakeOut() => takeOut();
       action takeOut() { inside = none; }
+      on PushShut() => close();
       action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
     }
+    message Scan { parcel: id Parcel; }
+    message EnterCode { code: Number; }
+    message ShowOnMap { box: id Box; }
+    message SayWrongCode;
+    message PopOpen;
+    message PullOpen;
+    message PullTooHard;
+    message PutIn { parcel: id Parcel; }
+    message TakeOut;
+    message PushShut;
     message ParcelScanned { parcel: id Parcel; }
     message CodeEntered { code: Number; }
     message DoorClosed { box: id Box; }
@@ -440,7 +460,7 @@ system ParcelLocker {
     knows: Lockers, Deliveries;
     writes: Delivery;
     receives: ParcelScanned, CodeEntered, DoorClosed;
-    sends: popOpen, showOnMap, sayWrongCode, ParcelIsHere, ThanksForPickingUp;
+    sends: PopOpen, ShowOnMap, SayWrongCode, ParcelIsHere, ThanksForPickingUp;
   }
 
   // A parcel that counts as picked up is no longer in its box.
@@ -464,30 +484,30 @@ scenario DoorBouncesBack {
   Box Box8;
 
   story Deliver at 5min {
-    Carl -> scan(AnnParcel) -> Screen1
+    Carl -> Scan(AnnParcel) -> Screen1
     Screen1 -> ParcelScanned(AnnParcel) -> LockerService
-    LockerService -> popOpen() -> Box7
-    LockerService -> showOnMap(Box7) -> Screen1
-    Carl -> open() -> Box7
-    Carl -> putIn(AnnParcel) -> Box7
-    Carl -> close() -> Box7
+    LockerService -> PopOpen() -> Box7
+    LockerService -> ShowOnMap(Box7) -> Screen1
+    Carl -> PullOpen() -> Box7
+    Carl -> PutIn(AnnParcel) -> Box7
+    Carl -> PushShut() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ParcelIsHere(AnnDelivery, Box7, 4821) -> Ann
     change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
   story PickUp at 2h {
-    Ann -> enterCode(4821) -> Screen1
+    Ann -> EnterCode(4821) -> Screen1
     Screen1 -> CodeEntered(4821) -> LockerService
-    LockerService -> popOpen() -> Box7
-    LockerService -> showOnMap(Box7) -> Screen1
-    Ann -> openTooHard() -> Box7
+    LockerService -> PopOpen() -> Box7
+    LockerService -> ShowOnMap(Box7) -> Screen1
+    Ann -> PullTooHard() -> Box7
     Box7 -> DoorClosed(Box7) -> LockerService
     LockerService -> ThanksForPickingUp(AnnDelivery) -> Ann
   }
   story TryAgain after PickUp {
-    Ann -> enterCode(4821) -> Screen1
+    Ann -> EnterCode(4821) -> Screen1
     Screen1 -> CodeEntered(4821) -> LockerService
-    LockerService -> sayWrongCode() -> Screen1
+    LockerService -> SayWrongCode() -> Screen1
   }
 }
 ```
@@ -548,12 +568,12 @@ A module can't look into another's data: it asks, or is sent a copy. So the diag
 
 ```pulse
 story Store at 5s {
-  Warehouse -> transfer(gate, belt.entry) -> Robot
+  Warehouse -> Transfer(gate, belt.entry) -> Robot
   belt -> Arrived(belt.end) -> Warehouse
   Warehouse -> PartIsIn(Part1) -> Machining
 }
 story Mill after Store, PrepareMachine {
-  Machining -> mill(Part1) -> Cnc
+  Machining -> Mill(Part1) -> Cnc
 }
 story CheckStock at 8h every 1h {
   Warehouse -> StockCount(Stock1.left) -> Purchasing

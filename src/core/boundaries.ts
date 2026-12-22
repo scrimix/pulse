@@ -49,6 +49,7 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
     for (const step of body) {
       if (step.s === 'emit') uses(step.message, `${where} emits ${step.message}`);
       if (step.s === 'forall') steps(step.body, where);
+      if (step.s === 'if') { steps(step.then, where); steps(step.else, where); }
     }
   };
   for (const decl of block.body) switch (decl.d) {
@@ -60,6 +61,14 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
       for (const action of decl.actions) {
         for (const param of action.params) type(param.type, `${decl.name}.${action.name}.${param.name}`);
         steps(action.body, `${decl.name}.${action.name}`);
+      }
+      for (const handler of decl.handlers ?? []) {
+        uses(handler.message, `${decl.name} is told ${handler.message}`);
+        visit(handler.args, decl.name);
+      }
+      for (const loop of decl.loops ?? []) {
+        visit(loop.every, decl.name);
+        steps(loop.body, decl.name);
       }
       for (const rule of decl.rules) {
         visit([rule.cond, rule.delay], decl.name);

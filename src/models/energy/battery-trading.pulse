@@ -1,6 +1,6 @@
 // A solar park and a battery behind one grid connection, and the company that trades with them (sources in history.md).
 // A list has one number for each quarter of an hour of the evening.
-// Left out: the faster reserves, reserve that takes power in, losses, wear, and the European platform that picks whom to call.
+// Left out: the faster reserves, reserve that takes power in, losses, and the European platform that picks whom to call.
 
 system BatteryTrading {
   unit MW;
@@ -9,13 +9,19 @@ system BatteryTrading {
   // Power is traded and metered in these: the delivery periods.
   type Quarter = Interval every 15min;
 
+  // How strongly the sun shines on the panels.
+  world Weather { state sun: MW = 0; }
+  // Parts that break.
+  world Wear;
+
   // ------------------------------------------------------------------ what there is to know
 
   // All that is seen of the park from outside.
   knowledge Metering {
     knows: id Meter;
 
-    message MeterReading { meter: id Meter; energy: MWh; }
+    // All that has gone out through the connection so far.
+    message MeterReading { meter: id Meter; register: MWh; }
   }
 
   // What stands in the park, what it can do, and the one cable it shares.
@@ -24,41 +30,45 @@ system BatteryTrading {
 
     device Battery {
       capacity: MWh;
+      // The most it can give or take.
+      rated: MW;
+      // How fast its power can change.
+      ramp: MW / s;
       // What is left in it.
       state charge: MWh;
       // The most it can give now; less when a part is broken.
       state canGive: MW;
+      // What it was last told to give; below zero it charges.
+      state setpoint: MW = 0;
       // Out of the battery; below zero it is charging.
       state power: MW = 0;
-      // Until it is empty, or full when charging; a week when it stands still.
-      timeLeft: Duration =
-        if power == 0 then 7d else (if power > 0 then charge else charge - capacity) / power;
 
-      // Goes on until the next command, or until it is empty or full.
-      action run(wanted: MW) {
-        abort;
-        power = min(wanted, canGive);
-        move charge to (
-          if power == 0 then charge else if power > 0 then 0 else capacity
-        ) over timeLeft;
-        power = 0;
+      on Setpoint(power) => hold(power);
+      on PartBreaks(left) => breakPart(left);
+      action hold(wanted: MW) { setpoint = wanted; }
+      action breakPart(left: MW) {
+        canGive = left;
+        power = min(power, left);
       }
-      action breakPart(left: MW) { canGive = left; }
+
+      // Its power goes toward the setpoint as fast as it can, as far as it can.
+      mode Running every dt {
+        let target = clamp(setpoint, -rated, canGive);
+        power += clamp(target - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      mode Empty;
+      mode Full;
+
+      transition Running -> Empty when charge <= 0 MWh and power > 0 MW { power = 0 MW; }
+      transition Running -> Full when charge >= capacity and power < 0 MW { power = 0 MW; }
+      transition Empty -> Running when Setpoint and setpoint < 0 MW;
+      transition Full -> Running when Setpoint and setpoint > 0 MW;
     }
     device SolarPark {
       peak: MW;
-      state power: MW = 0;
-      state since: Time = 0;
-      state before: MWh = 0;
-      // All it has made so far.
-      produced: MWh = before + power * (now() - since);
-
-      // The sun decides, nobody else.
-      action shine(strength: MW) {
-        before = produced;
-        since = now();
-        power = strength;
-      }
+      // As much as the sun gives, at most its peak.
+      power: MW = min(peak, Weather.sun);
     }
     // The contract allows less than both could give together.
     entity Connection {
@@ -71,17 +81,16 @@ system BatteryTrading {
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, schedule.output) - sun;
     }
-    // Counts what goes out through the connection.
+    // Counts what goes out through the connection, and says the count each quarter of an hour.
     device Meter {
       connection: Connection;
-      sent: MWh = connection.solar.produced - connection.battery.charge;
-      state atStart: MWh = 0;
-      energy: MWh = sent - atStart;
-      action start() { atStart = sent; }
-      action read() {
-        emit MeterReading(meter: self, energy: energy);
-        atStart = sent;
+      // The count when it was put up.
+      installed: MWh;
+      state register: MWh = installed;
+      mode Counting every dt {
+        register += (connection.solar.power + connection.battery.power) * dt;
       }
+      every 15min { emit MeterReading(meter: self, register: register); }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.
     entity Schedule {
@@ -102,6 +111,9 @@ system BatteryTrading {
     message ChargeReading { battery: id Battery; charge: MWh; readAt: Time; }
     message PowerIsLimited { battery: id Battery; canGive: MW; }
     message FollowSchedule { schedule: Schedule; }
+    message PartBreaks { left: MW; }
+    // What the battery is to give until it is told otherwise; below zero it charges.
+    message Setpoint { power: MW; }
   }
 
   // How much the sun is expected to give; each forecast is better than the last.
@@ -244,8 +256,8 @@ system BatteryTrading {
       meter: id Meter;
       plan: BalancePlan?;
       outages: list of Outage;
-      // One for each quarter.
-      energy: list of MWh;
+      // The meter's count at the start of the evening and at the end of each quarter.
+      registers: list of MWh;
     }
     // The balancer's check of each quarter.
     entity Delivery[quarter: Quarter] {
@@ -259,7 +271,10 @@ system BatteryTrading {
         sum(o in ReserveOrder where quarter in o.offer.period: o.offer.power) - outage;
       called: MW = sum(a in Activation where a.quarter == quarter: a.power);
       promised: MWh = (sold + called) * 15min;
-      metered: MWh = last(map(l in DeliveryLog: l.energy))[number];
+      // What went out in the quarter: the difference of two counts.
+      metered: MWh =
+        let r = last(map(l in DeliveryLog: l.registers)) in
+        if r[number + 1] == none then none else r[number + 1] - r[number];
       missing: MWh = if metered == none then 0 else max(0, promised - metered);
       // Reserve that was taken back, and what was called and did not come.
       reserveMissing: MW * h = outage * 15min + min(missing, called * 15min);
@@ -311,7 +326,7 @@ system BatteryTrading {
     knows: Park;
     writes: Connection;
     receives: FollowSchedule, SunReading, StoreSun;
-    sends: run;
+    sends: Setpoint;
   }
 
   // Expects more or less sun, and says so to whoever pays for it.

@@ -2,7 +2,7 @@
 
 **Goal.** A device is what is given and what the system talks to: it is sent messages, runs its own cycle and says what it measured. The world outside the design is an actor of its own. A module can stand for one participant of many (a monitor per site), and data is found by what identifies it. Found by modelling a battery at a site that is called for reserve: the command named its battery by hand, looked like a function call, one monitor stood for every site, and the battery could not hold a setpoint without an `until` the real command does not carry.
 
-**Status.** todo, agreed with the designer 2026-12-22.
+**Status.** doing, agreed with the designer 2026-12-22.
 
 ## What was agreed
 
@@ -10,7 +10,7 @@
 1. **A command to a device is a message.** A device answers it with `on Message(fields) => action(values)`, the fields bound by position. One message starts one action; one action can have several triggers. A message a device has no `on` for is a problem ("NorthBattery is told Setpoint and does nothing with it"). `Sender -> action(…) -> Device` goes away.
 2. **Messages are sent only in story lines.** Actions and loops change only their own device's state. A device's `emit` says only *when* a line that a story has happens (the story waits for it, as today); a device that says something no story has written is a problem.
 3. **Only devices have behaviour**: `on`, `every`, and the steps `let x = e;` and `if c then { … } else { … }`. In a module they are an error. `if … then … else` and `let … in` as expressions stay everywhere. A device is physics or firmware, controller included: what is given and what we talk to. Modules are what we design, and stories play their decisions.
-4. **`every` on a device** is a loop that runs regardless, from the start of the run to its horizon, with the device's own cycle. Its reads go through the knowledge checks.
+4. **`every` on a device** is a loop that runs regardless, from the start of the run to its horizon, with the device's own cycle. Its reads go through the knowledge checks. *Revised the same day:* it is for a cycle that says something (a meter's reading); how a device's state changes is said by its modes (16), and a loop that only changes state is reported.
 5. **`run from 14:30 until 15:15;`** at the top of a scenario. Loops start at `from`.
 6. `move … over` and `abort` stay, for things that move on a floor.
 
@@ -29,24 +29,28 @@
 **Time**
 13. **Two stories at the same moment that touch one field**, one of them writing it, are a problem: their order decides the outcome, and in the real system nobody knows it either. The run still plays them in scheduling order, so it stays deterministic.
 14. **A story and a loop at the same moment have a fixed order**: stories first, with the `on` actions they start, then the loops in declaration order. Loops run every tick, and reporting each would be noise. `every … until t` includes `t`.
-15. **The trace folds loop steps**: steps of one loop that start nothing, break nothing and are not read by a story are one row (`14:36:20–14:57:10 NorthBattery every 1s ×1250, charge 0.9 → 0.2 MWh`).
+15. **The trace folds loop steps**: steps of one loop that start nothing, break nothing and are not read by a story are one row (`06:00–17:00 CableMeter every 15min ×44`). *Revised:* what it wanted, a trace that is not flooded by a battery's cycle, comes from 16; what is left to fold are rounds that say what nobody waits for.
 
-**Rejected:** a separate form for actions (`-> path.action(…)`); `send` inside `on` or actions; behaviour on modules; `state charge rate -power` and "grows while"; jumping to the moment a condition crosses; a defined order for stories at one moment; a `World` module that knows everything; a sender-less message from the world; an instance seeing only its own part of a kind (it fixed a badly written formula: the key does it); `last(list, n)` (slicing does it); a field of a list (`Telemetry[North].energy`); a step in a key range, until a model needs it.
+**How a device changes (revised the same day, the designer: "transitions and messages are the run resolution")**
+16. **The run moves in steps**: a story line, a message, or a device's transition. Between them the state is worked out from the device's **modes**: `mode Running every dt { charge -= power * dt; }` says what changes over `dt`; `transition Running -> Empty when charge <= 0 MWh { power = 0 MW; }` is the only way the mode changes, at the moment it comes true, and is a row of the trace. A message in the condition (`when Setpoint and …`) makes it a transition on that message, which can also not happen. Actions change values, never the mode. A ramp is not a mode: the power goes toward the setpoint at most at its ramp (`clamp`).
+
+**Rejected:** a separate form for actions (`-> path.action(…)`); `send` inside `on` or actions; behaviour on modules; `state charge rate -power` and "grows while" (and, built and dropped the same day, `changing by` with `when x reaches v`: no named transitions, no dt, and no ramp); an action that changes the mode; a transition without `when`; a defined order for stories at one moment; a `World` module that knows everything; a sender-less message from the world; an instance seeing only its own part of a kind (it fixed a badly written formula: the key does it); `last(list, n)` (slicing does it); a field of a list (`Telemetry[North].energy`); a step in a key range, until a model needs it.
 
 ## Tasks
 
 | Id | Task | Status |
 |---|---|---|
-| S5.1 | `docs/design.md`: the decisions above with what was rejected and why, and the line for lookups | todo |
+| S5.1 | `docs/design.md`: the decisions above with what was rejected and why, and the line for lookups | done |
 | **Slice 1: devices that run** | | |
-| S5.2 | Commands as messages: `on Message(fields) => action(values)` in devices; `Sender -> action(…) -> Device` removed; a message with no `on` is a problem | todo |
-| S5.3 | `every` on devices; `let` and `if` as steps; the step forms in a module are an error; stories before loops at one moment | todo |
-| S5.4 | `run from … until …` | todo |
-| S5.5 | `emit` only for a line some story has; a device that says an unwritten message is a problem | todo |
-| S5.6 | `world`: declared in the system, its state read by devices, its messages to devices; left out of the knowledge measurement. **Decision:** how a scenario changes a world's state (proposed `change Grid { frequency: 49.85Hz; }` with no `by`) | todo |
-| S5.7 | Slicing lists: `[a..b]`, open ends, negative positions | todo |
+| S5.2 | Commands as messages: `on Message(fields) => action(values)` in devices; `Sender -> action(…) -> Device` removed; a message with no `on` is a problem | done |
+| S5.3 | `every` on devices; `let` and `if` as steps; the step forms in a module are an error; stories before loops at one moment | done |
+| S5.4 | `run from … until …` | done |
+| S5.5 | `emit` only for a line some story has; a device that says an unwritten message is a problem | done |
+| S5.6 | `world`: declared in the system, its state read by devices, its messages to devices; left out of the knowledge measurement. **Decision:** how a scenario changes a world's state (proposed `change Grid { frequency: 49.85Hz; }` with no `by`) | done (the proposed form, for review) |
+| S5.7 | Slicing lists: `[a..b]`, open ends, negative positions | done |
+| S5.19 | The run moves in steps (revised decision, for review): a device's modes (`mode Running every dt { … }`) and its transitions (`transition A -> B when …`, a message in the condition), worked out exactly between steps and marked in the trace; `x += e`; `range of MWh`; `clamp`; constraints judged where they break between steps; a loop that says nothing reported | done (for review) |
 | S5.8 | Trace and player: loop steps folded; a world shown as a sender | todo |
-| S5.9 | Energy model: the battery holds a setpoint in its loop (no `run`, `move` or `abort`); the meter reports its register and the balancer takes the difference; panels read a `Weather` world; a part breaks by `Wear`. `history.md` says what changed | todo |
+| S5.9 | Energy model: the battery holds a setpoint, its power ramps toward it, and it is Empty or Full (modes and transitions) (no `run`, `move` or `abort`); the meter counts what goes through the cable and reports its register and the balancer takes the difference; panels read a `Weather` world; a part breaks by `Wear`. `history.md` says what changed | done |
 | S5.10 | Furniture: commands to robots and belts as messages. **Decision:** whether `when … do` stays in devices and nodes (proposed: stays for now, as the sensor of a node) | todo |
 | **Slice 2: a module per key** | | |
 | S5.11 | `module M[key: id K]`: instances, what an instance knows, what it owns, a read, write or message across instances reported, the knowledge report per kind | todo |

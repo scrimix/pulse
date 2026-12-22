@@ -99,10 +99,12 @@ svg { width: 100%; height: auto; display: block; }
 #problem-count { padding: 0 5px; border-radius: 8px; }
 #problem-count.broken { background: var(--red); color: #fff; }
 #problem-count.odd, #problem-count.possible { background: var(--warn); color: #000; }
-.ev { display: grid; grid-template-columns: 74px 60px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
+.ev { display: grid; grid-template-columns: 74px 72px 240px 1fr; gap: 8px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
 .ev b { font-weight: 600; }
 .ev .type { color: var(--muted); }
 .ev .type.new, .ev .type.change { color: var(--amber); }
+/* A device's own step: a value it watches has got there. */
+.ev .type.transition { color: var(--teal); }
 .ev:hover { background: #24262c; }
 .ev.future { opacity: .35; }
 .ev.now { background: #2a2417; }

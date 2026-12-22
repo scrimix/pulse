@@ -62,11 +62,13 @@ scenarios for "../furniture-line.pulse" {
     ] at start {
       new Part part in mll { article: article; }
       mll -> PartIn(part) -> Warehouse
-      Warehouse -> transfer(mll, rackFeed12.entry) -> MllRobot
+      Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
+      MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
+      MllRobot -> Ready() -> Warehouse
       rackFeed12 -> Arrived(rackFeed12.end) -> Warehouse
 
       new StoredPart[part] by Warehouse from PartIn { slot: slot; }
-      Warehouse -> transfer(rackFeed12.end, StoredPart[part].slot) -> WarehouseRobot1
+      Warehouse -> Transfer(rackFeed12.end, StoredPart[part].slot) -> WarehouseRobot1
       WarehouseRobot1 -> TransferDone(rackFeed12.end, StoredPart[part].slot) -> Warehouse
       Warehouse -> PartReserved(request, part, upper) -> Machining
       change request by Machining from PartReserved { part; side; }
@@ -81,11 +83,11 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story LayShield after StartCargo {
-      Shipping -> carry(ShieldZone1, chariot.deck) -> gantry1
+      Shipping -> Carry(ShieldZone1, chariot.deck) -> gantry1
       gantry1 -> Carried(ShieldZone1, chariot.deck) -> Shipping
-      Shipping -> drive(zone1Dock) -> chariot
+      Shipping -> Drive(zone1Dock) -> chariot
       chariot -> StoppedAt(zone1Dock) -> Shipping
-      Shipping -> shift(chariot.deck, Stack01) -> chariot
+      Shipping -> Shift(chariot.deck, Stack01) -> chariot
       chariot -> Shifted(chariot.deck, Stack01) -> Shipping
       Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization
     }

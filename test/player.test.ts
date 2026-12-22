@@ -31,7 +31,7 @@ function fakeSvg() {
 describe('player views', () => {
   test('render recorded state without NaN or missing values', () => {
     // One robot is sent the whole way across, further than it reaches.
-    const r = furniture('part-is-on-the-other-side', undefined, (x) => x.replace('transfer(lowerCnc.end, central.end)', 'transfer(lowerCnc.end, Stack01)'));
+    const r = furniture('part-is-on-the-other-side', undefined, (x) => x.replace('Transfer(lowerCnc.end, central.end)', 'Transfer(lowerCnc.end, Stack01)'));
     const far = r.violations.find((v) => v.constraint === 'WithinReach')!.start.time;
     const world = fakeSvg();
     renderStatic(r, world as unknown as SVGSVGElement);
@@ -75,7 +75,7 @@ describe('views for any model', () => {
     };
 
     test('a message stays lit while devices work, until the next one', () => {
-      const order = run.messages.find((m) => m.type === 'transfer' && m.to === 'WarehouseRobot1')!;
+      const order = run.messages.find((m) => m.type === 'Transfer' && m.to === 'WarehouseRobot1')!;
       expect(run.events.some((e) => e.kind === 'action' && e.time > order.time)).toBe(true);
       const device = run.events.find((e) => e.kind === 'action' && e.time > order.time)!;
       const said = run.events.filter((e) => e.message !== undefined && e.time <= device.time).at(-1)!;
@@ -346,7 +346,7 @@ test('the simple examples in the help run as it says, and the README has the sam
   expect(play(locker, parcel).model.problems).toEqual([]);
   // The service never looks into a box: that is the point of the example.
   expect(play(locker, parcel).knowledgeViolations).toEqual([]);
-  expect(violated(play(locker, parcel.replace('Ann -> openTooHard() -> Box7', 'Ann -> open() -> Box7\n    Ann -> takeOut() -> Box7\n    Ann -> close() -> Box7')))).toEqual([]);
+  expect(violated(play(locker, parcel.replace('Ann -> PullTooHard() -> Box7', 'Ann -> PullOpen() -> Box7\n    Ann -> TakeOut() -> Box7\n    Ann -> PushShut() -> Box7')))).toEqual([]);
 });
 
 test('the code view shows the files of a model, line by line', () => {
