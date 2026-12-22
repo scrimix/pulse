@@ -1,13 +1,13 @@
 // Units: what a number measures. The checks follow every formula, and say where MW meets MWh or a moment meets a
-// length of time. Numbers are kept in base units (seconds, and the units a model does not make of others), so
-// 4 MW * 15min is 1 MWh without a factor; the unit of a field is for what is written in it and for showing it.
+// length of time. In a run a value carries its measure (`Amounts`, by the same rules): its number is in base units
+// (seconds, and the units a model does not make of others), so 4 MW * 15min is 1 MWh without a factor.
 
 import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
 import { fieldType, givenIn, heardIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
-import { isInterval, isMotion, isObject, isPoint, isRef, show, type Value } from './values.ts';
+import { Amount, isAmount, isInterval, isMotion, isObject, isPoint, isRef, isSpan, show, showAmountsWith, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
 type Powers = Record<string, number>;
@@ -181,19 +181,25 @@ function shownIn(model: Model, q: Quantity): { size: number; label: string } {
 
 const nameOf = (model: Model, q: Quantity) => (isNumber(q) ? 'Number' : isTime(q) ? (q.moment ? 'Time' : 'Duration') : shownIn(model, q).label);
 
-/** A value with its unit: `6 MWh`, `[4, 4] MW`, `1d 17h`. */
+/** A value with its unit: `6 MWh`, `[4, 4] MW`, `1d 17h`. An amount shows in the unit of where it is, else in its own. */
 export function showAs(model: Model, value: unknown, as: Known): string {
   // A quarter is known by its start.
   if (isInterval(value) && as && 'interval' in as && as.of) return clockText(value.interval[0]);
   if (Array.isArray(value) && as && 'list' in as && as.list && 'interval' in as.list) return `[${value.map((x) => showAs(model, x, as.list)).join(', ')}]`;
-  const quantity = as && ('quantity' in as ? as.quantity : 'list' in as && as.list && 'quantity' in as.list ? as.list.quantity : undefined);
+  if (isSpan(value)) return `${showAs(model, value.span[0], as && 'span' in as ? { quantity: as.span } : undefined)} .. ${showAs(model, value.span[1], as && 'span' in as ? { quantity: as.span } : undefined)}`;
+  const wanted = as && ('quantity' in as ? as.quantity : 'list' in as && as.list && 'quantity' in as.list ? as.list.quantity : undefined);
+  const items = Array.isArray(value) && !isPoint(value) ? value : undefined;
+  const own = isAmount(value) ? value : items?.find(isAmount);
+  // Its own unit, unless where it is has another for the same measure (a field of MWh shows MW * h in MWh).
+  const quantity = own && (!wanted || wanted.zero || measureKeyOf(wanted) !== own.measure) ? own.unit : wanted;
   if (quantity && !isNumber(quantity) && !quantity.zero) {
     const unit = shownIn(model, quantity);
     const one = (n: number) => (isTime(quantity) ? timeText(n) : String(round(n / unit.size)));
     const suffix = isTime(quantity) ? '' : ` ${unit.label === 'Length' ? '' : unit.label}`.trimEnd();
+    if (isAmount(value)) return one(value.n) + suffix;
     if (typeof value === 'number') return one(value) + suffix;
     if (isMotion(value) && value.motion.scalar) return `moving to ${one(value.motion.points.at(-1)![0])}${suffix}`;
-    if (Array.isArray(value) && value.length && !isPoint(value) && value.every((x) => typeof x === 'number' || x === null)) return `[${value.map((x) => (x === null ? 'none' : one(x as number))).join(', ')}]${suffix}`;
+    if (items?.length && items.every((x) => typeof x === 'number' || isAmount(x) || x === null)) return `[${items.map((x) => (x === null ? 'none' : one(isAmount(x) ? x.n : (x as number)))).join(', ')}]${suffix}`;
     if (isPoint(value) && 'list' in as!) return `[${value.map(one).join(', ')}]${suffix}`;
   }
   // A record shows each of its values in its own unit.
@@ -203,6 +209,137 @@ export function showAs(model: Model, value: unknown, as: Known): string {
   }
   return show(value, model.keyFields);
 }
+
+// ------------------------------------------------------------------ amounts in a run
+
+const measureKeyOf = (q: Quantity) => `${q.moment ? 'at ' : ''}${measureOf(q)}`;
+
+/**
+ * What a run does with numbers that measure something: the same rules as the checks. A formula the checks let
+ * through and that mixes MW with MWh stops the run (`fail`); a wrong number never goes on.
+ */
+export class Amounts {
+  private units = new Map<string, Quantity>();
+  private model: Model;
+  private fail: (message: string) => never;
+  constructor(model: Model, fail: (message: string) => never) {
+    this.model = model;
+    this.fail = fail;
+  }
+
+  /** `n` base units of `q`; a plain number stays a number. */
+  of(n: number, q: Quantity): number | Amount {
+    let made = this.made.get(q);
+    if (!made) {
+      const unit = isNumber(q) ? undefined : this.unit(q);
+      made = unit && { unit, measure: measureKeyOf(unit) };
+      this.made.set(q, made);
+    }
+    return made ? new Amount(n, made.unit, made.measure) : n;
+  }
+
+  /** Units worked out before: a run multiplies the same ones many times. */
+  private made = new WeakMap<Quantity, { unit: Quantity; measure: string } | undefined>();
+  private products = new Map<string, Quantity>();
+
+  /** The unit an amount keeps: as the model writes it, or one of the model's for what it works out to. */
+  private unit(q: Quantity): Quantity {
+    const key = `${measureKeyOf(q)}|${q.label ?? ''}|${q.size}`;
+    let unit = this.units.get(key);
+    if (!unit) {
+      const shown = q.label ? { size: q.size, label: q.label } : shownIn(this.model, q);
+      unit = { powers: q.powers, form: q.form, size: shown.size, label: shown.label, ...(q.moment ? { moment: true } : {}) };
+      this.units.set(key, unit);
+    }
+    return unit;
+  }
+
+  private name = (v: Value) => (isAmount(v) ? nameOf(this.model, v.unit) : typeof v === 'number' ? `${show(v)}, a number without a unit` : show(v));
+
+  /** `a + b`, `a - b`: the same measure, or a moment and a length of time. A plain 0 goes with anything. */
+  add(op: '+' | '-', a: Value, b: Value, src: string): Value {
+    if (typeof a === 'number' && typeof b === 'number') return op === '+' ? a + b : a - b;
+    if (a === 0) return op === '+' ? b : this.negate(b);
+    if (b === 0) return a;
+    if (!isAmount(a) || !isAmount(b)) this.fail(`${src}: ${op === '+' ? 'adds' : 'subtracts'} ${this.name(a)} and ${this.name(b)}`);
+    const n = op === '+' ? a.n + b.n : a.n - b.n;
+    const [x, y] = [a.unit, b.unit];
+    if (isTime(x) && isTime(y) && (x.moment || y.moment)) {
+      if (op === '+' && x.moment && y.moment) this.fail(`${src}: adds two moments`);
+      if (op === '-' && y.moment && !x.moment) this.fail(`${src}: takes a moment from a Duration`);
+      return this.of(n, (op === '+' ? x.moment || y.moment : x.moment && !y.moment) ? moment : duration);
+    }
+    if (a.measure !== b.measure) this.fail(`${src}: ${op === '+' ? 'adds' : 'subtracts'} ${this.name(a)} and ${this.name(b)}`);
+    // Added to MWh, MW * h is MWh.
+    return new Amount(n, hasWhole(y) && !hasWhole(x) ? y : x, a.measure);
+  }
+
+  /** `a * b`, `a / b`: MW * h is MWh, and MWh / h is MW. */
+  times(op: '*' | '/', a: Value, b: Value, src: string): Value {
+    if (typeof a === 'number' && typeof b === 'number') return op === '*' ? a * b : a / b;
+    if (!(typeof a === 'number' || isAmount(a)) || !(typeof b === 'number' || isAmount(b))) this.fail(`${src}: ${show(a)} and ${show(b)} are not numbers`);
+    const [x, y] = [isAmount(a) ? a.unit : number, isAmount(b) ? b.unit : number];
+    const [p, q] = [isAmount(a) ? a.n : (a as number), isAmount(b) ? b.n : (b as number)];
+    if ((op === '*' && (partsMeet(x, 1, y, -1) || partsMeet(y, 1, x, -1))) || (op === '/' && (partsMeet(x, -1, y, -1) || partsMeet(y, -1, x, -1)))) this.fail(`${src}: ${this.name(a)} does not go with ${this.name(b)}`);
+    const key = `${isAmount(a) ? `${a.measure}|${x.label}|${x.size}` : ''}${op}${isAmount(b) ? `${b.measure}|${y.label}|${y.size}` : ''}`;
+    let unit = this.products.get(key);
+    if (!unit) {
+      unit = times({ ...x, moment: false }, { ...y, moment: false }, op === '*' ? 1 : -1);
+      this.products.set(key, unit);
+    }
+    return this.of(op === '*' ? p * q : p / q, unit);
+  }
+
+  negate(a: Value): Value {
+    if (typeof a === 'number') return -a;
+    if (isAmount(a)) return new Amount(-a.n, a.unit, a.measure);
+    return this.fail(`-${show(a)} is not a number`);
+  }
+
+  /** The two numbers to compare, when they measure the same; a moment and a written length of time count from the start. */
+  compare(a: Value, b: Value, src: string): [number, number] {
+    if (typeof a === 'number' && typeof b === 'number') return [a, b];
+    if (a === 0 && isAmount(b)) return [0, b.n];
+    if (b === 0 && isAmount(a)) return [a.n, 0];
+    if (isAmount(a) && isAmount(b) && (a.measure === b.measure || (isTime(a.unit) && isTime(b.unit)))) return [a.n, b.n];
+    return this.fail(`${src}: compares ${this.name(a)} and ${this.name(b)}`);
+  }
+
+  /** How close is the same: a thousandth of the unit it is shown in. */
+  near(a: Amount): number {
+    return shownIn(this.model, a.unit).size;
+  }
+
+  /** A value put where its type is known (a field, a message, an action): it takes that unit, or it does not fit. */
+  fit(v: Value, as: Known, what: string): Value {
+    if (v === null || !as) return v;
+    if ('quantity' in as) {
+      const q = as.quantity;
+      if (isNumber(q)) {
+        if (isAmount(v)) this.fail(`${what} is a Number; given ${show(v)}`);
+        return v;
+      }
+      if (typeof v === 'number') return this.of(v, q);
+      if (!isAmount(v)) return v;
+      const unit = this.unit(q);
+      const measure = measureKeyOf(unit);
+      if (v.measure === measure) return v.unit === unit ? v : new Amount(v.n, unit, measure);
+      // `1d + 11:00` where a moment is wanted counts from the start of the scenario.
+      if (q.moment && isTime(v.unit)) return new Amount(v.n, unit, measure);
+      return this.fail(`${what} is ${nameOf(this.model, q)}; given ${show(v)}`);
+    }
+    if ('list' in as) return Array.isArray(v) && !isPoint(v) ? v.map((item) => this.fit(item, as.list, what)) : v;
+    if ('span' in as) return isSpan(v) ? { span: [this.fit(v.span[0], { quantity: as.span }, what), this.fit(v.span[1], { quantity: as.span }, what)] } : v;
+    if ('map' in as) return isObject(v) && !isRef(v) && !isMotion(v) && !isInterval(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.fit(x, as.map, what)])) : v;
+    return v;
+  }
+
+  duration = (seconds: number) => this.of(seconds, duration);
+  moment = (seconds: number) => this.of(seconds, moment);
+  length = (metres: number) => this.of(metres, builtin.Length);
+}
+
+showAmountsWith((a) => (isTime(a.unit) ? timeText(a.n) : `${round(a.n / a.unit.size)}${a.unit.label === 'Length' ? '' : ` ${a.unit.label}`}`));
 
 // ------------------------------------------------------------------ checks
 
@@ -785,6 +922,8 @@ class UnitCheck {
     if (own) return known(model, own);
     const kind = scope.told ? instanceKind(model, name) : undefined;
     if (kind) return { thing: kind };
+    // What a message said, in the lines after it (`ChangeProduct.price`).
+    if (scope.told && model.messages.has(name)) return { thing: name };
     // A world is one, under its own name.
     if (model.kinds.get(name)?.tag === 'world') return { thing: name };
     return model.kinds.has(name) ? { kind: name } : undefined;

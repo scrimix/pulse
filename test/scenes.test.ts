@@ -8,7 +8,7 @@ import { formatPulse } from '../src/language/format';
 import { readLines } from '../src/language/scenes';
 import { codeFiles, codeLines } from '../src/player/code';
 import { modelEntries } from '../src/player/models';
-import { allFiles } from './helpers';
+import { base, allFiles } from './helpers';
 
 const system = `system X {
   unit EUR;
@@ -88,7 +88,7 @@ describe('a scene', () => {
     for (const line of ['play Close(0:15)', 'for q: Quarter in 0:15..0:30 { play Close(q) }']) {
       const { run, errors } = play(block(`${scene}\n${scenario(line)}`));
       expect(errors).toEqual([]);
-      expect(run.messages.map((m) => m.payload.at)).toEqual([1800]);
+      expect(run.messages.map((m) => base(m.payload.at))).toEqual([1800]);
     }
   });
 

@@ -5,7 +5,7 @@ import { formatPulse } from '../src/language/format';
 import { compile } from '../src/core/compile';
 import type { Run } from '../src/core/runtime';
 import { besides } from '../src/player/models';
-import { allFiles, runModel, settled, violated } from './helpers';
+import { base, allFiles, runModel, settled, violated } from './helpers';
 
 const play = (file: string, scenario: string) => (from: string | RegExp, to: string) => runModel(`shop-cases/scenarios/${file}.pulse`, scenario, (s) => s.replace(from, to));
 const ann = play('ann-buys', 'AnnBuysThreeThings');
@@ -43,7 +43,7 @@ describe('stories', () => {
     const added = 'Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk\n      Ann -> AddToCart(AnnCart, Chair) -> Checkout\n      change AnnCart by Checkout from AddToCart { items: self.items + [AddToCart.product]; }';
     const r = ann('Checkout -> OrderConfirmed(AnnOrder) -> Ann, OrderDesk', added);
     const end = r.views.at(-1)!.state;
-    expect([(end.get('AnnCart')!.fields.items as unknown[]).length, end.get('AnnOrder')!.fields.total]).toEqual([4, 260]);
+    expect([(end.get('AnnCart')!.fields.items as unknown[]).length, base(end.get('AnnOrder')!.fields.total)]).toEqual([4, 260]);
     expect(violated(r)).toEqual([]);
   });
 
@@ -181,7 +181,10 @@ describe('stories', () => {
     expect([odd(shop()), lamp(shop())]).toEqual([[], [['change', 'Catalog', 'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct']]]);
     // Worked out.
     expect(lamp(shop('change Lamp by Catalog { price: Lamp.price / 2; }'))[0][2]).toBe('Lamp { price: Lamp.price / 2 = 40 EUR, was 80 EUR }');
-    expect(lamp(shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5; }'))[0][2]).toBe('Lamp { price: ChangeProduct.price - 5 = 90 EUR, was 80 EUR } from ChangeProduct');
+    expect(lamp(shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5 EUR; }'))[0][2]).toBe('Lamp { price: ChangeProduct.price - 5 EUR = 90 EUR, was 80 EUR } from ChangeProduct');
+    // Five what? The check says so, and the run stops there rather than show a number.
+    const bare = shop('change Lamp by Catalog from ChangeProduct { price: ChangeProduct.price - 5; }');
+    expect([odd(bare), bare.stopped?.message]).toEqual([['ChangeProduct.price - 5: the number has no unit; the other is EUR'], 'ChangeProduct.price - 5: subtracts EUR and 5, a number without a unit']);
     expect(odd(shop('change Lamp by Checkout from ChangeProduct { price; description; }'))).toEqual(expect.arrayContaining([expect.stringContaining('Checkout changes Lamp from ChangeProduct, which it has not heard'), 'Checkout changes Lamp, which is Catalog\'s: only Catalog changes it']));
     expect(odd(shop('change Lamb by Catalog from ChangeProduct { price; description; }'))).toContain('Lamb is changed, but no such thing is there or comes into being');
     expect(odd(shop('change Lamp by Catalog { colour: 3; }'))).toContain('Product has no colour');
@@ -204,7 +207,7 @@ describe('stories', () => {
   test('two values of one type are never mixed up: a name alone takes only that field', () => {
     const shop = (line: string) => runModel('shop/scenarios/ann-buys.pulse', 'AnnBuys', (s) => s.replace('Product Lamp by Catalog from AddProduct { price; description; }', line)
       .replace('message AddProduct { price: EUR;', 'message AddProduct { shipping: EUR; cost: EUR;').replace(/AddProduct\((\d+ EUR),/g, 'AddProduct(5 EUR, $1,'));
-    const price = (r: Run) => r.views.at(-1)!.state.get('Lamp')!.fields.price;
+    const price = (r: Run) => base(r.views.at(-1)!.state.get('Lamp')!.fields.price);
     // Not filled with something else, and not left empty without a word.
     const r = shop('Product Lamp by Catalog from AddProduct { price; description; }');
     expect(price(r) ?? null).toBeNull();
@@ -240,7 +243,7 @@ describe('stories', () => {
   });
 
   test('a product in a cart is a copy: a change after it is put in is not seen, and the run says the copy is old', () => {
-    const order = (r: ReturnType<typeof ann>) => r.views.at(-1)!.state.get('AnnOrder')!.fields;
+    const order = (r: ReturnType<typeof ann>) => base(r.views.at(-1)!.state.get('AnnOrder')!.fields);
     expect(order(ann('', '')).total).toBe(260);
     const r = play('ann-buys', 'ProductChanges')('', '');
     expect(order(r).total).toBe(100);

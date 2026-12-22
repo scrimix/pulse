@@ -1,6 +1,7 @@
 // The world: what happens outside the design, decided by nobody in it. Its state is read by devices, and it tells a device something.
 import { expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { simulate } from '../src/core/runtime';
 import { parseSystem } from '../src/language/parser';
 
@@ -40,7 +41,7 @@ const play = (stories: string, more = '') => simulate(compile({
   },
 }));
 
-const at = (r: ReturnType<typeof play>, id: string, field: string, minute: number) => [...r.views].reverse().find((v) => v.time <= minute * 60)!.state.get(id)!.fields[field];
+const at = (r: ReturnType<typeof play>, id: string, field: string, minute: number) => base([...r.views].reverse().find((v) => v.time <= minute * 60)!.state.get(id)!.fields[field]);
 
 test('a world is there once, its state changes by itself, and a device reads it', () => {
   const r = play('story Noon at 10min { change Weather { sun: 5; } } story Cloud at 20min { change Weather { sun: 2; } }');

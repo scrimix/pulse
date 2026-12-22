@@ -1,7 +1,16 @@
 import { compile } from '../src/core/compile';
 import type { Problem } from '../src/core/model';
 import { simulate, type Run } from '../src/core/runtime';
+import { isAmount, type Value } from '../src/core/values';
 import { besides } from '../src/player/models';
+
+/** The same value with each amount as its number in base units (6 MWh is 21600): for tests that do arithmetic on it. */
+export function base<T>(v: T): T {
+  if (isAmount(v)) return v.n as T;
+  if (Array.isArray(v)) return v.map(base) as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, Value>).map(([k, x]) => [k, base(x)])) as T;
+  return v;
+}
 /** The old shop in test/models is from before knowledge blocks said what they know of others; that is not what its tests are about. */
 export const settled = (staticProblems: Problem[]) => staticProblems.filter((f) => f.kind !== 'indirect');
 

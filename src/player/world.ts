@@ -4,7 +4,7 @@
 
 import type { Entity, Run } from '../core/runtime.ts';
 import { fieldAt, positionOf, viewAt } from '../core/runtime.ts';
-import { distance, isPoint, isRef, type Point } from '../core/values.ts';
+import { baseOf, distance, isPoint, isRef, type Point } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const pts = (path: Point[]) => path.map((p) => `${p[0]},${p[1]}`).join(' ');
@@ -100,7 +100,7 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
         out.push(`<polyline points="${pts(shifted)}" fill="none" stroke="#5b6270" stroke-width="5"/>`);
       }
       labels.push(label(rail[0][0] - 10, rail[0][1] + 4, entity.id, 'end'));
-    } else if (isPoint(f.base) && typeof f.reach === 'number') {
+    } else if (isPoint(f.base) && baseOf(f.reach) !== undefined) {
       out.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="20" fill="#2a2f38" stroke="#6b7280" stroke-width="3"/>`);
       labels.push(label(f.base[0], f.base[1] + 38, entity.id));
     } else if (isPoint(f.at)) {
@@ -221,12 +221,14 @@ export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
   for (const entity of view.state.values()) {
     const f = entity.fields;
     const active = running.has(entity.id);
-    if (isPoint(f.base) && typeof f.reach === 'number' && f.tool !== undefined) {
+    // The floor is drawn in base units of length, as the layout writes its points.
+    const armReach = baseOf(f.reach);
+    if (isPoint(f.base) && armReach !== undefined && f.tool !== undefined) {
       const tool = fieldAt(run, entity.id, 'tool', t) as Point;
-      if (active) reach.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="${f.reach}" fill="#5aa9ff" fill-opacity="0.04" stroke="#5aa9ff" stroke-opacity="0.3" stroke-dasharray="6 8"/>`);
-      above.push(arm(f.base as Point, tool, f.reach, active));
+      if (active) reach.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="${armReach}" fill="#5aa9ff" fill-opacity="0.04" stroke="#5aa9ff" stroke-opacity="0.3" stroke-dasharray="6 8"/>`);
+      above.push(arm(f.base as Point, tool, armReach, active));
     } else if (Array.isArray(f.rail) && f.carriage !== undefined) {
-      above.push(gantry(entity, fieldAt(run, entity.id, 'carriage', t) as Point, Number(fieldAt(run, entity.id, 'lift', t) ?? 0), active));
+      above.push(gantry(entity, fieldAt(run, entity.id, 'carriage', t) as Point, baseOf(fieldAt(run, entity.id, 'lift', t)) ?? 0, active));
     } else if (f.pos !== undefined && f.deckReach !== undefined) {
       const p = fieldAt(run, entity.id, 'pos', t) as Point;
       below.push(`<rect x="${p[0] - 36}" y="${p[1] - 52}" width="72" height="104" rx="6" fill="#15302e" stroke="#3fd0c9" stroke-width="${active ? 4 : 2}"/>`);

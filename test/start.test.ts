@@ -5,7 +5,7 @@ import { formatRun } from '../src/core/report';
 import { simulate } from '../src/core/runtime';
 import { coloured } from '../src/language/colours';
 import { formatPulse } from '../src/language/format';
-import { furniture } from './helpers';
+import { base as inBase, furniture } from './helpers';
 
 const system = `system X {
   unit EUR;
@@ -27,7 +27,7 @@ const base = `scenario Base {
   }`;
 const play = (body: string, name?: string, more: Record<string, string> = {}) => {
   const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system, 's.pulse': `${more['base.pulse'] ? 'import Base from "base.pulse";\n' : ''}scenarios for "x.pulse" {\n  ${body}\n}`, ...more } }, name));
-  return { run, errors: run.model.problems.filter((p) => p.kind === 'error').map((p) => `${p.subject}: ${p.detail}`), at: (name: string) => run.views[0].state.get(name)!.fields };
+  return { run, errors: run.model.problems.filter((p) => p.kind === 'error').map((p) => `${p.subject}: ${p.detail}`), at: (name: string) => inBase(run.views[0].state.get(name)!.fields) };
 };
 const refuses = (body: string, name = 'V') => { try { play(body, name); } catch (error) { return (error as Error).message; } return 'nothing'; };
 
@@ -35,7 +35,7 @@ test('only what is different is written, and what is worked out from it follows'
   const { run, errors, at } = play(`${base}\n  scenario V extends Base { start { change Desk { price: 50; note: "used"; } } }`, 'V');
   expect(errors).toEqual([]);
   expect(at('Desk')).toMatchObject({ price: 50, twice: 100, note: 'used' });
-  expect(run.messages[0].payload.price).toBe(100);
+  expect(inBase(run.messages[0].payload.price)).toBe(100);
   expect(formatRun(run)).toContain('Different at the start\n  Desk.price is 50, was 80\n  Desk.note is "used", was not given');
   // `self.` is what it was, as in a story, also through several variations.
   const half = play(`${base}\n  scenario V extends Base { start { change Desk { price: self.price / 2; } } }\n  scenario W extends V { start { change Desk { price: self.price + 1; } } }`, 'W');
@@ -56,7 +56,7 @@ test('things with a key, in a loop, and a variation of a variation in another fi
 test('something can start in another place, and the equipment of the layout can be different', () => {
   const run = furniture('cabinet-is-shipped', undefined, (s) => s.replace('run until 600s;', 'run until 1s;\n    start { change WarehouseRobot1 { cycle: 90s; } }'));
   expect(run.model.problems.filter((p) => p.kind === 'error')).toEqual([]);
-  expect(run.views[0].state.get('WarehouseRobot1')!.fields.cycle).toBe(90);
+  expect(inBase(run.views[0].state.get('WarehouseRobot1')!.fields.cycle)).toBe(90);
   const placed = `scenarios for "p.pulse" { scenario A { run until 1s; Spot Here; Spot There; Box Red in Here; } scenario B extends A { start { change Red in There; } } }`;
   const files = { 'p.pulse': 'system P { knowledge All { entity Box located; node Spot; } }', 'p.layout.pulse': 'layout P { map { Spot X at (0, 0); } }', 's.pulse': placed };
   const moved = simulate(compile({ scenarioFile: 's.pulse', files }, 'B'));

@@ -4,7 +4,7 @@
 import { madeFrom, partyOf, type IssueDef, type Model } from '../core/model.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
 import { known, knownField, showAs, type Known } from '../core/units.ts';
-import { deepEqual, isRef, type Value } from '../core/values.ts';
+import { deepEqual, isAmount, isRef, type Value } from '../core/values.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -18,7 +18,7 @@ export function showList(model: Model, value: Value, as: Known): string {
   const text = (v: Value): string => showAs(model, v, as && 'list' in as && !Array.isArray(v) ? as.list : as);
   if (!Array.isArray(value)) return text(value);
   if (!value.length) return 'none';
-  if (value.every((x) => typeof x === 'number')) return showAs(model, value, as).replace(/^\[|\]/g, '');
+  if (value.every((x) => typeof x === 'number' || isAmount(x))) return showAs(model, value, as).replace(/^\[|\]/g, '');
   const counts = new Map<string, number>();
   for (const item of value) counts.set(text(item), (counts.get(text(item)) ?? 0) + 1);
   return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');

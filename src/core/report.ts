@@ -190,6 +190,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
     out.push('', 'Stories still waiting at the end');
     for (const s of run.stuck) out.push(`  ${s.story} since ${time(s.since)}: ${s.line}${s.held.length ? ` (not started: ${s.held.join(', ')})` : ''}`);
   }
+  if (run.stopped) out.push('', `The run stopped at ${time(run.stopped.time)}: ${run.stopped.message}`);
   out.push('', 'Constraint violations');
   if (!run.violations.length) out.push('  none');
   for (const v of run.violations) {

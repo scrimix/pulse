@@ -221,6 +221,7 @@ function findProblems(): Problem[] {
   const until = (v: Run['violations'][number]) => (v.end && fmt(v.end.time) === fmt(v.start.time) ? `at ${fmt(v.start.time)}` : `from ${fmt(v.start.time)} until ${v.end ? fmt(v.end.time) : 'the end'}`);
   return [
     ...run.model.problems.map((f): Problem => ({ time: BEFORE, event: 0, kind: f.kind === 'error' ? 'broken' : 'odd', label: f.kind === 'stale-copy' ? 'use-after-change' : f.kind === 'error' ? 'model' : f.kind, text: `${f.subject}: ${f.detail}`, notes: [], help: [], places: [], source: f })),
+    ...(run.stopped ? [{ time: run.stopped.time, event: run.events.length - 1, kind: 'broken', label: 'model', text: `the run stopped: ${run.stopped.message}`, notes: [], help: [], places: [], source: run.stopped } as Problem] : []),
     ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'constraint', text: `${v.constraint} [${v.key}] does not hold ${until(v)}`,
       notes: [note(v.detail), ...(docOf(v.constraint) ? [note(docOf(v.constraint)!, declared(`constraint ${v.constraint}`)[0])] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
     ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits for \`${v.line}\` until the end`,

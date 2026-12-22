@@ -1,6 +1,7 @@
 // `entity Command[battery: id Battery, slot: Number]`: a thing known by its key, `Command[North, 3]`, in stories and in formulas.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { simulate } from '../src/core/runtime';
 import { formatPulse } from '../src/language/format';
 
@@ -33,7 +34,7 @@ describe('a thing known by its key', () => {
   test('has the values of its key, and is sent and changed like any other', () => {
     const r = play(story(`${command('North, 1', 2)} change Command[North, 1] by Planner { power: 3; } Planner -> Done(North, 1, Command[North, 1].power) -> Site`));
     expect([r.errors, r.odd, r.broken]).toEqual([[], [], []]);
-    expect(r.end.get('Command[North, 1]')!.fields).toEqual({ battery: { ref: 'North' }, slot: 1, power: 3 });
+    expect(base(r.end.get('Command[North, 1]')!.fields)).toEqual({ battery: { ref: 'North' }, slot: 1, power: 3 });
     expect(r.run.events.filter((e) => e.kind === 'new').map((e) => e.label)).toEqual(['Command[North, 1] { battery: North, slot: 1, power: 2 MW }']);
   });
 
@@ -47,7 +48,7 @@ describe('a thing known by its key', () => {
     const r = play(story(`${command('North, 1', 2)} ${command('North, 1', 4)}`));
     expect(r.errors).toEqual([]);
     expect(r.odd).toContain('Command[North, 1] already exists: there is one Command per battery, slot');
-    expect(r.end.get('Command[North, 1]')!.fields.power).toBe(2);
+    expect(base(r.end.get('Command[North, 1]')!.fields.power)).toBe(2);
     // Also where a loop makes it.
     const looped = play(story(`for power in [2, 4] { new Command[North, 1] by Planner { power: power; } Planner -> Follow(Command[North, 1]) -> Site }`));
     expect([looped.errors, looped.odd]).toEqual([[], ['Command[North, 1] already exists: there is one Command per battery, slot']]);

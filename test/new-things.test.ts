@@ -1,6 +1,7 @@
 // What a new thing's values can use of the thing itself (`new Command[14:00] … { np: self.traded; }`), and which keyed thing a message is about.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { simulate } from '../src/core/runtime';
 
 const system = `system Trading {
@@ -33,7 +34,7 @@ const play = (lines: string, patch: (s: string) => string = String) => {
   const scenario = `scenarios for "x.pulse" { scenario S { run until 1h; Battery North { limit: 5; } Battery South { limit: 5; } story Day at 5s { ${lines} } } }`;
   const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': patch(system), 's.pulse': scenario } }));
   const end = run.views.at(-1)!.state;
-  return { run, errors: run.model.problems.filter((p) => p.kind === 'error').map((p) => p.detail), odd: run.knowledgeViolations.flatMap((v) => v.problems), fields: (id: string) => end.get(id)?.fields, labels: run.events.map((e) => e.label) };
+  return { run, errors: run.model.problems.filter((p) => p.kind === 'error').map((p) => p.detail), odd: run.knowledgeViolations.flatMap((v) => v.problems), fields: (id: string) => base(end.get(id)?.fields), labels: run.events.map((e) => e.label) };
 };
 const made = (values: string, patch?: (s: string) => string) => play(`${trades} new Command[14:00] by Commands from TradesChanged { ${values} } Commands -> Follow(Command[14:00]) -> Site`, patch);
 
@@ -70,7 +71,7 @@ describe('something new uses its own calculated fields', () => {
   test('making it leaves no trace of what it had before', () => {
     const r = made('np: self.traded;');
     const born = r.run.events.find((e) => e.kind === 'new' && e.label.startsWith('Command'))!;
-    expect(born.writes.filter((w) => w.field === 'np')).toMatchObject([{ before: null, after: 4 }]);
+    expect(base(born.writes.filter((w) => w.field === 'np'))).toMatchObject([{ before: null, after: 4 }]);
   });
 
   test('a field that only the line itself gives a value is an error, also behind a calculated one', () => {
@@ -90,7 +91,7 @@ describe('what is there from the start uses calculated fields too', () => {
   } module M { knows: K; writes: Plan; } }`;
   const start = (body: string) => {
     const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': small, 's.pulse': `scenarios for "x.pulse" { scenario S { run until 1h; ${body} } }` } }));
-    return { errors: run.model.problems.map((p) => p.detail), plan: run.views[0].state.get('P')?.fields };
+    return { errors: run.model.problems.map((p) => p.detail), plan: base(run.views[0].state.get('P')?.fields) };
   };
   test('its own, whichever is written first, and in a default', () => {
     expect(start('Plan P { a: 3; }')).toEqual({ errors: [], plan: { a: 3, d: 6, twice: 6 } });

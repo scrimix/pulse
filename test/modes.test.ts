@@ -1,6 +1,7 @@
 // The run moves in steps: story lines, messages and transitions. Between steps a device's mode says how its values change (dt).
 import { expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { simulate, viewAt, type Run } from '../src/core/runtime';
 import { motionValue, isMotion } from '../src/core/values';
 import { formatPulse } from '../src/language/format';
@@ -36,7 +37,7 @@ const play = (battery: string, stories: string, more = '', given = 'charge: 0.1;
 
 /** A value at a moment between steps or at one, in MWh (or MW: `per`). */
 const at = (r: Run, seconds: number, field = 'charge', id = 'Bess', per = 3600) => {
-  const v = viewAt(r, seconds).state.get(id)!.fields[field]!;
+  const v = base(viewAt(r, seconds).state.get(id)!.fields[field]!);
   const n = isMotion(v) ? (motionValue(v.motion, seconds) as number) : (v as number);
   return Math.round((n / per) * 1e6) / 1e6;
 };
@@ -56,7 +57,7 @@ test('a mode changes the charge between steps, and the battery is empty at that 
   expect(transitions(r)).toEqual([[240, 'Bess: Running -> Empty']]);
   expect(at(r, 240)).toBe(0);
   expect(at(r, 600)).toBe(0);
-  expect(r.views.at(-1)!.state.get('Bess')!.fields).toMatchObject({ power: 0, mode: 'Empty' });
+  expect(base(r.views.at(-1)!.state.get('Bess')!.fields)).toMatchObject({ power: 0, mode: 'Empty' });
   // The start, the message, the transition and the horizon: nothing in between.
   expect(r.events.map((e) => e.kind)).toEqual(['start', 'message', 'transition', 'end']);
   expect(r.violations).toEqual([]);

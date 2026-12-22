@@ -2,7 +2,8 @@
 // doctor and an online shop. Each test pins the finding its scenario is there to show.
 import { describe, expect, test } from 'vitest';
 import type { Run } from '../src/core/runtime';
-import { runModel as runFile, unsent, violated, without } from './helpers';
+import { show } from '../src/core/values';
+import { base, runModel as runFile, unsent, violated, without } from './helpers';
 
 /**
  * What the rules of copies and ids found in a model that was made before them (a thing is its maker's, nobody reads
@@ -27,7 +28,7 @@ describe('battery trading: sun and battery behind one cable', () => {
   const file = 'energy/scenarios/summer-day-goes-wrong.pulse';
   const evening = (patch?: (text: string) => string) => told(file, 'SummerDayGoesWrong', patch);
   const h = (hour: number) => (24 + hour) * 3600;
-  const at = (r: Run, thing: string) => r.views.at(-1)!.state.get(thing)!.fields;
+  const at = (r: Run, thing: string) => base(r.views.at(-1)!.state.get(thing)!.fields);
   const periods = ['17:00', '17:15', '17:30', '17:45', '18:00', '18:15', '18:30', '18:45'];
   /** In base units: MW and seconds. */
   const MWh = 3600;
@@ -100,7 +101,7 @@ $&`);
 
   test('the dispatcher works out the charge it expects, and corrects it with every reading', () => {
     const r = evening(goesRight);
-    const left = (time: number) => Math.round((r.views.filter((v) => v.time <= time).at(-1)!.state.get('EveningPlan')!.fields.chargeLeft as number[]).at(-1)! / MWh * 10) / 10;
+    const left = (time: number) => Math.round((base(r.views.filter((v) => v.time <= time).at(-1)!.state.get('EveningPlan')!.fields.chargeLeft) as number[]).at(-1)! / MWh * 10) / 10;
     expect(left(h(-9))).toBe(0); // 15:00 the day before: 1 in the battery, 5 to come, 6 promised
     expect(left(h(15.5))).toBe(2); // a better forecast: the sun gives 2 MWh more
     expect(left(h(19))).toBe(2.9); // the extra sun, four periods nobody called, less a little for the cloud
@@ -187,7 +188,7 @@ $&`));
   test('a part breaks: the balancer is warned at once and calls nobody here, so nothing is missing', () => {
     const r = evening();
     expect(broken(r)).toEqual([]);
-    expect(r.drifts.filter((d) => d.entity === 'EveningPlan')).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 602 } }]);
+    expect(base(r.drifts.filter((d) => d.entity === 'EveningPlan'))).toMatchObject([{ believed: 3, start: { time: h(18) + 600 }, end: { time: h(18) + 602 } }]);
   });
 
   test('a part breaks and nobody says so: the balancer calls, and the last two periods fall short', () => {
@@ -212,7 +213,7 @@ $&`));
   });
 
   test('a delivery that nobody metered yet is not missing', () => {
-    const before = evening().views.filter((v) => v.time < h(17)).at(-1)!.state.get('Delivery[1d + 17:00]')!.fields;
+    const before = base(evening().views.filter((v) => v.time < h(17)).at(-1)!.state.get('Delivery[1d + 17:00]')!.fields);
     expect(before).toMatchObject({ promised: MWh, metered: null, missing: 0 });
   });
 
@@ -343,7 +344,7 @@ describe('online shop', () => {
     expect(status('AnnPayment', 'AnnOrder', 'AnnParcel', 'AnnReturn')).toBe('GivenBack Accepted CameBack Refunded');
     expect(r.messages[0].type).toBe('ReturnItem'); // it starts at the return
     expect(r.messages.find((m) => m.type === 'ReturnMoney')!.payload.payment).toEqual({ ref: 'AnnPayment' });
-    expect(r.views.at(-1)!.state.get('AnnPayment')!.fields.total).toBe(180);
+    expect(show(r.views.at(-1)!.state.get('AnnPayment')!.fields.total)).toBe('180 EUR');
   });
 
   test('a parcel that comes back without the lamp is refused, and the money stays', () => {
@@ -377,7 +378,7 @@ describe('online shop', () => {
 
   test('an order is taken back only within the return period, which starts when they arrive', () => {
     const { end } = play('ann-buys');
-    expect(end.get('AnnReturnPeriod')!.fields.end).toBe((1 + 14 + 14 / 24) * 86400 + 14);
+    expect(base(end.get('AnnReturnPeriod')!.fields.end)).toBe((1 + 14 + 14 / 24) * 86400 + 14);
     const late = runFile('shop/scenarios/returns.pulse', undefined, (s: string) => s.replace('end: 13d;', 'end: 1h;'));
     expect(violated(late)).toEqual(['ReturnedInTime/AnnReturn']);
   });
@@ -437,13 +438,13 @@ describe('online shop', () => {
   test('the price goes up: Dan has ordered and pays the old one; Cara is refused, told why, and sees the new one', () => {
     const r = runFile('shop/scenarios/price-goes-up.pulse');
     const end = r.views.at(-1)!.state;
-    expect(end.get('DanPayment')!.fields.total).toBe(80);
+    expect(show(end.get('DanPayment')!.fields.total)).toBe('80 EUR');
     expect(end.get('CaraOrder')!.fields.status).toBe('Refused');
     expect(r.events.find((e) => e.label.includes('OrderRefused(CaraOrder'))!.label).toContain('the lamp costs 95 euros now, not 80');
     expect(r.events.findLast((e) => e.changed?.name === 'CaraCart')!.label).toMatch(/95 EUR.*was.*80 EUR/);
     // Catalog showed the lamp for 80 before in this story; asked again, it says how the lamp is now.
-    const told = r.messages.filter((m) => m.type === 'ShowProducts' && m.time > 36301).map((m) => [m.to, (m.payload.products as { copy: { price: number } }[])[0].copy.price]);
-    expect(told).toEqual([['Checkout', 95], ['Cara', 95]]);
+    const told = r.messages.filter((m) => m.type === 'ShowProducts' && m.time > 36301).map((m) => [m.to, show((m.payload.products as { copy: { price: number } }[])[0].copy.price)]);
+    expect(told).toEqual([['Checkout', '95 EUR'], ['Cara', '95 EUR']]);
     expect([violated(r), knowledge(r)]).toEqual([[], []]);
     // Cara did order with an old cart, and the run says so; Checkout only asks which lamp, which uses nothing old.
     expect(r.staleCopies.map((c) => [c.who, ...c.copies.map((x) => `${x.holder} ${x.thing}.${x.field} ${x.copied} -> ${x.now}`)])).toEqual([['Cara', 'CaraCart Lamp.price 80 EUR -> 95 EUR']]);
@@ -458,7 +459,7 @@ describe('online shop', () => {
 $&`)
       .replace('Catalog -> ShowProducts([Lamp]) -> Cara\n      new Cart CaraCart by Cara { items: [Lamp]; }', 'Catalog -> ShowProducts([Lamp, Chair]) -> Cara\n      new Cart CaraCart by Cara { items: [Lamp, Chair]; }'));
     const items = r.views.at(-1)!.state.get('CaraCart')!.fields.items as { ref: string; copy: { price: number } }[];
-    expect(items.map((x) => [x.ref, x.copy.price])).toEqual([['Lamp', 95], ['Chair', 100]]);
+    expect(items.map((x) => [x.ref, show(x.copy.price)])).toEqual([['Lamp', '95 EUR'], ['Chair', '100 EUR']]);
   });
 
   test('use after change: the run says where it was copied, where it changed and where it was used', () => {

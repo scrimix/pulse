@@ -1,6 +1,7 @@
 // Units: what numbers measure, what does not fit, and how values are written and shown.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { formatRun } from '../src/core/report';
 import { simulate } from '../src/core/runtime';
 import { formatPulse } from '../src/language/format';
@@ -38,7 +39,7 @@ const worksOut = (type: string, formula: string) => {
 
 describe('units', () => {
   test('a number is written in the unit of its field, or with its own', () => {
-    const at = (given: string) => simulate(battery({ fields: 'left: MWh; all: list of MWh;', given })).views.at(-1)!.state.get('Big')!.fields;
+    const at = (given: string) => base(simulate(battery({ fields: 'left: MWh; all: list of MWh;', given })).views.at(-1)!.state.get('Big')!.fields);
     expect(at('left: 2; all: [1, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 2 MWh; all: [1 MWh, 2];')).toMatchObject({ left: 7200, all: [3600, 7200] });
     expect(at('left: 4 MW * 30min;')).toMatchObject({ left: 7200 });
@@ -169,7 +170,7 @@ describe('units', () => {
     expect(() => battery({ lines: 'change Big by A from Reading, Sold { left; }' })).toThrow('say which one it is taken from: left: Reading.left');
     const written = given('left: Reading.charge;');
     expect(told('left: Reading.charge;')).toEqual([]);
-    expect(simulate(written).views.at(-1)!.state.get('Big')!.fields.left).toBe(1 * 3600);
+    expect(base(simulate(written).views.at(-1)!.state.get('Big')!.fields.left)).toBe(1 * 3600);
   });
 
   test('the report shows units, and formatting keeps them', () => {

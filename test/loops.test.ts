@@ -1,6 +1,7 @@
 // `for x in [a, b]`: a story, or lines of one, for each item of a list. It must run exactly as if written by hand.
 import { describe, expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
+import { base } from './helpers';
 import { simulate } from '../src/core/runtime';
 import { coloured } from '../src/language/colours';
 import { formatPulse } from '../src/language/format';
@@ -60,7 +61,7 @@ describe('lines of a story for each item of a list', () => {
       }
     }`);
     expect(errors).toEqual([]);
-    expect(run.views.at(-1)!.state.get('AnnBill')!.fields.price).toBe(6);
+    expect(base(run.views.at(-1)!.state.get('AnnBill')!.fields.price)).toBe(6);
   });
 
   test('loops in a loop, and a list that uses the variable around it', () => {

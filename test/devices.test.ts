@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
+import { baseOf, show } from '../src/core/values';
 import { parseSystem } from '../src/language/parser';
 import { formatPulse } from '../src/language/format';
 
@@ -44,7 +45,7 @@ const play = (battery: string, stories: string, more = '', until = '10min') => s
 
 const charge = (r: ReturnType<typeof play>, minute: number) => {
   const view = [...r.views].reverse().find((v) => v.time <= minute * 60)!;
-  return Math.round((view.state.get('Bess')!.fields.charge as number) / 3600 * 1000) / 1000;
+  return Math.round(baseOf(view.state.get('Bess')!.fields.charge)! / 3600 * 1000) / 1000;
 };
 
 test('a loop holds a setpoint until the battery is empty, and the command carries no end; saying nothing, it is reported', () => {
@@ -55,7 +56,7 @@ test('a loop holds a setpoint until the battery is empty, and the command carrie
   expect(charge(r, 2)).toBe(0.05);
   expect(charge(r, 3)).toBe(0);
   expect(charge(r, 9)).toBe(0);
-  expect(r.views.at(-2)!.state.get('Bess')!.fields.power).toBe(0);
+  expect(show(r.views.at(-2)!.state.get('Bess')!.fields.power)).toBe('0 MW');
 });
 
 test('at one moment the story and the action it starts come first, then the loops in the order they are declared', () => {

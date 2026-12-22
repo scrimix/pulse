@@ -5,6 +5,7 @@ import { simulate } from '../src/core/runtime';
 import { clockText, intervalText } from '../src/language/clock';
 import { coloured } from '../src/language/colours';
 import { formatPulse } from '../src/language/format';
+import { base } from './helpers';
 
 const system = (more = '') => `system Grid {
   unit MW;
@@ -31,14 +32,14 @@ const play = (body: string, more?: string) => {
   const scenario = `scenarios for "x.pulse" { scenario S { run until 2d; Battery North; ${body} } }`;
   const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system(more), 's.pulse': scenario } }));
   const state = run.views.at(-1)!.state;
-  return { run, at: (name: string) => state.get(name)?.fields, names: [...state.keys()], errors: run.model.problems.map((p) => p.detail), odd: run.knowledgeViolations.flatMap((v) => v.problems), said: run.events.filter((e) => e.kind === 'message').map((e) => `${clockText(e.time)} ${e.label}`) };
+  return { run, at: (name: string) => base(state.get(name)?.fields), names: [...state.keys()], errors: run.model.problems.map((p) => p.detail), odd: run.knowledgeViolations.flatMap((v) => v.problems), said: run.events.filter((e) => e.kind === 'message').map((e) => `${clockText(e.time)} ${e.label}`) };
 };
 const h = 3600;
 
 describe('times of day', () => {
   test('are moments, counted from the start of the scenario', () => {
     const r = play('story A at 1d + 8:30 { Planner -> Tick(8:30, 1d + 12:45) -> Site }');
-    expect([r.errors, r.run.messages.map((m) => [m.time, m.payload.end])]).toEqual([[], [[32.5 * h, 36.75 * h]]]);
+    expect([r.errors, r.run.messages.map((m) => [m.time, base(m.payload.end)])]).toEqual([[], [[32.5 * h, 36.75 * h]]]);
     expect(play('story A at 1:00 { wait 12:45; }').errors).toEqual(['is Duration; given Time (12:45)']);
     expect(() => play('story A at 12:75 { }')).toThrow('12:75 is no time of day');
   });
