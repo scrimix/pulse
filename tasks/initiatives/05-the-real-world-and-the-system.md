@@ -47,3 +47,16 @@ Written down, not modelled yet (the designer: hard to model, not full attention 
 - ⬜ commands to robots and belts as messages; `when … do` in devices and nodes (S5.10); waits for 5.1's open question
 
 </details>
+
+### ⬜ 5.4 A guideline: how to design devices and the real world
+What a modeller needs to know to describe devices and the world well, in the skill's guidelines (`references/design.md`) and the help's design guidelines.
+- Why: the skill says only "classify by function", "what can it really do and notice, and how long does it take?" and "a record of the physical world is always a copy". The sessions on the battery taught more, and none of it is written down for a modeller: what is given and what is designed; continuous change as a mode and a change of mode as a named transition with a `when`; a state like Empty as a mode, not a comment; a device that goes toward its setpoint at the rate it can; the run moving by messages and transitions, not by ticks; a party that acts on what it was told is a module, not the world; a sensor is physical, not a node.
+- Open: it needs a look and a thought with the designer before it is written; some of it waits for 5.1's open question (is a controller a module or a device) and for 5.3.
+
+<details><summary>Steps</summary>
+
+- ⬜ gather the lessons from the energy model's `history.md`, `docs/design.md` and the sessions, with the mistakes that taught them
+- ⬜ go through them with the designer: which are general, which only the battery's
+- ⬜ write them in the skill and the help (wording agreed first), short, in the designer's points
+
+</details>
