@@ -169,7 +169,28 @@ class Structure {
   private atFlow(): boolean {
     const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
     if (isName(a) && isName(arrow, 'does') && isName(b) && isPunct(next, '(')) return true; // `Olaf does takeAway(R2S1)`
-    return isName(a) && isPunct(arrow, '->') && isName(b) && ['(', '->'].some((text) => isPunct(next, text));
+    const after = this.partyEnd(this.i);
+    if (after === undefined || !isPunct(this.tokens[after], '->')) return false;
+    const end = this.partyEnd(after + 1);
+    return end !== undefined && ['(', '->'].some((text) => isPunct(this.tokens[end], text));
+  }
+
+  /** Where a sender or receiver that starts at `k` ends: a name, a path (`s.battery`), one of a module for each (`Monitor[s]`). */
+  private partyEnd(k: number): number | undefined {
+    if (!isName(this.tokens[k])) return undefined;
+    k++;
+    for (;;) {
+      if (isPunct(this.tokens[k], '.') && isName(this.tokens[k + 1])) k += 2;
+      else if (isPunct(this.tokens[k], '[')) {
+        for (let depth = 0; k < this.tokens.length; k++) {
+          if (this.tokens[k].kind === 'comment') return undefined;
+          if (isPunct(this.tokens[k], '[')) depth++;
+          if (isPunct(this.tokens[k], ']') && --depth === 0) break;
+        }
+        if (k >= this.tokens.length) return undefined;
+        k++;
+      } else return k;
+    }
   }
 
   /** `play PrepareOrder(…)`: a line of its own, like a message. */
@@ -188,16 +209,27 @@ class Structure {
       parts.push(token);
       return token;
     };
-    take();
-    take();
-    if (!played) take();
+    const party = () => {
+      const end = this.partyEnd(this.i);
+      if (end === undefined) take();
+      else while (this.i < end) take();
+    };
+    if (played || isName(this.tokens[this.i + 1], 'does')) {
+      take();
+      take();
+      if (!played) take();
+    } else {
+      party();
+      take();
+      party();
+    }
     if (isPunct(this.tokens[this.i], '(')) for (let depth = 0; ;) {
       const token = take();
       if (isPunct(token, '(')) depth++;
       if (isPunct(token, ')') && --depth === 0) break;
     }
-    if (isPunct(this.tokens[this.i], '->')) { take(); take(); }
-    while (isPunct(this.tokens[this.i], ',')) { take(); take(); }
+    if (isPunct(this.tokens[this.i], '->')) { take(); party(); }
+    while (isPunct(this.tokens[this.i], ',')) { take(); party(); }
     if (isPunct(this.tokens[this.i], ';')) take();
     return parts;
   }

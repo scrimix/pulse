@@ -24,6 +24,13 @@ describe('Pulse formatter', () => {
     expect(formatPulse(squashed)).toBe(squashed);
   });
 
+  test('a path or one of a module for each, as sender or receiver, keeps each line on its own', () => {
+    const lines = ['s.battery -> Reading(s.battery.charge) -> Monitor[s]', 'new Telemetry[s, m] by Monitor[s] from Reading { charge; }', 'Dispatch -> Activate(NorthOrder) -> Monitor[NorthOrder.site]', 'Monitor[North] -> Setpoint(0) -> North.battery, South.battery'];
+    const source = `scenarios for "x.pulse" {\n  scenario S {\n    story A at 0:00 {\n${lines.map((l) => `      ${l}\n`).join('')}    }\n  }\n}\n`;
+    expect(formatPulse(source)).toBe(source);
+    expect(formatPulse(source.replace(/\n {6}/g, ' '))).toBe(source);
+  });
+
   test('keeps short one-line blocks and expands long ones', () => {
     const long = Array.from({ length: 12 }, (_, k) => `Message${k}`).join(', ');
     const source = `system S {\n  module A { reads: X; sends: Y; }\n  module B { reads: X; receives: ${long}; }\n}\n`;
