@@ -3,7 +3,7 @@
 import { layoutBeside, importedBy, type Sources } from '../core/compile.ts';
 import { parseScenarios } from '../language/parser.ts';
 import { readLines, type SceneLine } from '../language/scenes.ts';
-import { thingsIn } from '../language/things.ts';
+import { thingsIn, valuesIn } from '../language/things.ts';
 import { highlight } from './highlight.ts';
 
 /** `start`: a file the scenarios import from; the second one is `start2`. */
@@ -27,20 +27,20 @@ const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
  * A numbered line each. Coloured line by line: nothing in Pulse goes over the end of one. A long line goes on below, further in than it began.
  * Below a line that plays a scene are the lines of the scene, closed at first. `data-key`: the lines that lead there, `41/5` for line 5 of the scene that line 41 plays.
  */
-export const codeLines = (text: string, things = thingsIn(text), lines: SceneLine[] = text.trimEnd().split('\n').map((line, k) => ({ line: k + 1, text: line, plays: [] }))): string => rows(lines, things, '', 0);
+export const codeLines = (text: string, things = thingsIn(text), lines: SceneLine[] = text.trimEnd().split('\n').map((line, k) => ({ line: k + 1, text: line, plays: [] })), values = valuesIn(text)): string => rows(lines, things, values, '', 0);
 
-function rows(lines: SceneLine[], things: Set<string>, under: string, further: number): string {
+function rows(lines: SceneLine[], things: Set<string>, values: Set<string>, under: string, further: number): string {
   const starts = new Map(lines.flatMap(({ plays }) => plays).map((play) => [play.line, play.scene]));
   return lines.map(({ line, text, plays }) => {
     // The text in a span of its own, so a problem's squiggle is under the text and not the indent.
     const indent = text.search(/\S|$/);
     const key = `${under}${line}`;
     const scene = starts.get(line);
-    const row = `<div class="line${scene ? ' plays' : ''}" data-line="${line}" data-key="${key}" style="--in: ${further + indent + 4}ch"${scene ? ` title="Show or hide its lines${scene.file ? `, from ${escape(scene.file.replace(/^.*\//, ''))}` : ''}"` : ''}>${' '.repeat(further + indent)}<span class="text">${highlight(text.slice(indent), things)}</span>`
+    const row = `<div class="line${scene ? ' plays' : ''}" data-line="${line}" data-key="${key}" style="--in: ${further + indent + 4}ch"${scene ? ` title="Show or hide its lines${scene.file ? `, from ${escape(scene.file.replace(/^.*\//, ''))}` : ''}"` : ''}>${' '.repeat(further + indent)}<span class="text">${highlight(text.slice(indent), things, values)}</span>`
       + `${scene ? `<span class="who">${escape(scene.who.join(', '))}</span>` : ''}\n</div>`;
     return row + plays.map((play) => {
       const from = lines.find((other) => other.line === play.line)!.text.search(/\S|$/);
-      return `<div class="scene" data-scene="${under}${play.line}" hidden>${rows(play.scene.lines, things, `${under}${play.line}/`, further + from + 2)}</div>`;
+      return `<div class="scene" data-scene="${under}${play.line}" hidden>${rows(play.scene.lines, things, values, `${under}${play.line}/`, further + from + 2)}</div>`;
     }).join('');
   }).join('');
 }

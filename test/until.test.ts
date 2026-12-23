@@ -170,19 +170,20 @@ test('the old forms of a device are errors that say what to write instead', () =
   expect(fails('transition Running -> Empty when charge <= 0 MWh;')).toThrow(/the step that names a state goes into it/);
   expect(fails('action a() { emit Empty(); }')).toThrow(/going into one says it/);
   expect(fails('action a() { abort; }')).toThrow(/by going into another state/);
-  expect(fails('when charge <= 0 MWh do power = 0 MW;')).toThrow(/until exists p in Part/);
+  expect(fails('when charge <= 0 MWh do power = 0 MW;')).toThrow(/wait until exists p in Part/);
   expect(fails('every 1min { charge = 0 MWh; }')).toThrow(/nothing runs on a cycle of its own/);
 });
 
-test('an until with nothing in it waits for its condition, which a step can make true', () => {
+test('wait until waits for its condition, which a step can make true; an until with no steps is an error', () => {
   const r = play(`state charge: MWh;
       action hold(p: MW) { power = p; }
       in Waiting {
-        until power > 0 MW {}
+        wait until power > 0 MW;
         Giving;
       }
       in Giving {}`, 'story Call at 2min { Controller -> Setpoint(3) -> Bess }');
   expect(r.actions.map((a) => [a.action, a.start.time])).toEqual([['Giving', 120]]);
+  expect(() => play('state charge: MWh;\nin Waiting { until power > 0 MW {} Giving; }\nin Giving {}', '')).toThrow(/only waits: wait until …;/);
 });
 
 const bounded = `lowest: MWh;

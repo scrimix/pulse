@@ -279,9 +279,11 @@ class Parser {
         return { ...base, d: 'unit', of, count };
       }
       case 'node': case 'device': case 'entity': case 'world':
+        if (keyword === 'entity' && this.isP('=')) return this.union(base, false);
         return this.kindDecl(keyword, base);
       // `object RealPart { code: id Part; weight: kg; }`: a physical thing, the world's; it lies at a point or on a carrier.
       case 'object':
+        if (this.isP('=')) return this.union(base, true);
         return this.kindDecl('entity', base, true);
       case 'knowledge': {
         const body: Decl[] = [];
@@ -443,6 +445,15 @@ class Parser {
     return key;
   }
 
+  /** `object Package = Part | Shield | Stack;`, or of records `entity …`: one of these, like an enum of kinds. */
+  private union(base: { name: string; doc: string; at: SourceLocation }, object: boolean): Decl {
+    this.punct('=');
+    const union = [this.ident()];
+    while (this.optP('|')) union.push(this.ident());
+    this.punct(';');
+    return { ...base, d: 'entity', located: object, ...(object ? { object } : {}), union, fields: [], nodes: [], actions: [], handlers: [], states: [] };
+  }
+
   private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }, object = false): Decl {
     // `entity Command[battery: id Battery, slot: Number]`: there is at most one for each combination of these.
     const key: FieldDecl[] = [];
@@ -492,8 +503,10 @@ class Parser {
         const at = this.loc();
         this.i++;
         const name = this.ident();
+        // `element deck carries Package;`: what is put down where it is lies on it.
+        const carries = this.optW('carries') ? this.names() : undefined;
         this.punct(';');
-        decl.fields.push({ name, type: { t: 'named', name: 'Point' }, state: true, element: true, at });
+        decl.fields.push({ name, type: { t: 'named', name: 'Point' }, state: true, element: true, ...(carries ? { carries } : {}), at });
       } else if (this.isW('fault') && this.peek()?.kind === 'name') {
         // `fault pipeCracks { … }`: what goes wrong with it; the scenario says when.
         if (tag !== 'device') this.fail('only a device has faults');
@@ -527,7 +540,7 @@ class Parser {
       } else if (this.isW('every')) {
         this.fail('nothing runs on a cycle of its own: how a device\'s values change over time is a state that does it until something holds (in Running { until charge <= 0 MWh { charge -= power * dt; } Empty; }), and what it says again and again is a story (story Readings at 0s every 15min { … })');
       } else if (this.isW('when')) {
-        this.fail('a device does what it does in a state: one that waits for something to hold goes on when it does (in Waiting { until exists p in Part: p.location == entry {} Carrying; })');
+        this.fail('a device does what it does in a state: one that waits for something to hold goes on when it does (in Waiting { wait until exists p in Part: p.location == entry; Carrying; })');
       } else if (this.isW('mode') && this.peek()?.kind === 'name') {
         this.fail(`a device's modes are its states, each with what it does there: in ${this.peek()!.text} { until … { x += r * dt; } Next; }`);
       } else if (this.isW('transition') && this.peek()?.kind === 'name') {
@@ -635,6 +648,13 @@ class Parser {
       this.word('over');
       return finish({ s: 'move', target, to, along, over: this.expr() });
     }
+    // `wait until c;`: it goes on when c holds.
+    if (this.isW('wait') && this.isW('until', 1)) {
+      this.i += 2;
+      const cond = this.expr();
+      if (terminated) this.punct(';');
+      return [{ s: 'until', cond, body: [], at, src: this.src(start).replace(/;$/, '') }];
+    }
     if (this.optW('wait')) return finish({ s: 'wait', over: this.expr() });
     if (this.optW('abort')) { this.i--; this.fail('a device stops what it does by going into another state: the step that names it (Aborted;)'); }
     if (this.optW('emit')) { this.i--; this.fail('a device says the state it is in: going into one says it (Arrived;), and the story writes the line (belt -> Arrived(belt.end) -> Whom)'); }
@@ -663,7 +683,9 @@ class Parser {
     if (this.optW('until')) {
       if (this.isW('false')) this.fail('steps done every dt for as long as the device is in the state are a loop: loop { register += power * dt; }');
       const cond = this.expr();
-      return [{ s: 'until', cond, body: this.block(), at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '') }];
+      const body = this.block();
+      if (body.length === 0) this.fail(`an until with no steps only waits: wait until …;`);
+      return [{ s: 'until', cond, body, at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '') }];
     }
     // `loop { … }`: done every dt for as long as the device is in the state; it ends only when the device goes into another.
     if (this.isW('loop') && this.isP('{', 1)) {

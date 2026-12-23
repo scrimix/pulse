@@ -82,3 +82,60 @@ test('the detach rule: what the gripper holds lies where the gripper is; put dow
   expect(show(r.views.at(-1)!.state.get('O7')!.fields.location)).toBe('(120, 20)');
   expect(r.events.some((e) => e.label.includes('O7 put down at (120, 20), in no node'))).toBe(true);
 });
+
+// A stack in the slot, for the tests: a thing put down where it lies goes onto it.
+const stacked = (s: string) => s
+  .replace('  object RealPart { code: id Part; weight: kg; }\n', '  object RealPart { code: id Part; weight: kg; }\n  object Stack carries RealPart;\n  object Package = RealPart | Stack;\n')
+  .replace('RealPart O7 { code: P7; weight: 12; }', 'RealPart O7 { code: P7; weight: 12; }\n    Stack S1 in R2S4;');
+
+test('one of several object kinds is a union, like an enum of kinds: `Package at x` is whichever of them lies there', () => {
+  const r = arm('PartIsStored', (s) => stacked(s).replaceAll('RealPart at spot', 'Package at spot'));
+  expect(errors(r)).toEqual([]);
+  expect(r.hops.map((h) => [h.thing, h.from, h.to])).toEqual([['O7', 'Conveyor1', 'R2S4']]);
+  // A thing is always one of them: there is no package that is none of these.
+  expect(errors(arm('PartIsStored', (s) => stacked(s).replace('Stack S1 in R2S4;', 'Package S1 in R2S4;')))).toContain('S1 is a Package, which is one of RealPart, Stack: say which');
+  expect(errors(arm('PartIsStored', (s) => stacked(s).replace('RealPart | Stack;', 'RealPart | Part;')))).toContain('Package is one of RealPart, Part, and Part is no object');
+  // Of records too: the warehouse's record is one of its kinds of record, never a thing on the floor.
+  expect(errors(arm('PartIsStored', (s) => s.replace('    message PartRemoved', '    entity Batch { size: Number; }\n    entity Lot = Part | Batch;\n    message PartRemoved')))).toEqual([]);
+  expect(errors(arm('PartIsStored', (s) => s.replace('    message PartRemoved', '    entity Lot = Part | RealPart;\n    message PartRemoved')))).toContain('Lot is one of Part, RealPart, and RealPart is no entity: a record is one of records');
+});
+
+test('a thing put down where something lies that carries it lies on that thing, and goes where it goes', () => {
+  const r = arm('PartIsStored', stacked);
+  expect(errors(r)).toEqual([]);
+  expect(r.events.find((e) => e.label.includes('put down'))!.label).toContain('O7 put down on S1 at (120, 40), in R2S4');
+  expect(show(r.views.at(-1)!.state.get('O7')!.fields.location)).toBe('S1');
+  // Its node is the node of what it lies on.
+  expect(r.hops.map((h) => [h.thing, h.from, h.to])).toEqual([['O7', 'Conveyor1', 'R2S4']]);
+  // Nothing that carries it: it lies at the point.
+  const plain = arm('PartIsStored', (s) => stacked(s).replace('object Stack carries RealPart;', 'object Stack;'));
+  expect(show(plain.views.at(-1)!.state.get('O7')!.fields.location)).toBe('(120, 40)');
+});
+
+test('an element holds only what it carries: a gripper for parts closes on a stack, does not take it, and the run says so', () => {
+  const r = arm('PartIsStored', (s) => stacked(s)
+    .replace('element gripper;', 'element gripper carries RealPart;')
+    .replace('let part = RealPart at spot;', 'let part = Stack at spot;')
+    .replace('Stack S1 in R2S4;', 'Stack S1 in Conveyor1;'));
+  expect(errors(r)).toEqual([]);
+  expect(r.violations.find((v) => v.constraint === 'Attach')!.detail).toBe('Arm1.gripper closes on S1, a Stack, and does not take it: it takes RealPart');
+  expect(end(r, 'S1')).toBe('Conveyor1');
+});
+
+test('several things in one place lie one on another: the one put down last is on top, and is the one taken', () => {
+  const r = arm('PartIsStored', (s) => s
+    .replace('RealPart O7 { code: P7; weight: 12; }', 'RealPart O7 { code: P7; weight: 12; }\n    RealPart O8 { code: P7; weight: 5; }')
+    .replace('      Olaf does put(O7, Conveyor1)\n', '      Olaf does put(O8, Conveyor1)\n      Olaf does put(O7, Conveyor1)\n'));
+  expect(errors(r)).toEqual([]);
+  expect(r.hops.map((h) => [h.thing, h.from, h.to])).toEqual([['O7', 'Conveyor1', 'R2S4']]);
+  expect(end(r, 'O8')).toBe('Conveyor1');
+});
+
+test('only the world and devices touch an object: a record, a message or a module that names one, even by id, is an error', () => {
+  const said = (detail: string) => `${detail}, a thing on the floor: only the world and devices touch it`;
+  expect(errors(arm('PartIsStored', (s) => s.replace('entity Part { weight: kg; at: id Spot?; }', 'entity Part { weight: kg; at: id Spot?; held: id RealPart?; }'))).join('\n')).toContain(said('Part.held is id RealPart'));
+  expect(errors(arm('PartIsStored', (s) => s.replace('message PartArrived { part: id Part; }', 'message PartArrived { part: id Part; seen: List<RealPart>; }'))).join('\n')).toContain(said('PartArrived.seen is RealPart'));
+  expect(errors(arm('PartIsStored', (s) => s.replace('module Warehouse { knows: Floor, Parts,', 'module Warehouse { knows: id RealPart, Floor, Parts,'))).join('\n')).toContain(said('Warehouse knows id RealPart'));
+  // A device does: the camera reads the label of what lies in its view.
+  expect(errors(arm('PartIsStored'))).toEqual([]);
+});

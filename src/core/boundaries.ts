@@ -52,6 +52,7 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
   for (const decl of block.body) switch (decl.d) {
     case 'node': case 'device': case 'entity':
       for (const held of [decl.carries, decl.holds]) if (Array.isArray(held)) held.forEach((name) => uses(name, `${decl.name} holds ${name}`));
+      for (const member of decl.union ?? []) uses(member, `${decl.name} is one of ${member}`);
       visit(decl.carryAt, decl.name);
       visit(decl.nodes, decl.name);
       fields(decl.name, decl.fields);

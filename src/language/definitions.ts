@@ -55,14 +55,26 @@ function find(name: string, file: string, from: number | undefined, read: (file:
     imported = scenario < 0;
   }
   if (here.length && !imported) return at(file, tokens[here[0]]);
-  const others = tokens.flatMap((t, k) => (t.kind === 'string' && isWord(tokens[k - 1], 'from', 'for') ? [seenFrom(file, t.text.slice(1, -1))] : []));
-  if (/\.layout\.pulse$/.test(file)) others.push(file.replace(/\.layout\.pulse$/, '.pulse'));
-  else if (isWord(tokens[0], 'system')) others.push(file.replace(/\.pulse$/, '.layout.pulse'));
-  for (const other of others) {
+  for (const other of othersOf(file, tokens)) {
     const found = find(name, other, undefined, read, seen);
     if (found) return found;
   }
   return here.length ? at(file, tokens[here[0]]) : undefined;
+}
+
+/** What the file imports or is played for, and the system with its layout. */
+function othersOf(file: string, tokens: Token[]): string[] {
+  const others = tokens.flatMap((t, k) => (t.kind === 'string' && isWord(tokens[k - 1], 'from', 'for') ? [seenFrom(file, t.text.slice(1, -1))] : []));
+  if (/\.layout\.pulse$/.test(file)) others.push(file.replace(/\.layout\.pulse$/, '.pulse'));
+  else if (isWord(tokens[0], 'system')) others.push(file.replace(/\.pulse$/, '.layout.pulse'));
+  return others;
+}
+
+/** The file and the files it is read with (what it imports or is played for, the system, its layout): for the values of enums, which are declared in the system. */
+export function filesSeenWith(file: string, read: (file: string) => string | undefined, seen = new Set<string>()): string[] {
+  if (seen.has(file) || read(file) === undefined) return [];
+  seen.add(file);
+  return [file, ...othersOf(file, wordsOf(file, read)).flatMap((other) => filesSeenWith(other, read, seen))];
 }
 
 /** Where the file declares the name: `message PlaceOrder`, `Customer Ann;`, `new Cart AnnCart by …`, or a thing given to the scene that makes it. */
@@ -70,6 +82,7 @@ function declaredAt(tokens: Token[], name: string): number[] {
   const named = tokens.flatMap((t, k) => (t.kind === 'name' && t.text === name ? [k] : []));
   const said = named.filter((k) => {
     const before = tokens[k - 1];
+    if (isEnumValue(tokens, k)) return true;
     if (before?.kind !== 'name') return false;
     if (DECLARES.has(before.text)) return true;
     return /^[A-Z]/.test(before.text) && (tokens[k - 2] === undefined || isWord(tokens[k - 2], 'new') || (isWord(tokens[k - 2], 'change') && isWord(tokens[k - 3], 'or') && isWord(tokens[k - 4], 'new')) || isMark(tokens[k - 2], '{', '}', ';', ')'))
@@ -119,3 +132,10 @@ function wordsOf(file: string, read: (file: string) => string | undefined): Toke
 const at = (file: string, { line, column, text }: Token): Definition => ({ file, line, column, length: text.length });
 const isWord = (token: Token | undefined, ...words: string[]) => token?.kind === 'name' && words.includes(token.text);
 const isMark = (token: Token | undefined, ...marks: string[]) => token?.kind === 'punct' && marks.includes(token.text);
+
+/** A value of `enum PlantSide { upper, lower }`. */
+function isEnumValue(tokens: Token[], k: number): boolean {
+  let j = k - 1;
+  while (isMark(tokens[j], ',') && tokens[j - 1]?.kind === 'name') j -= 2;
+  return isMark(tokens[j], '{') && isWord(tokens[j - 2], 'enum');
+}

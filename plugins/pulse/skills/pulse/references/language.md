@@ -106,7 +106,7 @@ scenarios for "../shop.pulse" {
 
 The rules that the rest follows from:
 
-- **Everything is a copy or an id.** A field of a whole thing (`cart: Cart`, `items: List<Product>`) holds a copy, made when the field is set. It belongs to its holder, can be read at any time, and is old once the original changes. `order: id Order` says only which one. To know what is in it, ask the owner in a message. Things of the world (devices, nodes, whatever is `located`) are not copied: a field that names one points at it.
+- **Everything is a copy or an id.** A field of a whole thing (`cart: Cart`, `items: List<Product>`) holds a copy, made when the field is set. It belongs to its holder, can be read at any time, and is old once the original changes. `order: id Order` says only which one. To know what is in it, ask the owner in a message. Things of the world (devices, nodes, objects) are not copied: a field that names one points at it.
 - **Whoever makes a thing owns it, and only the owner changes it.** A module lists what it makes or changes under `writes`; a person or a device declares nothing. A status can have a writer of its own (`writes: Payment.status;`): it is moved by messages.
 - **There is no looking into another module's data.** It asks the owner in a message and gets an answer, or is sent a copy. The same goes for people: copying a thing one was never sent is an error.
 - **A formula uses only what its thing holds**: its own fields, the copies in it, and the things its owner made. It never follows an id. A formula in the system file uses its own fields by their names (`left: Number = supplied - reserved`), and cannot name a thing of a scenario (`North.limit`): it goes through a field, or through every one of a kind (`b in Battery`). Constraints may look through everything.
@@ -311,9 +311,9 @@ device RobotArm {
 }
 ```
 
-- **Steps**: `field = v`, `x += e`, `x.location = loc`, `attach x to element` (only where the element is; else it closes on nothing, and the run says so), `detach x into node` (it lies where the element is; the run says so when that is not in the node), `move field to v over d`, `move element to p over d`, `move thing to loc [along path] over d`, `wait d`, `let x = e;`, `if c then { … } else { … }`, `forall x in S [where c]: step`, a state's name (it goes there; what follows it is not done), an action's name.
+- **Steps**: `field = v`, `x += e`, `x.location = loc`, `attach x to element` (only where the element is; else it closes on nothing, and the run says so), `detach x into node` (it lies where the element is, on what carries it there if anything does; the run says so when that is not in the node), `move field to v over d`, `move element to p over d`, `move thing to loc [along path] over d`, `wait d`, `wait until c`, `let x = e;`, `if c then { … } else { … }`, `forall x in S [where c]: step`, a state's name (it goes there; what follows it is not done), an action's name.
 - **`on Msg(p) => step`** in a state: what it does when told that there. Written in the device, outside the states, it holds in every state that has none of its own (`on Limits(power) => limits = power;`). Told a message its state does not take, it does nothing, and the run reports `tells Arm1 Pick while it is Picking; nothing happens`. There are no guards: constraints report what was impossible. The names it gives the values (`asked`, `at`), like a state's or an action's, cannot be the device's own fields: `on Limits(power)` in a battery with a `power` is an error.
-- **`until c { … }`**: the steps inside are done every `dt` until `c` holds, then the next step. Change over time is written as what changes in one `dt`: `charge -= power * dt;`. The steps only change values (`x = …`, `let`, `if`, an action that does only these); a calculated `Bool` names a condition (`drained: Bool = charge <= chargeLimits.min;`, `until drained or filled`), and the run's reason says what it is made of. `until c {}` only waits (a belt waits until something lies on it), and `loop { … }` does its steps every `dt` for as long as the device is in the state (a meter counting); it ends only when the device goes into another state, so nothing comes after it.
+- **`until c { … }`**: the steps inside are done every `dt` until `c` holds, then the next step. Change over time is written as what changes in one `dt`: `charge -= power * dt;`. The steps only change values (`x = …`, `let`, `if`, an action that does only these); a calculated `Bool` names a condition (`drained: Bool = charge <= chargeLimits.min;`, `until drained or filled`), and the run's reason says what it is made of. `wait until c;` only waits (a belt waits until something lies on it; an `until` with no steps is an error that says so), and `loop { … }` does its steps every `dt` for as long as the device is in the state (a meter counting); it ends only when the device goes into another state, so nothing comes after it.
 - **`action name(p) { … }`**: steps with a name, so that several states can do them, or that a story starts unasked (below). Called in an `until`, it is done in each `dt` with what it is given then (`until drained { approach(setpoint); }`); there an action only changes values.
 - **`mode`**: the state it is in, a field of every device: `if became(a.mode == Picking) then …`, `light: Light = if mode == DoorClosed then Off else On;`.
 
@@ -375,14 +375,16 @@ Arm1 does pipeCracks                                     // the cause, in the sc
 ## Things on a floor (only if the domain has them)
 
 ```pulse
-entity Part located { article: id Article; }             // has a `location`, moves continuously
-entity Stack located carries Part, Shield;               // others can be on it and move with it
+entity Part { article: id Article; }                    // a record: made and owned by a party
 object RealPart { code: id Part; weight: kg; }           // physical, the world's: lies at a point, or on an element or a carrier
-let part = RealPart at spot;                             // the one lying there (a point, a node's area, an element, a carrier)
+object Stack carries RealPart, Shield;                   // others can be put down on it, and move with it
+let part = RealPart at spot;                             // the one lying there (a point, a node's area, an element, a carrier); the top one of several
+object Package = RealPart | Stack;                       // one of a closed list, like a Rust enum; entities too
+element deck carries Package;                            // an element that holds these, and what is put down on it rides along
+// Only the world and devices touch an object: a record, a message or a module that names one, even by id, is an error.
 element gripper;                                         // in a device: a point relative to its base, which moves and holds objects
 node ShelfSlot;                                          // a kind of place; the instances are in the layout
 node ShieldZone holds many;
-device Arm carries Entity at tool { … }                  // holds what it picked up
 entity StoredPart {
   part: id Part; slot: id ShelfSlot; status: lifecycle;
   believedAt: id ShelfSlot? = if status == Stored then slot else none replica of part.location;

@@ -33,8 +33,8 @@ describe('Pulse language', () => {
     expect(parseExpression('450ms + 1.2s')).toMatchObject({ left: { value: 0.45 }, right: { value: 1.2 } });
   });
 
-  test('a state that waits for something to hold: the braces are not swallowed by the condition', () => {
-    const { decls: [device] } = parseSystem('system S { device D { in Waiting { until a == b {} Going; } in Going {} } }');
+  test('a state that waits until something holds', () => {
+    const { decls: [device] } = parseSystem('system S { device D { in Waiting { wait until a == b; Going; } in Going {} } }');
     expect(device).toMatchObject({ states: [{ name: 'Waiting', body: [{ s: 'until', cond: { op: '==' }, body: [] }, { s: 'go', state: 'Going' }] }, { name: 'Going' }] });
   });
 
@@ -73,15 +73,19 @@ describe('Pulse language', () => {
     expect(staticProblems('ShieldLaid -> Stacked on CargoStacked;', 'ShieldLaid -> Stacked on CargoStaked;')).toContain('ShieldLaid -> Stacked on CargoStaked: unknown message CargoStaked');
   });
 
-  test('entities have traits: located things move, carriers carry, nodes hold; a carrier is not a node', () => {
-    expect(model.kinds.get('Part')).toMatchObject({ tag: 'entity', located: true, carries: undefined });
-    expect(model.kinds.get('Stack')).toMatchObject({ tag: 'entity', located: true, carries: ['Part', 'Shield'] });
+  test('things on the floor and records: objects lie somewhere, carriers carry, nodes hold; a carrier is not a node', () => {
+    // The record of a part, and the panel on the floor whose label names it.
+    expect(model.kinds.get('Part')).toMatchObject({ tag: 'entity', located: false });
+    expect(model.kinds.get('Part')!.object).toBeUndefined();
+    expect(model.kinds.get('RealPart')).toMatchObject({ tag: 'entity', object: true });
+    expect(model.kinds.get('Stack')).toMatchObject({ object: true, carries: ['RealPart', 'Shield'] });
+    expect(model.kinds.get('Package')).toMatchObject({ object: true, union: ['RealPart', 'Shield', 'Stack'] });
     // A cargo is a plan, not a physical thing.
     expect(model.kinds.get('Cargo')).toMatchObject({ tag: 'entity', located: false });
     expect(model.kinds.get('ShieldZone')).toMatchObject({ tag: 'node', holds: 'many' });
-    // An arm carries what it holds at its tool: no grip node.
-    expect(model.kinds.get('Arm')).toMatchObject({ tag: 'device', carries: ['Entity'], carryAt: { name: 'tool' }, nodes: [] });
-    expect([isSubtype(model, 'Stack', 'Node'), isSubtype(model, 'Stack', 'Location'), isSubtype(model, 'ShelfSlot', 'Location')]).toEqual([false, true, true]);
+    // An arm holds what it takes in its tool, an element; a vacuum gripper takes parts only.
+    expect(model.kinds.get('Arm')!.fields.find((f) => f.name === 'tool')).toMatchObject({ element: true, carries: ['RealPart'] });
+    expect([isSubtype(model, 'Stack', 'Node'), isSubtype(model, 'Stack', 'Location'), isSubtype(model, 'ShelfSlot', 'Location'), isSubtype(model, 'Shield', 'Package')]).toEqual([false, true, true, true]);
   });
 
   test('the layout map is the logical view: it declares every node, the groups and the edges', () => {
@@ -109,7 +113,7 @@ describe('Pulse language', () => {
 
   test('a value must fit: any node or carrier is a Location, a word is not', () => {
     expect(staticProblems('Shipping -> Drive(output)', 'Shipping -> Drive(zone1)')).toEqual(['Drive.to is RailStop; given PalletizationZone']);
-    expect(staticProblems('CabinetCargo.articles, upper)', '[CAB600L, Stack01], upper)')).toEqual(['MillParts.articles is Article; given Stack']);
+    expect(staticProblems('CabinetCargo.articles, upper)', '[CAB600L, Stack01], upper)')).toEqual(['MillParts names Stack01, a thing on the floor: only the world and devices touch it; the system knows of it by what it is told, a place or a record', 'MillParts.articles is Article; given Stack']);
     expect(staticProblems('[upper, upper, upper]', '[upper, middle, upper]')).toEqual(['PartsAreIn.sides is upper, lower; given middle']);
     expect(staticProblems('Deliver(Left01, upperFeed.entry)', 'Deliver(Left01, upperFeed.entri)')).toEqual(['Deliver.to is Location; given a word']);
   });

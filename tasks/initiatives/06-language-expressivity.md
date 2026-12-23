@@ -55,3 +55,16 @@ One line that makes a thing if it is not there and changes it if it is (`new or 
 - 👀 used in a model: `Availability[site]` in the reserve model, rebuilt each minute by the site's monitor
 
 </details>
+
+### ⬜ 6.4 A pipeline of many things in a story
+Thirty parts on one pallet, each fed, milled and stacked, written once: a loop over the parts, not a story for each (the designer, 2026-12-23: "what would you do if you had 30 parts like real pallets have? To me it sounds like a loop over parts").
+- Why: the furniture line's stories chain part by part (`StackRight after MillRight, StackLeft`), because three chains overlap: the next part is fed while the last is milled, and a milled part is stacked while the next is milled. A loop's passes follow each other, so one loop that feeds, mills and stacks makes Machining wait for the pallet robot, which it does not (tried: the cabinet ships 42 s later, with no problem reported). Three loops side by side lose that the stacking of a part waits for its milling. A scene for the feeding (`BringToFeed`) only shortens each story.
+- The designer, 2026-12-23: the same problem as writing async scenarios in real code; it breaks the story as a sequence, since many run at the same time. Within one part the lines are a sequence; across parts they are not, and what couples them is the devices (a busy robot) and the modules' decisions (the next part when the infeed is free), which the stories now write as `after`. The same wait is in `PartsAreStored`: `StartCargo after PlanCargo, Store` waits for an event, the last part stored, as the designer's code does.
+- Open: how a pass waits for the same pass of another loop, or for a message another story sends; which, if any, a real line needs.
+
+<details><summary>Steps</summary>
+
+- ⬜ research how other languages write many overlapping sequences of one kind, and where the waits on others go: BPMN (multi-instance, message events), sequence diagrams and message sequence charts (`par`, `loop`), coloured Petri nets, process-based simulation (SimPy), structured concurrency, actors and channels, choreographies and multiparty session types; with the designer's case from real code; a report in `research/`
+- ⬜ try the best two or three on the furniture line with 30 parts
+
+</details>

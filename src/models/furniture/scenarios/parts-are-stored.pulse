@@ -55,12 +55,13 @@ scenarios for "../furniture-line.pulse" {
     }
 
     // The parts come in one after another.
-    story Store for (part, article, slot, request, start) in [
-      (Right01, CAB600R, R1S2, RightRequest, 5s),
-      (Top01, CAB600T, R1S1, TopRequest, 35s),
-      (Left01, CAB600L, R2S1, LeftRequest, 65s)
+    story Store for (part, panel, article, slot, request, start) in [
+      (Right01, RightPanel, CAB600R, R1S2, RightRequest, 5s),
+      (Top01, TopPanel, CAB600T, R1S1, TopRequest, 35s),
+      (Left01, LeftPanel, CAB600L, R2S1, LeftRequest, 65s)
     ] at start {
-      new Part part in mll { article: article; }
+      new Part part { article: article; }
+      new RealPart panel in mll { code: part; }
       mll -> PartIn(part) -> Warehouse
       Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
       MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
@@ -78,7 +79,7 @@ scenarios for "../furniture-line.pulse" {
     story StartCargo after PlanCargo, Store {
       Machining -> PartsAreIn(CabinetCargo, [upper, upper, upper]) -> Palletization
       Palletization -> ShipCargo(CabinetCargo, zone1) -> Shipping
-      new Shipment CabinetShipment by Shipping from ShipCargo { cargo; zone; stack: Stack01; }
+      new Shipment CabinetShipment by Shipping from ShipCargo { cargo; zone; }
       Palletization -> StartMilling(CabinetCargo) -> Machining
     }
 
@@ -87,9 +88,9 @@ scenarios for "../furniture-line.pulse" {
       gantry1 -> Carried(ShieldZone1, chariot.deck) -> Shipping
       Shipping -> Drive(zone1Dock) -> chariot
       chariot -> StoppedAt(zone1Dock) -> Shipping
-      Shipping -> Shift(chariot.deck, Stack01) -> chariot
-      chariot -> Shifted(chariot.deck, Stack01) -> Shipping
-      Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization
+      Shipping -> Shift(chariot.deck, zone1) -> chariot
+      chariot -> Shifted(chariot.deck, zone1) -> Shipping
+      Shipping -> ShieldInPlace(CabinetCargo) -> Palletization
     }
   }
 }

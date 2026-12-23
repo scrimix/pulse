@@ -9,6 +9,10 @@ export function thingsIn(text: string): Set<string> {
   return new Set([...declared(code)].filter((name) => /^[A-Z]/.test(name)).concat(inLoops(code), inScenes(code)));
 }
 
+/** The values of the enums in a text: `upper` and `lower` in `enum PlantSide { upper, lower }`. */
+export const valuesIn = (text: string): Set<string> =>
+  new Set([...text.replace(/\/\/.*/g, '').matchAll(/\benum\s+\w+\s*\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((v) => v.trim()).filter((v) => /^\w+$/.test(v))));
+
 /** The names given to the scenes that are played: `play PrepareOrder(AnnOrder, AnnPacking)`. */
 const inScenes = (code: string): string[] => [...code.matchAll(/\bplay\s+\w+\s*(?=\()/g)]
   .flatMap((play) => items(inside(code, play.index + play[0].length)?.text ?? ''))

@@ -589,7 +589,7 @@ class Runtime {
       const resolve = (e: Expr) => {
         if (e.k === 'name' && this.nodeMembers.has(e.name)) return e.name;
         const value = this.eval(e, { view: initial(), prev: this.state, vars: new Map() });
-        if (!isRef(value) || (!this.state.has(value.ref) && !this.deviceNodes.has(value.ref))) throw new Error(`map: ${e.src} in "${edge.src}" is not a node or device`);
+        if (!isRef(value) || (!this.state.has(value.ref) && !this.deviceNodes.has(value.ref) && !this.elements.has(value.ref))) throw new Error(`map: ${e.src} in "${edge.src}" is not a node, an element or a device`);
         if (this.memberOf.has(value.ref)) throw new Error(`map: ${value.ref} in "${edge.src}" is inside node ${this.memberOf.get(value.ref)}; use the node`);
         return value.ref;
       };
@@ -641,22 +641,26 @@ class Runtime {
     return node ? ref(node) : null;
   }
 
-  /** `RealPart at gripper`: the object of that kind lying at a point, in a node's area, or on a carrier; none if none. */
+  /** `RealPart at gripper`: the object of that kind lying at a point, in a node's area, or on a carrier; none if none, the top one if several. */
   private lyingAt(kind: string, where: Value, env: Env, src: string): Value {
     if (isMotion(where)) where = motionAt(where.motion, env.view.time);
-    const there = [...env.view.state.values()].filter((e) => e.kind === kind).filter((e) => {
+    // `Package at x`: of any of its kinds.
+    const there = [...env.view.state.values()].filter((e) => isSubtype(this.model, e.kind, kind) && this.model.kinds.get(e.kind)?.object).filter((e) => {
       const stored = e.fields.location ?? null;
       this.reading?.reads.add(`${e.id}.location`);
       if (isPoint(where)) return isPoint(stored) && distance(stored, where) < 1e-6;
       if (!isRef(where)) return false;
+      // What an element holds, or what lies on it.
+      if (this.elements.has(where.ref)) return isRef(stored) && stored.ref === where.ref;
       if (this.isNode(where.ref)) {
         const at = isPoint(stored) ? this.nodeAt(stored, env) : null;
         return at === where.ref || (at !== null && this.memberOf.get(at) === where.ref);
       }
       return isRef(stored) && stored.ref === where.ref;
     });
-    if (there.length > 1) throw new EvalError(`${src}: there are ${there.length}, not one (${there.map((e) => e.id).join(', ')})`);
-    return there.length ? ref(there[0].id) : null;
+    // Several there lie one on another: the one put down last is on top, and the only one to take.
+    const top = there.reduce<typeof there[number] | undefined>((best, e) => !best || (this.writtenAt.get(`${e.id}.location`) ?? 0) > (this.writtenAt.get(`${best.id}.location`) ?? 0) ? e : best, undefined);
+    return top ? ref(top.id) : null;
   }
 
   /** The map node a location stands for: a node itself, the group it is in, or the node its carrier is at. */
@@ -1340,7 +1344,7 @@ class Runtime {
         const fields = isCopy(item) ? item.copy : whole.fields;
         // Who is sent a whole thing is told which things it names.
         for (const id of this.things(fields)) for (const party of to) heard(party).add(id);
-        for (const field of this.model.kinds.get(whole.kind)!.fields) {
+        for (const field of this.model.kinds.get(whole.kind)?.fields ?? []) {
           if (field.lifecycle) continue;
           const now = fields[field.name] ?? null;
           // A copy is made of the thing itself only where the sender passes on no copy it holds.
@@ -1909,8 +1913,15 @@ class Runtime {
     if (!isRef(thing) || !this.model.kinds.get(this.state.get(thing.ref)?.kind ?? '')?.object) throw new EvalError(`${step.src}: ${step.thing.src} is no object; only an object is attached`);
     const apart = distance(this.pointOf(thing, env), this.pointOf(element, env));
     if (apart > 1e-6) return this.ruleBroken('Attach', thing.ref, `${element.ref} closes ${this.show(Math.round(apart * 1000) / 1000)} from ${thing.ref}, and does not take it`);
+    // `element tool carries RealPart;`: it holds only those (a vacuum gripper lifts a panel, not a stack).
+    const { device, name } = this.elements.get(element.ref)!;
+    const holds = this.model.kinds.get(this.state.get(device)!.kind)!.fields.find((f) => f.name === name)?.carries;
+    const kind = this.state.get(thing.ref)!.kind;
+    if (holds && !holds.some((held) => isSubtype(this.model, kind, held))) return this.ruleBroken('Attach', thing.ref, `${element.ref} closes on ${thing.ref}, a ${kind}, and does not take it: it takes ${holds.join(', ')}`);
     this.write(thing.ref, 'location', element);
     this.calculate();
+    // An element the map names is a place (a chariot's deck): taken onto it, the thing has gone there.
+    if (this.edges.some((edge) => edge.from === element.ref || edge.to === element.ref)) this.recordHop(thing.ref, self);
     this.current!.label += ` · ${element.ref} takes ${thing.ref}`;
   }
 
@@ -1923,17 +1934,40 @@ class Runtime {
       return this.ruleBroken('Detach', isRef(thing) ? thing.ref : self ?? 'world', `${self} puts down ${isRef(thing) ? thing.ref : `${step.thing.src}, which is none`}${isRef(thing) ? ', which it does not hold' : ''}`);
     }
     const at = this.pointOf(on, env);
-    this.write(thing.ref, 'location', at);
+    // It lies on what is under it and carries it (a stack, a chariot's deck), or else at the point.
+    const under = this.underneath(thing.ref, at, env, on.ref);
+    this.write(thing.ref, 'location', under ? ref(under) : at);
     this.calculate();
     this.recordHop(thing.ref, self);
     const node = this.nodeAt(at, env);
     // Let go of in a fault, it falls.
     const fault = self && doing !== undefined && this.model.kinds.get(this.state.get(self)!.kind)?.actions.get(doing)?.fault;
-    this.current!.label += ` · ${thing.ref} ${fault ? 'falls' : 'put down'} at ${show(at)}, in ${node ?? 'no node'}`;
+    this.current!.label += ` · ${thing.ref} ${fault ? 'falls' : 'put down'}${under ? ` on ${under}` : ''} at ${show(at)}, in ${node ?? 'no node'}`;
     if (!step.into) return;
     const into = this.eval(step.into, env);
-    const fits = isRef(into) && (node === into.ref || (node !== null && this.memberOf.get(node) === into.ref));
+    const fits = isRef(into) && (into.ref === under || node === into.ref || (node !== null && this.memberOf.get(node) === into.ref));
     if (!fits) this.ruleBroken('Detach', thing.ref, `${on.ref} puts ${thing.ref} down at ${show(at)}, in ${node ?? 'no node'}, not into ${isRef(into) ? into.ref : show(into)}`);
+  }
+
+  /**
+   * What a thing put down at a point lies on: an object there that carries its kind (a stack), else an element there
+   * that does (a chariot's deck), else nothing. Never the thing itself, nor what lies on it, nor the element that lets go of it.
+   */
+  private underneath(id: string, at: Point, env: Env, from: string): string | undefined {
+    const kind = this.state.get(id)!.kind;
+    const takes = (carries: string[] | 'many' | undefined) => carries === 'many' || (carries ?? []).some((name) => name === 'Entity' || isSubtype(this.model, kind, name));
+    const onIt = (other: string): boolean => {
+      for (let loc = this.state.get(other)?.fields.location ?? null, depth = 0; isRef(loc) && depth < 10; loc = this.state.get(loc.ref)?.fields.location ?? null, depth++) if (loc.ref === id) return true;
+      return false;
+    };
+    const near = (place: Value) => { const p = this.pointOrNone(place, env); return p !== null && distance(p, at) < 1e-6; };
+    const object = [...this.state.values()].find((e) => e.id !== id && this.model.kinds.get(e.kind)?.object && takes(this.model.kinds.get(e.kind)!.carries) && !onIt(e.id) && near(ref(e.id)));
+    if (object) return object.id;
+    for (const [key, { device, name }] of this.elements) {
+      const field = this.model.kinds.get(this.state.get(device)!.kind)!.fields.find((f) => f.name === name);
+      if (key !== from && takes(field?.carries) && near(ref(key))) return key;
+    }
+    return undefined;
   }
 
   /** A rule of the run on what a device does with objects, broken at this moment: reported, and nothing is put right. */
@@ -2466,13 +2500,15 @@ class Runtime {
 
   /**
    * Does a copy agree with the world? Equal values agree. A copy cannot see inside a move: while a
-   * device moves a thing (a transit, or the thing carried by it), believing where the move started or
+   * device moves a thing (a transit, or the thing carried by it or by one of its elements), believing where the move started or
    * where it goes agrees, and so does believing the device itself.
    */
   private agrees(believed: Value, actual: Value, state: State): boolean {
     if (deepEqual(believed, actual)) return true;
     if (!isRef(actual)) return false;
-    const holder = state.get(actual.ref);
+    // Held by an element (`WarehouseRobot1.tool`): carried by its device.
+    const element = this.elements.get(actual.ref);
+    const holder = state.get(element ? element.device : actual.ref);
     if (!holder) return false;
     if (holder.kind === 'Transit') {
       const { device, from, to } = holder.fields;

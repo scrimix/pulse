@@ -234,9 +234,11 @@ export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
       if (active) reach.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="${armReach}" fill="#5aa9ff" fill-opacity="0.04" stroke="#5aa9ff" stroke-opacity="0.3" stroke-dasharray="6 8"/>`);
       above.push(arm(f.base as Point, tool, armReach, active));
     } else if (Array.isArray(f.rail) && f.carriage !== undefined) {
-      above.push(gantry(entity, fieldAt(run, entity.id, 'carriage', t) as Point, baseOf(fieldAt(run, entity.id, 'lift', t)) ?? 0, active));
-    } else if (f.pos !== undefined && f.deckReach !== undefined) {
-      const p = fieldAt(run, entity.id, 'pos', t) as Point;
+      // The carriage is an element: where it is, from its base.
+      const carriage = (element?.name === 'carriage' ? positionOf(run, `${entity.id}.carriage`, t) : fieldAt(run, entity.id, 'carriage', t)) as Point;
+      above.push(gantry(entity, carriage, baseOf(fieldAt(run, entity.id, 'lift', t)) ?? 0, active));
+    } else if ((f.pos !== undefined || isPoint(f.base)) && f.deckReach !== undefined) {
+      const p = fieldAt(run, entity.id, f.pos !== undefined ? 'pos' : 'base', t) as Point;
       below.push(`<rect x="${p[0] - 36}" y="${p[1] - 52}" width="72" height="104" rx="6" fill="#15302e" stroke="#3fd0c9" stroke-width="${active ? 4 : 2}"/>`);
       below.push(`<rect x="${p[0] - 26}" y="${p[1] - 42}" width="52" height="84" rx="3" fill="none" stroke="#3fd0c9" stroke-opacity="0.4" stroke-dasharray="4 4"/>`);
       below.push(label(p[0], p[1] + 70, entity.id, 'middle', 'lbl dim'));

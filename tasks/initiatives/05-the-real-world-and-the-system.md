@@ -110,9 +110,17 @@ Camera1 -> PartArrived(part: P7) -> Warehouse
 
 - ✅ sketch it on the arm cell with the designer (2026-12-23, with 7.1): object and record, the QR camera, phantom stock
 - ✅ the language and the run, on the arm cell (2026-12-23, for review): `object`, a place that is a point or a carrier, `RealPart at …`, node areas (`size`) in the layout, the planner (a person), the camera and Olaf; the state table says which node an object's point is in, the floor draws node areas
-- ⬜ any object (the designer: a conveyor "doesn't care, it moves objects over in one direction"): the furniture line's devices move `Entity`, which is any located thing; how a device says "whatever object lies there" once things are objects
+- 👀 any object (the designer: a conveyor "doesn't care, it moves objects over in one direction"): a union names the kinds a device takes, `object Package = Part | Shield | Stack;`, like a Rust enum, and `Package at entry` is whichever lies there; entities too (built 2026-12-23, for review; `docs/design.md`, "One name for several kinds")
+- 👀 the furniture line moved to objects, elements and faults (2026-12-23, for review; its `history.md`)
+- 👀 only the world and devices touch an object (the designer, 2026-12-23): a record, a message or a module that names one, even by id, is an error; found when modules named the furniture line's stacks
+- 👀 an element holds only what it `carries` (a vacuum gripper takes a part, never a stack), and of several in one place the top one is taken (the designer, 2026-12-23)
+- ⬜ scenarios show what is real and what is a record (the designer, 2026-12-23): reading a scenario, it is not visible whether `Stack01` or `Left01` is a thing on the floor or a record
+- ⬜ watch for duplication between objects and their records, and for much access by place (the designer, 2026-12-23, "be cautious about that"): the furniture line looks objects up by label twice (`o.code == part`), in the warehouse's replica and in `StartsComplete`
+- ⬜ the CNC line reads the article through the label (`part.code.article`): a device reading a record
+- ⬜ how entities and objects are described (the designer, 2026-12-23: "not sure I like" it)
 - ⬜ the furniture line, whose devices move located things too; its chariot is a deck that drives (the designer: "a conveyor with a moving base"), two elements
 - ⬜ phantom stock (the designer, 2026-12-23: "we had phantom stock errors"): a scenario where an object leaves a slot unseen, and the warehouse's record still says it is there; what the run reports (drift of a record whose object is gone, the arm sent to an empty slot)
+- ⬜ the furniture line's records of shields and stacks, a modelling problem, not the language's (the designer, 2026-12-23: "this can wait"): the system orders by place (`Carry(shieldPickup1, zone1)`) and keeps a stack only as its Shipment, so nothing in it can learn that the floor differs: with no shield at the pickup the gantry carries nothing, says `Carried`, and Shipping still sends `ShieldInPlace` (only `ShieldUnderParts` sees it); a wrong stack pulled onto the chariot has no label to read. Wanted: a count of shields as Shipping's state, shields of several sizes, and perhaps a label on the stack that the dock reads (a load unit; the trade's word to be checked)
 - ✅ nodes are logistical (the designer, 2026-12-23: "in our system we have nodes that represent certain positions, but they are logistical"): an object lies at a point or on a carrier; a node is the system's name for an area, and the layout says which (the designer: the relation is in the layout); built with the arm cell
 - ⬜ a wrong weight on record: the arm lifts more than it can (`ArmLiftsWhatItCan`), with the record's `replica of` the part
 - 💤 records drawn on the floor (a part's record where the warehouse believes it is, beside the real part): later, the designer (2026-12-23)
@@ -136,14 +144,14 @@ device RobotArm {
 ```
 - Why: the designer (2026-12-23): the part was put on the arm (`part.location = self`), with the gripper only a point; "saying part is in arm isn't right to me … arm has a base and a gripper".
 - Decided (the designer, 2026-12-23; `docs/design.md`, "A device's elements"): `element`, relative to the base; attach and detach as rules of the run, not a constraint each model writes; `detach … into spot`. For review: the rules are exact (a millionth of a floor unit), and their distances have no unit.
-- Open: an element on another element; whether `carries` stays; an object put down on something that moves.
+- Open: an element on another element; whether `carries` stays.
 
 <details><summary>Steps</summary>
 
 - ✅ a device's elements (the designer, 2026-12-23: "the gripper needs a term of what it is … a device with two elements so that we can refer to one or the other"; built on the arm cell, for review): `element gripper;`, a point relative to the device's `base`, moved by `move`, `attach part to gripper;` and `detach part;`, the arm's `reach` back as `WithinReach`
 - ✅ attach and detach rules (the designer, 2026-12-23: "a constraint of attachment? … rather global … attach and detach rules, yes?"; for review): an object is at a point or exactly at an element; `attach` takes it only where the element is, `detach part into spot` puts it down where the element is, and the run says when either does not hold; the trace says what was taken and where it was put down
 - ⬜ an element on another element (the designer: "elements can also have their bases relative to parent?"): nesting, `element carriage { element hook; }`, when the furniture line's gantry needs it (its `lift` is a number today)
-- ⬜ put down on something that moves (a pallet, the chariot's deck): today the object lies at the point, and stays behind when they move
+- 👀 put down on something that moves (a pallet, the chariot's deck): what an element lets go of where a carrier lies, an object that carries it or an element with `carries`, lies on it and moves with it (built 2026-12-23, for review)
 - ⬜ whether `carries` stays (the designer is not sure it is right as a language form): an element holds any object; a stack, an object that others lie on, is what is left of it
 - 💤 a device mounted on another's element (a gripper on an arm's flange, with its own states and a sensor that says whether it holds something; a conveyor on a chariot): a separate case, for later (the designer, 2026-12-23)
 

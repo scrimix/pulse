@@ -1,0 +1,11 @@
+// What happens the same way in several stories of the furniture line.
+scenarios for "../furniture-line.pulse" {
+  // Machining has asked for the part: a warehouse robot brings it to the upper feed, and the CNC line takes it in.
+  scene BringToFeed(part) {
+    Warehouse -> Transfer(StoredPart[part].believedAt, upperFeed.entry) -> WarehouseRobot1
+    WarehouseRobot1 -> TransferDone(StoredPart[part].slot, upperFeed.entry) -> Warehouse
+    WarehouseRobot1 -> Ready() -> Warehouse
+    upperFeed -> Arrived(upperFeed.end) -> Machining
+    upperCnc -> TakenIn(upperFeed.end) -> Machining
+  }
+}

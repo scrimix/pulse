@@ -1,7 +1,7 @@
 'use strict';
 const { existsSync, readFileSync } = require('node:fs');
 const vscode = require('vscode');
-const { formatPulse, PulseFormatError, COLOURS, coloured, definitionAt, referencesTo } = require('./out/format.js');
+const { formatPulse, PulseFormatError, COLOURS, coloured, thingsIn, valuesIn, filesSeenWith, definitionAt, referencesTo } = require('./out/format.js');
 
 // Every word gets its colour from the rule the Pulse player uses; the grammar only colours a file until this has run.
 const kinds = Object.keys(COLOURS);
@@ -10,7 +10,10 @@ const legend = new vscode.SemanticTokensLegend(kinds.map(typeOf));
 const colours = {
   provideDocumentSemanticTokens(document) {
     const tokens = new vscode.SemanticTokensBuilder(legend);
-    for (const { at, text, colour } of coloured(document.getText())) {
+    // The values of enums are declared in the system, which is another file.
+    const read = reader();
+    const values = valuesIn(filesSeenWith(pathOf(document.uri), read).map(read).join('\n'));
+    for (const { at, text, colour } of coloured(document.getText(), thingsIn(document.getText()), values)) {
       tokens.push(new vscode.Range(document.positionAt(at), document.positionAt(at + text.length)), typeOf(colour));
     }
     return tokens.build();

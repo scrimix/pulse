@@ -1,6 +1,6 @@
 // The furniture line: devices, sensors, the map, copies that drift, and stories that wait.
 import { describe, expect, test } from 'vitest';
-import { positionOf, type Run } from '../src/core/runtime';
+import { locationAt, positionOf, type Run } from '../src/core/runtime';
 import { formatRun } from '../src/core/report';
 import { formatPulse } from '../src/language/format';
 import { furniture, unnoticed, violated, without } from './helpers';
@@ -10,6 +10,8 @@ const byHand = (scenario: string, patch?: (s: string) => string) => furniture('p
 const otherSide = (patch?: (s: string) => string) => furniture('part-is-on-the-other-side', undefined, patch);
 const problems = (r: Run) => r.knowledgeViolations.flatMap((v) => v.problems);
 const status = (r: Run, id: string) => r.views.at(-1)!.state.get(id)?.fields.status;
+/** Where a thing on the floor is at the end: its node, or what it lies on. */
+const placeAtEnd = (r: Run, id: string) => (locationAt(r, id, r.until) as { ref?: string } | null)?.ref ?? null;
 
 /** Well told: nothing undefined, nothing said without knowing it, no status out of order. */
 const told = (r: Run) => {
@@ -24,9 +26,9 @@ describe('furniture line', () => {
     const r = told(shipped());
     expect([violated(r), r.stuck, r.drifts, r.driftDecisions]).toEqual([[], [], [], []]);
     const packed = r.events.flatMap((e) => e.writes).filter((w) => w.field === 'location' && JSON.stringify(w.after) === '{"ref":"Stack01"}');
-    expect(packed.map((w) => w.entity)).toEqual(['Shield01', 'Left01', 'Right01', 'Top01']);
+    expect(packed.map((w) => w.entity)).toEqual(['Shield01', 'LeftPanel', 'RightPanel', 'TopPanel']);
     expect(status(r, 'CabinetShipment')).toBe('OnChariot');
-    expect(positionOf(r, 'Left01', 599)).toEqual([792, 1300]); // rides on the stack, on the chariot
+    expect(positionOf(r, 'LeftPanel', 599)).toEqual([792, 1300]); // rides on the stack, on the chariot
   });
 
   test('a run is deterministic', () => {
@@ -37,7 +39,7 @@ describe('furniture line', () => {
   test('PartIsOnTheOtherSide: milled on its own side, then handed over the central belt', () => {
     const r = told(otherSide());
     expect([violated(r), r.stuck]).toEqual([[], []]);
-    const route = r.hops.filter((h) => h.thing === 'Left01').map((h) => `${h.from} -> ${h.to} by ${h.device}`);
+    const route = r.hops.filter((h) => h.thing === 'LeftPanel').map((h) => `${h.from} -> ${h.to} by ${h.device}`);
     expect(route).toEqual(expect.arrayContaining(['rack3 -> lowerFeed.entry by WarehouseRobot2', 'lowerCnc.end -> central.end by PalletRobot2', 'central.end -> zone1 by PalletRobot1']));
     // Palletization hears on which side each part is before it chooses the zone.
     const said = (type: string) => r.messages.find((m) => m.type === type)!;
@@ -46,7 +48,7 @@ describe('furniture line', () => {
   });
 
   test('one robot for the whole way across does not reach', () => {
-    const r = otherSide((s) => s.replaceAll('lowerCnc.end, central.end)', 'lowerCnc.end, Stack01)'));
+    const r = otherSide((s) => s.replaceAll('lowerCnc.end, central.end)', 'lowerCnc.end, zone1)'));
     expect(violated(r)).toEqual(['WithinReach/PalletRobot2']);
   });
 
@@ -65,7 +67,7 @@ describe('furniture line', () => {
   test('PartIsGone: the warehouse notices, nobody tells Machining, and the cargo starts without the part', () => {
     const r = told(byHand('PartIsGone'));
     expect(violated(r)).toEqual(['StartsComplete/LeftRequest']);
-    expect(r.violations[0].detail).toBe('r.part.location = none is not ShelfSlot');
+    expect(r.violations[0].detail).toBe('other = LeftRequest: no o in RealPart satisfies o.code == other.part and o.location is ShelfSlot');
     expect([r.drifts, r.driftDecisions, status(r, 'StoredPart[Left01]')]).toEqual([[], [], 'TakenOut']);
   });
 
@@ -87,23 +89,23 @@ describe('furniture line', () => {
     expect(r.messages.filter((m) => m.type === 'JobFailed')).toHaveLength(2);
     const last = r.views.at(-1)!.state;
     expect(last.get('CabinetCargo')!.fields.skipped).toEqual([{ ref: 'CAB600L' }, { ref: 'CAB600R' }]);
-    expect(['Right01', 'Left01', 'Top01'].map((id) => last.get(id)!.fields.location)).toMatchObject([{ ref: 'R2S1' }, { ref: 'R1S2' }, { ref: 'Stack01' }]);
+    expect(['RightPanel', 'LeftPanel', 'TopPanel'].map((id) => placeAtEnd(r, id))).toEqual(['R2S1', 'R1S2', 'Stack01']);
     // Both are offered to the next cargo again.
     expect([status(r, 'StoredPart[Left01]'), status(r, 'StoredPart[Right01]')]).toEqual(['Stored', 'Stored']);
     expect(r.drifts.filter((d) => !d.end).map((d) => d.entity).sort()).toEqual(['StoredPart[Left01]', 'StoredPart[Right01]']);
     // Carried by hand: the part does not jump, and no edge is needed.
-    expect(r.hops.filter((h) => h.device === 'Olaf').map((h) => `${h.thing} ${h.from} -> ${h.to}`)).toEqual(['Right01 rack1 -> rack2', 'Left01 rack2 -> rack1']);
+    expect(r.hops.filter((h) => h.device === 'Olaf').map((h) => `${h.thing} ${h.from} -> ${h.to}`)).toEqual(['RightPanel rack1 -> rack2', 'LeftPanel rack2 -> rack1']);
   });
 
   test('CargoIsSplit: what is stacked leaves, and the top goes on a shield of its own', () => {
     const r = told(byHand('CargoIsSplit'));
     expect([violated(r), r.stuck, r.drifts]).toEqual([[], [], []]);
     const last = r.views.at(-1)!.state;
-    expect(['Left01', 'Right01', 'Top01'].map((id) => (last.get(id)!.fields.location as { ref?: string } | null)?.ref)).toEqual(['Stack01', 'R1S2', 'Stack02']);
+    expect(['LeftPanel', 'RightPanel', 'TopPanel'].map((id) => placeAtEnd(r, id))).toEqual(['Stack01', 'R1S2', 'Stack02']);
     expect([status(r, 'CabinetShipment'), status(r, 'TopShipment')]).toEqual(['OnChariot', 'Stacked']);
     // A failed job stops nothing.
     expect(r.messages.some((m) => m.type === 'DeviceFailed')).toBe(false);
-    expect([last.get('Right01')!.fields.location, status(r, 'StoredPart[Right01]')]).toMatchObject([{ ref: 'R1S2' }, 'Stored']);
+    expect([placeAtEnd(r, 'RightPanel'), status(r, 'StoredPart[Right01]')]).toEqual(['R1S2', 'Stored']);
   });
 
   test('RobotFails: it stops with the part in its grip, the plant waits, and nobody finishes the move', () => {
@@ -113,14 +115,14 @@ describe('furniture line', () => {
     expect(failed.map((m) => m.to)).toEqual(['Warehouse', 'Machining', 'Palletization', 'Shipping']);
     // Failed: the arm stands where it was, and what it was doing is over.
     const at = failed[0].time;
-    expect(positionOf(r, 'Right01', at)).not.toEqual(positionOf(r, 'Right01', at - 1));
-    expect(positionOf(r, 'Right01', 600)).toEqual(positionOf(r, 'Right01', at));
+    expect(positionOf(r, 'RightPanel', at)).not.toEqual(positionOf(r, 'RightPanel', at - 1));
+    expect(positionOf(r, 'RightPanel', 600)).toEqual(positionOf(r, 'RightPanel', at));
     expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && a.action === 'Transferring').at(-1)!.end!.time).toBe(at);
     expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && !a.end).map((a) => a.action)).toEqual(['Ready']);
     const restart = r.messages.find((m) => m.type === 'PlantRestarted')!.time;
     expect(r.messages.some((m) => m.type === 'Transfer' && m.time > at && m.time < restart)).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'FeedRight' }]);
-    expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Right01]', believed: { ref: 'R1S2' }, actual: { ref: 'WarehouseRobot1' } }]);
+    expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Right01]', believed: { ref: 'R1S2' }, actual: { ref: 'WarehouseRobot1.tool' } }]);
   });
 
   test('a robot gets an order while the plant is stopped', () => {
@@ -138,7 +140,7 @@ describe('furniture line: what else can go wrong', () => {
   });
 
   test('parts are stacked without a shield', () => {
-    expect(violated(shipped((s) => without(/Shift\(chariot\.deck, Stack01\)|Shifted\(chariot\.deck, Stack01\)/)(s)))).toContain('ShieldUnderParts/Left01');
+    expect(violated(shipped((s) => without(/Shift\(chariot\.deck, zone1\)|Shifted\(chariot\.deck, zone1\)/)(s)))).toContain('ShieldUnderParts/LeftPanel');
   });
 
   test('the top is stacked before the right side', () => {
@@ -156,7 +158,7 @@ describe('furniture line: what else can go wrong', () => {
       if (k) expect(time).toBeGreaterThan(at('Milled')[k - 1]);
     });
     // The next part is already waiting on the infeed.
-    const right = r.hops.find((h) => h.thing === 'Right01' && h.to === 'upperFeed.end')!;
+    const right = r.hops.find((h) => h.thing === 'RightPanel' && h.to === 'upperFeed.end')!;
     expect(right.time).toBeLessThan(at('Milled')[0]);
   });
 
@@ -164,11 +166,11 @@ describe('furniture line: what else can go wrong', () => {
     const r = shipped((s) => s.replace('Load(CAB600L, CAB600L.layout)', 'Load(CAB600L, none)'));
     expect(r.messages.some((m) => m.type === 'Milled')).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'MillLeft', line: 'upperCnc -> Milled(upperCnc.end) -> Machining' }, { story: 'FeedRight' }]);
-    expect(r.views.at(-1)!.state.get('Left01')!.fields.milled ?? null).toBeNull();
+    expect(r.views.at(-1)!.state.get('LeftPanel')!.fields.milled ?? null).toBeNull();
   });
 
   test('two parts go into one slot', () => {
-    expect(violated(shipped((s) => s.replace('(Top01, CAB600T, R1S1,', '(Top01, CAB600T, R1S2,')))).toContain('OnePartPerSlot/R1S2');
+    expect(violated(shipped((s) => s.replace('(Top01, TopPanel, CAB600T, R1S1,', '(Top01, TopPanel, CAB600T, R1S2,')))).toContain('OnePartPerSlot/R1S2');
   });
 });
 
@@ -204,7 +206,7 @@ describe('stories that wait for a device', () => {
   });
 
   test('a sensor that is silent: the story waits, and what follows it never starts', () => {
-    const silent = shipped((s) => s.replace('move tool to base over cycle / 3;\n      Ready;', 'move tool to base over cycle / 3;\n      if exists m in Entity where m.location == from then { Ready; }'));
+    const silent = shipped((s) => s.replace('move tool to base over cycle / 3;\n      Ready;', 'move tool to base over cycle / 3;\n      if RealPart at from != none then { Ready; }'));
     expect(silent.stuck.map((x) => [x.story, x.held])).toEqual(expect.arrayContaining([['Store[Left01]', expect.arrayContaining(['StartCargo', 'LayShield', 'MillLeft', 'StackLeft', 'MillRight', 'MillTop', 'Ship'])]]));
     expect(silent.hops.some((h) => h.thing === 'Shield01')).toBe(false);
   });
@@ -221,15 +223,17 @@ describe('stories that wait for a device', () => {
     expect(staticProblems('Olaf does takeAway(R2S1)', 'Olaf -> takeAway(R2S1)')).toContain('takeAway is an action that Olaf does by itself: Olaf does takeAway(R2S1)');
     expect(staticProblems('Olaf -> PartLifted(R2S1) -> Warehouse', 'Olaf does PartLifted(R2S1)')).toContain('PartLifted is a message, not an action: tell somebody (Olaf -> PartLifted(…) -> Whom)');
     expect(() => byHand('PartIsGone', (s) => s.replace('Olaf does takeAway(R2S1)', 'Olaf does takeAway(R2S1) -> Warehouse'))).toThrow('Olaf does it by itself, and nobody is told');
-    expect(staticProblems('Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization', 'Shipping -> ShieldInPlace(CabinetCargo, Stack01)')).toContain('nobody is told ShieldInPlace');
+    expect(staticProblems('Shipping -> ShieldInPlace(CabinetCargo) -> Palletization', 'Shipping -> ShieldInPlace(CabinetCargo)')).toContain('nobody is told ShieldInPlace');
     expect(formatPulse('story X at 0s {\nOlaf   does takeAway( R2S1 )\nA -> Told(x) -> B\n}')).toBe('story X at 0s {\n  Olaf does takeAway(R2S1)\n  A -> Told(x) -> B\n}\n');
   });
 });
 
 describe('what a module can know', () => {
-  test('a module that sees only signals cannot look where a part is', () => {
-    const r = shipped((s) => s.replace('Transfer(StoredPart[Left01].believedAt, upperFeed.entry)', 'Transfer(Left01.location, upperFeed.entry)'));
-    expect(problems(r)).toEqual(['reads Left01.location = R2S1, which is the world: a device tells it']);
+  test('a module that sees only signals cannot look where a part is: the panel is the world\'s, and naming it is an error', () => {
+    const r = shipped((s) => s.replace('Transfer(StoredPart[part].believedAt, upperFeed.entry)', 'Transfer(LeftPanel.location, upperFeed.entry)'));
+    // The line is in a scene, and is reported where each of its three stories plays it.
+    expect(r.model.problems.map((p) => p.detail)).toEqual(Array(3).fill('Transfer names LeftPanel, a thing on the floor: only the world and devices touch it; the system knows of it by what it is told, a place or a record'));
+    expect(problems(r)).toContain('reads LeftPanel.location = R2S1, which is the world: a device tells it');
   });
 
   test('a module cannot name what nobody told it about, nor quote another module\'s record', () => {
@@ -245,9 +249,13 @@ describe('what a module can know', () => {
   });
 
   test('being sent a whole thing is being told which things it names; being sent its id is not', () => {
-    const sent = (type: string) => problems(shipped((x) => x.replace('message ShieldInPlace { cargo: id Cargo; stack: id Stack; }', `message ShieldInPlace { shipment: ${type}; }`).replace('ShieldInPlace(CabinetCargo, Stack01)', 'ShieldInPlace(CabinetShipment)')));
-    expect(sent('id Shipment')).toContain('names Stack01, which nobody told Palletization about');
-    expect(sent('Shipment')).toEqual([]);
+    // The warehouse tells Machining its record of the part, instead of which part it is.
+    const sent = (type: string) => problems(shipped((x) => x
+      .replace('message PartReserved { request: id PartRequest; part: id Part; side: PlantSide; }', `message PartReserved { request: id PartRequest; stored: ${type}; side: PlantSide; }`)
+      .replace('Warehouse -> PartReserved(request, part, upper) -> Machining', 'Warehouse -> PartReserved(request, StoredPart[part], upper) -> Machining')
+      .replace('change request by Machining from PartReserved { part; side; }', 'change request by Machining from PartReserved { side; }')));
+    expect(sent('id StoredPart')).toContain('names Left01, which nobody told Machining about');
+    expect(sent('StoredPart')).toEqual([]);
   });
 
   test('the warehouse keeps its record from its own robots, not from the pallet robot', () => {
@@ -260,8 +268,8 @@ describe('what a module can know', () => {
 describe('the map and the geometry', () => {
   test('positions are interpolated while devices move things', () => {
     const r = shipped();
-    // Right01 rides rackFeed12 from (1797, 470) to (1797, 690) at 20 units/s, from 19.333s to 30.333s.
-    const mid = positionOf(r, 'Right01', 24.8333)!;
+    // RightPanel rides rackFeed12 from (1797, 470) to (1797, 690) at 20 units/s, from 19.333s to 30.333s.
+    const mid = positionOf(r, 'RightPanel', 24.8333)!;
     expect(mid[0]).toBeCloseTo(1797);
     expect(mid[1]).toBeCloseTo(580, 0);
   });
@@ -269,7 +277,7 @@ describe('the map and the geometry', () => {
   test('things move node to node along declared edges; grips, transits and carriers are passed through', () => {
     const r = shipped();
     const hops = (thing: string) => r.hops.filter((h) => h.thing === thing).map((h) => `${h.from} -> ${h.to} by ${h.device}`);
-    expect(hops('Left01')).toEqual([
+    expect(hops('LeftPanel')).toEqual([
       'mll -> rackFeed12.entry by MllRobot', 'rackFeed12.entry -> rackFeed12.end by rackFeed12', 'rackFeed12.end -> rack2 by WarehouseRobot1',
       'rack2 -> upperFeed.entry by WarehouseRobot1', 'upperFeed.entry -> upperFeed.end by upperFeed', 'upperFeed.end -> upperCnc.end by upperCnc',
       'upperCnc.end -> zone1 by PalletRobot1',
@@ -278,7 +286,7 @@ describe('the map and the geometry', () => {
     expect(hops('Stack01')).toEqual(['zone1 -> chariot.deck by chariot']);
     expect(r.edges).toHaveLength(50);
     // The slot is still the location; the rack is the node.
-    expect(r.views.some((v) => JSON.stringify(v.state.get('Right01')?.fields.location) === '{"ref":"R1S2"}')).toBe(true);
+    expect(r.views.some((v) => JSON.stringify(locationAt(r, 'RightPanel', v.time)) === '{"ref":"R1S2"}')).toBe(true);
     expect(r.nodeMembers.get('rack2')).toEqual(['R2S1', 'R2S2']);
   });
 

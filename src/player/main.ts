@@ -3,7 +3,7 @@
 import { fmt } from './time.ts';
 import { knownIssues, silencedGroups, staleText, startText } from '../core/report.ts';
 import { compile, scenarioNames, type Sources } from '../core/compile.ts';
-import { thingsIn } from '../language/things.ts';
+import { thingsIn, valuesIn } from '../language/things.ts';
 import { codeFiles, codeLines, sceneLines, type CodeFile } from './code.ts';
 import { HELP } from './help.ts';
 import { highlight, highlightStyle } from './highlight.ts';
@@ -448,7 +448,7 @@ function renderCode() {
   const files = codeFiles(sources);
   const file = files.find((f) => f.what === codeFile) ?? files[0];
   $('code-files').innerHTML = files.map((f) => `<button type="button" data-file="${f.what}"${f === file ? ' class="on"' : ''}>${esc(f.name)}</button>`).join('');
-  $('code-text').innerHTML = codeLines(file.text, thingsIn(files.filter((f) => f.what !== 'system').map((f) => f.text).join('\n')), sceneLines(sources, file));
+  $('code-text').innerHTML = codeLines(file.text, thingsIn(files.filter((f) => f.what !== 'system').map((f) => f.text).join('\n')), sceneLines(sources, file), valuesIn(files.map((f) => f.text).join('\n')));
   shownPath = file.what === 'scenarios' ? undefined : file.what.startsWith('start') && file.path;
   $('code').scrollTop = 0;
   shownLine = null;

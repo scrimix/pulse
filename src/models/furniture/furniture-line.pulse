@@ -4,6 +4,17 @@ system FurnitureLine {
   // One step on the floor plan.
   unit cm = Length;
 
+  // ------------------------------------------------------------------ what there is on the floor
+
+  // A part as it lies on the floor; the label on it names its record.
+  object RealPart { code: id Part; state milled: Layout? = none; }
+  // Lies under the parts, so that the stack can be moved.
+  object Shield {}
+  // What really lies in a zone, whatever was planned for it.
+  object Stack carries RealPart, Shield;
+  // What the belts, robots and the chariot move.
+  object Package = RealPart | Shield | Stack;
+
   // ------------------------------------------------------------------ what there is to know
 
   // What a part is made to. Parts of one article are interchangeable.
@@ -20,7 +31,8 @@ system FurnitureLine {
       lining: Lining?;
       layout: Layout;
     }
-    entity Part located { article: id Article; state milled: Layout? = none; }
+    // The record of a part: what it is made to.
+    entity Part { article: id Article; }
 
     // Where parts enter: whoever delivers a part says which one it is.
     node Source;
@@ -70,35 +82,33 @@ system FurnitureLine {
     node end at last(path);
 
     in Empty {
-      until exists m in Entity where m.location == entry {}
+      wait until Package at entry != none;
       Carrying;
     }
 
     in Carrying {
-      forall m in Entity where m.location == entry:
-        move m to end along path over pathLength(path) / speed;
-      wait pathLength(path) / speed;
+      move (Package at entry) to point(end) along path over pathLength(path) / speed;
       Arrived(end);
     }
 
     // What it carried waits at its end, until it is taken or let pass on to the next belt.
     in Arrived(node: Node) {
       on Release() => {
-        forall m in Entity where m.location == end: m.location = next;
+        (Package at end).location = point(next);
         Empty;
       }
-      until not exists m in Entity where m.location == end {}
+      wait until Package at end == none;
       Empty;
     }
   }
 
   // Takes whatever lies at one place to another, even if that is nothing.
-  device Arm carries Entity at tool {
+  device Arm {
     knows: Moving, PlantStop;
-    base: Point;
     reach: cm;
     cycle: Duration;
-    state tool: Point = base;
+    // The end that moves; a vacuum gripper, which takes a part and nothing else.
+    element tool carries RealPart;
 
     in Ready {
       on Transfer(from, to) => Transferring(from, to);
@@ -106,9 +116,10 @@ system FurnitureLine {
 
     in Transferring(from: Location, to: Location) {
       move tool to point(from) over cycle / 3;
-      forall m in Entity where m.location == from: m.location = self;
+      let thing = RealPart at from;
+      if thing != none then { attach thing to tool; }
       move tool to point(to) over cycle / 3;
-      forall m in Entity where m.location == self: m.location = to;
+      if thing != none then { detach thing into to; }
       TransferDone(from, to);
     }
 
@@ -118,24 +129,26 @@ system FurnitureLine {
       Ready;
     }
 
-    // It stopped where it is, with what it holds.
+    // A motor fails; its drive stops the arm where it is, with what it holds.
+    fault motorFails {}
+    on motorFails() => Failed;
+
     in Failed {
       on Repair() => Ready;
     }
-
-    action fail() { Failed; }
   }
 
   // Moves things like a robot, but no module tells it to; the shelves notice what it does.
   device Operator {
     knows: Moving, PlantStop;
-    action takeAway(from: Location) {
-      forall m in Entity where m.location == from: m.location = none;
-    }
+    // What lies there, out of the plant.
+    action takeAway(from: Location) { (RealPart at from).location = none; }
+    // What lies in one place goes to the other, and the other way round.
     action swap(one: Location, other: Location) {
-      forall m in Entity where m.location == one: move m to other over 10s;
-      forall m in Entity where m.location == other: move m to one over 10s;
-      wait 10s;
+      let a = RealPart at one;
+      let b = RealPart at other;
+      move a to point(other) over 10s;
+      move b to point(one) over 10s;
     }
   }
 
@@ -149,7 +162,9 @@ system FurnitureLine {
     entity StoredPart[part: id Part] {
       slot: id ShelfSlot;
       status: lifecycle;
-      believedAt: id ShelfSlot? = if status == Stored then slot else none replica of part.location;
+      believedAt: id ShelfSlot? =
+        if status == Stored then slot else none
+        replica of one(o in RealPart where o.code == part).location;
     }
     lifecycle StoredPart {
       OnItsWay -> Stored on TransferDone;
@@ -189,6 +204,10 @@ system FurnitureLine {
     state expects: id Article? = none;
     state program: Layout? = none;
     node end at last(path);
+    // A part waits at the infeed.
+    partWaiting: Bool = RealPart at infeed != none;
+    // No part is inside.
+    empty: Bool = count(m in RealPart where m.location in self) == 0;
 
     in Idle {
       on Load(article, code) => SettingUp(article, code);
@@ -204,18 +223,16 @@ system FurnitureLine {
 
     // It takes the next part in by itself, once it is empty.
     in Loaded {
-      until exists p in Part where p.location == infeed and count(
-        m in Entity where m.location in self
-      ) == 0 {}
+      wait until partWaiting and empty;
       TakenIn(infeed);
     }
 
     // It has taken a part in, and mills it.
     in TakenIn(from: Node) {
-      let part = first(map(p in Part where p.location == infeed: p));
-      move part to end along path over pathLength(path) / speed;
+      let part = RealPart at infeed;
+      move part to point(end) along path over pathLength(path) / speed;
       // The wrong part, or no good program: it passes through as it is.
-      part.milled = if part.article == expects then program else none;
+      part.milled = if part.code.article == expects then program else none;
       if part.milled != none then { Milled(end); } else { JobFailed(end); }
     }
 
@@ -240,10 +257,6 @@ system FurnitureLine {
     knows: Parts, Plant, id FurnitureSet;
 
     node PalletizationZone;
-    // Lies under the parts, so that the stack can be moved.
-    entity Shield located;
-    // What really lies in a zone, whatever was planned for it.
-    entity Stack located carries Part, Shield;
 
     // In columns the rest still holds when a part is skipped; in a complex pattern it may not.
     enum Pattern { columns, complex }
@@ -258,7 +271,7 @@ system FurnitureLine {
     }
 
     message ShipCargo { cargo: id Cargo; zone: id PalletizationZone; }
-    message ShieldInPlace { cargo: id Cargo; stack: id Stack; }
+    message ShieldInPlace { cargo: id Cargo; }
     message CargoStacked { cargo: id Cargo; }
     // Mill these, in this order, best on this side.
     message MillParts { cargo: id Cargo; articles: List<Article>; side: PlantSide; }
@@ -287,12 +300,13 @@ system FurnitureLine {
   }
 
   // Lifts a shield and carries it along its rail.
-  device Gantry carries Entity at carriage {
+  device Gantry {
     knows: Dispatch;
     rail: Path;
     speed: cm / s;
     liftTime: Duration;
-    state carriage: Point;
+    // Rides the rail, and holds the shield it lifted.
+    element carriage carries Shield;
     // 0 up, 1 down.
     state lift: Number = 0;
 
@@ -303,11 +317,12 @@ system FurnitureLine {
     in Carrying(from: Location, to: Location) {
       move carriage to point(from) over distance(carriage, point(from)) / speed;
       move lift to 1 over liftTime;
-      forall m in Entity where m.location == from: m.location = self;
+      let shield = Shield at from;
+      if shield != none then { attach shield to carriage; }
       move lift to 0 over liftTime;
       move carriage to point(to) over distance(carriage, point(to)) / speed;
       move lift to 1 over liftTime;
-      forall m in Entity where m.location == self: m.location = to;
+      if shield != none then { detach shield into to; }
       move lift to 0 over liftTime;
       Carried(from, to);
     }
@@ -325,8 +340,8 @@ system FurnitureLine {
     deckReach: cm;
     deckTime: Duration;
     state stop: RailStop? = none;
-    state pos: Point;
-    node deck at pos;
+    // Pushed out to a zone and back; what is on it rides along.
+    element deck carries Package;
 
     in StoppedAt {
       on Drive(to) => Driving(to);
@@ -335,14 +350,21 @@ system FurnitureLine {
 
     in Driving(to: id RailStop) {
       stop = none;
-      move pos to point(to) over distance(pos, point(to)) / speed;
+      move base to point(to) over distance(base, point(to)) / speed;
       stop = to;
       StoppedAt;
     }
 
+    // It pushes what is on its deck onto a zone, or pulls what is in a zone onto its deck.
     in Shifting(from: Location, to: Location) {
-      forall m in Entity where m.location == from: move m to to over deckTime;
-      wait deckTime;
+      if from == deck then {
+        move deck to point(to) over deckTime / 2;
+        detach (Package at deck) into to;
+      } else {
+        move deck to point(from) over deckTime / 2;
+        attach (Package at from) to deck;
+      }
+      move deck to base over deckTime / 2;
       Shifted(from, to);
     }
 
@@ -409,10 +431,9 @@ system FurnitureLine {
     receives: ShipCargo, Carried, StoppedAt, Shifted, CargoStacked, DeviceFailed, PlantRestarted;
     sends: Carry, Drive, Shift, ShieldInPlace;
 
-    // One cargo on its way out: on which stack, and how far it is.
+    // One cargo on its way out: in which zone it is stacked, and how far it is.
     entity Shipment {
       cargo: id Cargo;
-      stack: id Stack;
       zone: id PalletizationZone;
       status: lifecycle;
     }
@@ -429,14 +450,15 @@ system FurnitureLine {
   constraint StackIsTheCargo {
     kind: quality;
     formula {
-      forall shipment in Shipment:
+      forall shipment in Shipment where Stack at shipment.zone != none:
+        let stack = Stack at shipment.zone in
         let planned =
           map(a in shipment.cargo.articles where not (a in shipment.cargo.skipped): a) in
-        forall p in Part where p.location == shipment.stack:
-          p.milled == p.article.layout
+        forall p in RealPart where p.location == stack:
+          p.milled == p.code.article.layout
           and (
-              if became(p.location == shipment.stack) then
-                planned[count(q in Part where q.location == shipment.stack) - 1] == p.article
+              if became(p.location == stack) then
+                planned[count(q in RealPart where q.location == stack) - 1] == p.code.article
             )
     }
   }
@@ -445,7 +467,8 @@ system FurnitureLine {
   constraint ShieldUnderParts {
     kind: obligation;
     formula {
-      forall p in Part where p.location is Stack: exists s in Shield where s.location == p.location
+      forall p in RealPart where p.location is Stack:
+        exists s in Shield where s.location == p.location
     }
   }
 
@@ -455,10 +478,12 @@ system FurnitureLine {
     formula {
       forall r in PartRequest:
         if became(r.status == Started) then
-          r.part.location is ShelfSlot
-          and forall other in PartRequest where other.cargo == r.cargo:
-              other.status != Asked
-              and (if other.status == Reserved then other.part.location is ShelfSlot)
+          forall other in PartRequest where other.cargo == r.cargo:
+            other.status != Asked
+            and (
+                if other == r or other.status == Reserved then
+                  exists o in RealPart where o.code == other.part and o.location is ShelfSlot
+              )
     }
   }
 
@@ -485,13 +510,13 @@ system FurnitureLine {
     kind: resource;
     formula {
       forall c in Device where c is Conveyor or c is CncLine:
-        count(m in Entity where m.location in c) <= 1
+        count(m in RealPart where m.location in c) <= 1
     }
   }
 
   // No part is put into a slot that has one.
   constraint OnePartPerSlot {
     kind: physical;
-    formula { forall s in ShelfSlot: count(p in Part where p.location == s) <= 1 }
+    formula { forall s in ShelfSlot: count(p in RealPart where p.location == s) <= 1 }
   }
 }

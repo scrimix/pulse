@@ -1,4 +1,5 @@
 import PartsAreStored from "parts-are-stored.pulse";
+import BringToFeed from "scenes.pulse";
 
 // Everything goes right.
 scenarios for "../furniture-line.pulse" {
@@ -9,29 +10,17 @@ scenarios for "../furniture-line.pulse" {
     // The next part waits on the infeed while the last one is milled.
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Left01)
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Right01)
     }
 
     story FeedTop after FeedRight {
       Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Top01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Top01)
     }
 
     story MillLeft after StartCargo {
@@ -54,20 +43,20 @@ scenarios for "../furniture-line.pulse" {
 
     // Placing waits for the shield; milling did not.
     story StackLeft after MillLeft, LayShield {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
     story StackRight after MillRight, StackLeft {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
     story StackTop after MillTop, StackRight {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 

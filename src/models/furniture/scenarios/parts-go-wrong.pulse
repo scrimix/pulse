@@ -1,4 +1,5 @@
 import PartsAreStored from "parts-are-stored.pulse";
+import BringToFeed from "scenes.pulse";
 
 // Failures: parts are moved by hand or cannot be milled, or a machine fails.
 scenarios for "../furniture-line.pulse" {
@@ -31,20 +32,12 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after Swap, StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Left01)
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Right01)
     }
 
     story FeedTop after FeedRight {
@@ -106,8 +99,8 @@ scenarios for "../furniture-line.pulse" {
 
     // In columns the top still holds.
     story StackTop after MillTop, ReturnRight {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
   }
@@ -121,29 +114,17 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Left01)
     }
 
     story FeedRight after FeedLeft {
       Machining -> Deliver(Right01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Right01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Right01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Right01)
     }
 
     story FeedTop after FeedRight {
       Machining -> Deliver(Top01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Top01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Top01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Top01)
     }
 
     story MillLeft after StartCargo {
@@ -153,8 +134,8 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story StackLeft after MillLeft, LayShield {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
 
@@ -191,7 +172,7 @@ scenarios for "../furniture-line.pulse" {
       Palletization -> CargoSplit(CabinetCargo, TopCargo, [CAB600T]) -> Machining
       Palletization -> CargoStacked(CabinetCargo) -> Shipping
       Palletization -> ShipCargo(TopCargo, zone2) -> Shipping
-      new Shipment TopShipment by Shipping from ShipCargo { cargo; zone; stack: Stack02; }
+      new Shipment TopShipment by Shipping from ShipCargo { cargo; zone; }
     }
 
     // The chariot brings the new shield before it takes the first stack out.
@@ -202,9 +183,9 @@ scenarios for "../furniture-line.pulse" {
       gantry1 -> Carried(ShieldZone2, chariot.deck) -> Shipping
       Shipping -> Drive(zone2Dock) -> chariot
       chariot -> StoppedAt(zone2Dock) -> Shipping
-      Shipping -> Shift(chariot.deck, Stack02) -> chariot
-      chariot -> Shifted(chariot.deck, Stack02) -> Shipping
-      Shipping -> ShieldInPlace(TopCargo, Stack02) -> Palletization
+      Shipping -> Shift(chariot.deck, zone2) -> chariot
+      chariot -> Shifted(chariot.deck, zone2) -> Shipping
+      Shipping -> ShieldInPlace(TopCargo) -> Palletization
     }
 
     story ShipFirst after LaySecondShield {
@@ -223,8 +204,8 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story StackTop after MillTop, LaySecondShield, ReturnRight {
-      Palletization -> Transfer(upperCnc.end, Stack02) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack02) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone2) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone2) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
       Palletization -> CargoStacked(TopCargo) -> Shipping
     }
@@ -236,11 +217,7 @@ scenarios for "../furniture-line.pulse" {
 
     story FeedLeft after StartCargo {
       Machining -> Deliver(Left01, upperFeed.entry) -> Warehouse
-      Warehouse -> Transfer(StoredPart[Left01].believedAt, upperFeed.entry) -> WarehouseRobot1
-      WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse
-      WarehouseRobot1 -> Ready() -> Warehouse
-      upperFeed -> Arrived(upperFeed.end) -> Machining
-      upperCnc -> TakenIn(upperFeed.end) -> Machining
+      play BringToFeed(Left01)
     }
 
     // Hole: who finishes this move after the restart.
@@ -257,7 +234,7 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story Failure at 158s {
-      WarehouseRobot1 does fail()
+      WarehouseRobot1 does motorFails
       WarehouseRobot1 -> DeviceFailed(
         WarehouseRobot1
       ) -> Warehouse, Machining, Palletization, Shipping
@@ -268,8 +245,8 @@ scenarios for "../furniture-line.pulse" {
 
     // It was milled meanwhile, but nothing starts before the restart.
     story StackLeft after MillLeft, LayShield, Failure {
-      Palletization -> Transfer(upperCnc.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(upperCnc.end, Stack01) -> Palletization
+      Palletization -> Transfer(upperCnc.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(upperCnc.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
     }
   }

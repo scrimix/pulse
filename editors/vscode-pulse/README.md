@@ -25,7 +25,7 @@ For grammar development, open this folder in VS Code and press **F5** to start a
 
 ## Going to a definition
 
-Ctrl+click (or F12) on a name opens where it is defined, also in another file: a scene in `play` or `import`, a message, a module, a thing, a story, or the file in `import … from` and `scenarios for`. A thing that a scene makes is defined where it is given to the scene. Fields are not found.
+Ctrl+click (or F12) on a name opens where it is defined, also in another file: a scene in `play` or `import`, a message, a module, a thing, a story, a value of an enum, or the file in `import … from` and `scenarios for`. A thing that a scene makes is defined where it is given to the scene. Fields are not found.
 
 Ctrl+click on the definition itself (or Shift+F12 on any of its names) lists where it is used, in all the `.pulse` files of the workspace.
 

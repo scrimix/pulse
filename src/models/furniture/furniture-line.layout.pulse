@@ -92,13 +92,13 @@ layout FurnitureLine {
 
   Arm MllRobot { base: (1725, 290); reach: 200; cycle: 20s; }
   Conveyor rackFeed12 { path: [(1797, 470), (1797, 690)]; speed: 20; next: rackFeed34.entry; }
-  Conveyor rackFeed34 { path: [(1797, 690), (1797, 910)]; speed: 20; }
+  Conveyor rackFeed34 { path: [(1797, 700), (1797, 910)]; speed: 20; }
   Arm WarehouseRobot1 { base: (1745, 600); reach: 180; cycle: 20s; }
   Arm WarehouseRobot2 { base: (1745, 790); reach: 180; cycle: 20s; }
 
   // ---------------------------------------------------------------- lane equipment
-  // Upper: an infeed and a CNC line. Middle: two central belts, one above the other (on top, towards the pallets;
-  // underneath, towards the warehouse, for skipped parts; its western piece is probably for parts coming in, not used yet). Lower: an infeed and a CNC line. A robot
+  // Upper: an infeed and a CNC line. Middle: two central belts side by side (north, towards the pallets;
+  // south, towards the warehouse, for skipped parts; its western piece is probably for parts coming in, not used yet). Lower: an infeed and a CNC line. A robot
   // sets a part on the infeed; the CNC line takes it in when it is ready, and mills it on the way.
 
   Conveyor upperFeed { path: [(1690, 537), (1540, 537)]; speed: 20; }
@@ -108,9 +108,9 @@ layout FurnitureLine {
     setup: 30s;
     infeed: upperFeed.end;
   }
-  Conveyor centralIn { path: [(730, 700), (1000, 700)]; speed: 20; }
-  Conveyor centralReturn { path: [(1000, 700), (1650, 700)]; speed: 20; }
-  Conveyor central { path: [(1650, 700), (1000, 700)]; speed: 20; }
+  Conveyor centralIn { path: [(730, 710), (990, 710)]; speed: 20; }
+  Conveyor centralReturn { path: [(1000, 710), (1650, 710)]; speed: 20; }
+  Conveyor central { path: [(1650, 690), (1000, 690)]; speed: 20; }
   Conveyor lowerFeed { path: [(1690, 862), (1540, 862)]; speed: 20; }
   CncLine lowerCnc {
     path: [(1540, 862), (1025, 862)];
@@ -132,11 +132,11 @@ layout FurnitureLine {
     rail: [(600, 1027), (990, 1027)];
     speed: 40;
     liftTime: 3s;
-    carriage: (792, 1027);
+    base: (792, 1027);
   }
-  Gantry gantry2 { rail: [(600, 940), (990, 940)]; speed: 40; liftTime: 3s; carriage: (792, 940); }
+  Gantry gantry2 { rail: [(600, 940), (990, 940)]; speed: 40; liftTime: 3s; base: (792, 940); }
   Chariot chariot {
-    pos: point(shieldPickup1);
+    base: point(shieldPickup1);
     stop: shieldPickup1;
     speed: 30;
     deckReach: 150;

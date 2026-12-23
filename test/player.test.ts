@@ -353,7 +353,8 @@ test('the simple examples in the help run as it says, and the README has the sam
 test('the code view shows the files of a model, line by line', () => {
   for (const m of models) {
     const files = codeFiles(m.sources);
-    const starts = ['furniture/cabinet-is-shipped', 'furniture/parts-go-wrong', 'shop/ann-buys', 'shop/last-lamp', 'shop/second-card'].includes(m.label) ? ['start'] : [];
+    const starts = ['furniture/cabinet-is-shipped', 'furniture/parts-go-wrong'].includes(m.label) ? ['start', 'start2']
+      : ['shop/ann-buys', 'shop/last-lamp', 'shop/second-card'].includes(m.label) ? ['start'] : [];
     expect(files.map((f) => f.what)).toEqual(['system', 'scenarios', ...starts, 'layout']);
     for (const { text } of files) expect(plain(codeLines(text).replace(/<[^>]*>/g, ''))).toBe(text);
   }

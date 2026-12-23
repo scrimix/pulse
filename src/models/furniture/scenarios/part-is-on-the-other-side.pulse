@@ -51,7 +51,8 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story StoreRight at 5s {
-      new Part Right01 in mll { article: CAB600R; }
+      new Part Right01 { article: CAB600R; }
+      new RealPart RightPanel in mll { code: Right01; }
       mll -> PartIn(Right01) -> Warehouse
       Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
       MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
@@ -67,7 +68,8 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story StoreTop at 35s {
-      new Part Top01 in mll { article: CAB600T; }
+      new Part Top01 { article: CAB600T; }
+      new RealPart TopPanel in mll { code: Top01; }
       mll -> PartIn(Top01) -> Warehouse
       Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
       MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
@@ -83,7 +85,8 @@ scenarios for "../furniture-line.pulse" {
     }
 
     story StoreLeft at 65s {
-      new Part Left01 in mll { article: CAB600L; }
+      new Part Left01 { article: CAB600L; }
+      new RealPart LeftPanel in mll { code: Left01; }
       mll -> PartIn(Left01) -> Warehouse
       Warehouse -> Transfer(mll, rackFeed12.entry) -> MllRobot
       MllRobot -> TransferDone(mll, rackFeed12.entry) -> Warehouse
@@ -104,7 +107,7 @@ scenarios for "../furniture-line.pulse" {
       Machining -> PartsAreIn(CabinetCargo, [lower, upper, upper]) -> Palletization
       // Most parts are on the upper side.
       Palletization -> ShipCargo(CabinetCargo, zone1) -> Shipping
-      new Shipment CabinetShipment by Shipping from ShipCargo { cargo; zone; stack: Stack01; }
+      new Shipment CabinetShipment by Shipping from ShipCargo { cargo; zone; }
       Palletization -> StartMilling(CabinetCargo) -> Machining
     }
 
@@ -113,9 +116,9 @@ scenarios for "../furniture-line.pulse" {
       gantry1 -> Carried(ShieldZone1, chariot.deck) -> Shipping
       Shipping -> Drive(zone1Dock) -> chariot
       chariot -> StoppedAt(zone1Dock) -> Shipping
-      Shipping -> Shift(chariot.deck, Stack01) -> chariot
-      chariot -> Shifted(chariot.deck, Stack01) -> Shipping
-      Shipping -> ShieldInPlace(CabinetCargo, Stack01) -> Palletization
+      Shipping -> Shift(chariot.deck, zone1) -> chariot
+      chariot -> Shifted(chariot.deck, zone1) -> Shipping
+      Shipping -> ShieldInPlace(CabinetCargo) -> Palletization
     }
 
     story FeedLeft after StartCargo {
@@ -137,8 +140,8 @@ scenarios for "../furniture-line.pulse" {
     story StackLeft after MillLeft, LayShield {
       Palletization -> Transfer(lowerCnc.end, central.end) -> PalletRobot2
       PalletRobot2 -> TransferDone(lowerCnc.end, central.end) -> Palletization
-      Palletization -> Transfer(central.end, Stack01) -> PalletRobot1
-      PalletRobot1 -> TransferDone(central.end, Stack01) -> Palletization
+      Palletization -> Transfer(central.end, zone1) -> PalletRobot1
+      PalletRobot1 -> TransferDone(central.end, zone1) -> Palletization
       PalletRobot1 -> Ready() -> Palletization
       PalletRobot2 -> Ready() -> Palletization
     }

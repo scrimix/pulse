@@ -22,6 +22,8 @@ export interface Kind {
   located: boolean;
   /** A device that stands in the system: what it says it knows, checked like a module's. */
   knows?: string[];
+  /** `object Package = Part | Shield | Stack;`: one of these, and nothing else. */
+  union?: string[];
   /** `object`: physical and the world's. It lies at a point or on a carrier; its `location` is the node whose area that point is in, worked out and never written. */
   object?: boolean;
   /** Other entities can be located on it. A carrier is not a place. */
@@ -177,7 +179,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         const moded = first ? [{ name: 'mode', type: { t: 'word' }, state: true, states: true, init: { k: 'name', name: first.name, src: first.name }, at: first.at } as FieldDecl] : [];
         if (moded.length && decl.fields.some((f) => f.name === 'mode')) model.problems.push({ kind: 'error', subject: `${decl.name}.mode`, detail: `${decl.name} has states, and its mode is the field that says which: give this field another name` });
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, ...(decl.knows ? { knows: decl.knows } : {}), fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, ...(decl.knows ? { knows: decl.knows } : {}), ...(decl.union ? { union: decl.union } : {}), fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])),
           states: new Map(decl.states.map((state) => [state.name, state])),
         });
@@ -320,6 +322,8 @@ function valueType(model: Model, value: Expr): TypeRef {
     // `q.start` is a moment, `q.next` another one of the same.
     if (of === 'Interval' || splitNamed(model, of)) return { t: 'named', name: ['previous', 'next'].includes(value.field) ? of : 'Number' };
     if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return { t: 'named', name: 'Node' };
+    // `chariot.deck`: a place too, where what is put down lies on it.
+    if (model.kinds.get(of)?.fields.some((field) => field.name === value.field && field.element)) return { t: 'named', name: 'Location' };
     return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'word' };
   }
   // `AddProduct.price`, in a thing made from that message.
@@ -596,6 +600,9 @@ export function isLocated(model: Model, kind: string): boolean {
 /** Is `kind` the same as, or a subtype of, `type`? A `Location` is a place or a carrier. */
 export function isSubtype(model: Model, kind: string, type: string): boolean {
   if (kind === type) return true;
+  // A part is a package when the package is one of the part and others.
+  const union = model.kinds.get(type)?.union;
+  if (union) return union.some((member) => member !== type && isSubtype(model, kind, member));
   const decl = model.kinds.get(kind);
   if (!decl) return false;
   if (supertypes[decl.tag] === type) return true;
@@ -693,6 +700,51 @@ export function moduleItems(model: Model, module: string): string[] {
 
 function check(model: Model): void {
   const report = (kind: Problem['kind'], subject: string, detail: string) => model.problems.push({ kind, subject, detail });
+  // `object Package = Part | Shield | Stack;`: one of object kinds; a thing is always one of them.
+  // All of one sort: things on the floor, or records, never both.
+  for (const kind of model.kinds.values()) for (const member of kind.union ?? []) {
+    const of = model.kinds.get(member);
+    if (kind.object && !of?.object) report('error', kind.name, `${kind.name} is one of ${kind.union!.join(', ')}, and ${member} is no object`);
+    else if (!kind.object && (of?.tag !== 'entity' || of.object)) report('error', kind.name, `${kind.name} is one of ${kind.union!.join(', ')}, and ${member} is no entity: a record is one of records`);
+  }
+  // An object is the world's: only the world and devices touch it. A system knows of it only by being told,
+  // so a record, a message or a module that names one, even by id, is wrong.
+  const objectsIn = (type: TypeRef, into: string[] = []): string[] => {
+    switch (type.t) {
+      case 'optional': case 'list': case 'range': return objectsIn(type.of, into);
+      case 'dict': objectsIn(type.key, into); return objectsIn(type.value, into);
+      case 'tuple': type.items.forEach((item) => objectsIn(item, into)); return into;
+      case 'id': case 'named': {
+        const name = type.t === 'id' ? type.of : type.name;
+        if (model.kinds.get(name)?.object) into.push(type.t === 'id' ? `id ${name}` : name);
+        return into;
+      }
+      default: return into;
+    }
+  };
+  const touches = (who: string, field: string, type: TypeRef) => {
+    for (const name of objectsIn(type)) report('error', who, `${who}.${field} is ${name}, a thing on the floor: only the world and devices touch it; the system knows of it by what it is told, a record or a place`);
+  };
+  for (const kind of model.kinds.values()) if (kind.tag === 'entity' && !kind.object) for (const field of kind.fields) touches(kind.name, field.name, field.type);
+  for (const message of model.messages.values()) if (!message.actor) for (const field of message.fields) touches(message.name, field.name, field.type);
+  for (const [name, decl] of model.types) if (decl.d === 'type') {
+    for (const field of decl.fields ?? []) touches(name, field.name, field.type);
+    if (decl.alias) for (const object of objectsIn(decl.alias)) report('error', name, `${name} is ${object}, a thing on the floor: only the world and devices touch it`);
+  }
+  for (const domain of model.domains.values()) for (const name of domain.knows) {
+    if (model.kinds.get(name.replace(/^id /, ''))?.object) report('error', domain.name, `${domain.name} knows ${name}, a thing on the floor: only the world and devices touch it`);
+  }
+  for (const def of model.modules.values()) for (const name of [...def.knows, ...def.writes, ...def.reads]) {
+    if (model.kinds.get(name.replace(/^id /, ''))?.object) report('error', def.name, `${def.name} knows ${name}, a thing on the floor: only the world and devices touch it; a module knows of it by what it is told`);
+  }
+  for (const instance of model.instances) {
+    const union = model.kinds.get(instance.kind)?.union;
+    if (union) report('error', instance.name, `${instance.name} is a ${instance.kind}, which is one of ${union.join(', ')}: say which`);
+  }
+  // `element deck carries Package;` names kinds there are.
+  for (const kind of model.kinds.values()) for (const field of kind.fields) for (const name of field.carries ?? []) {
+    if (!model.kinds.has(name) && name !== 'Entity') report('error', `${kind.name}.${field.name}`, `carries ${name}, which is not described`);
+  }
   // `Arm1 does pipeCracks`: one of its actions without values, which the parser cannot tell from a state.
   model.scenario = { ...model.scenario, stories: model.scenario.stories.map((story) => ({ ...story, lines: story.lines.map((line) => {
     if (line.l !== 'does') return line;
@@ -1188,6 +1240,21 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
   }
   for (const story of model.scenario.stories) for (const other of story.after) {
     if (!model.scenario.stories.some((s) => s.name === other)) report(lineOf(story), `starts after ${other}, which is not a story`);
+  }
+  // A thing on the floor is the world's: a message, said between parties, and a record never name one.
+  const objectsNamed = (e: unknown, into = new Set<string>()): Set<string> => {
+    if (!e || typeof e !== 'object') return into;
+    if (Array.isArray(e)) { e.forEach((item) => objectsNamed(item, into)); return into; }
+    const x = e as Record<string, unknown>;
+    if (x.k === 'name' && typeof x.name === 'string' && model.kinds.get(instanceKind(model, x.name) ?? '')?.object) into.add(x.name);
+    for (const [key, value] of Object.entries(x)) if (key !== 'src' && key !== 'at' && key !== 'loc') objectsNamed(value, into);
+    return into;
+  };
+  const onTheFloor = (name: string) => `${name}, a thing on the floor: only the world and devices touch it; the system knows of it by what it is told, a place or a record`;
+  for (const story of model.scenario.stories) for (const line of story.lines) {
+    if (line.l === 'message' && !model.messages.get(line.message)?.actor) for (const name of objectsNamed(line.values)) report(lineOf(story, line.at), `${line.message} names ${onTheFloor(name)}`);
+    const made = givenIn(model, line);
+    if (made && !model.kinds.get(made.kind)?.object) for (const name of objectsNamed(made.fields)) report(lineOf(story, line.l === 'new' ? line.instance.loc : (line as { at?: SourceLocation }).at), `${made.name} names ${onTheFloor(name)}`);
   }
   // The lines against the message types.
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'message') {

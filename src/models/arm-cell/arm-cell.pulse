@@ -69,14 +69,14 @@ system ArmCell {
     state part: id Part? = none;
 
     in Watching {
-      until RealPart at sees != none {}
+      wait until RealPart at sees != none;
       part = (RealPart at sees).code;
       PartArrived;
     }
 
     // It said the code, and waits until the part is gone.
     in PartArrived {
-      until RealPart at sees == none {}
+      wait until RealPart at sees == none;
       part = none;
       Watching;
     }

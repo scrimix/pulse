@@ -1,6 +1,7 @@
 // Ctrl+click in VS Code: from a name to where it is defined.
 import { expect, test } from 'vitest';
-import { definitionAt, referencesTo } from '../src/language/definitions';
+import { definitionAt, filesSeenWith, referencesTo } from '../src/language/definitions';
+import { coloured } from '../src/language/colours';
 import { modelFiles } from './helpers';
 
 const root = '../src/models/';
@@ -35,7 +36,8 @@ test('things are where they are made, or given to the scene that makes them; sto
   const cabinet = 'furniture/scenarios/cabinet-is-shipped.pulse';
   expect(click(cabinet, 'extends PartsAreStored', 'PartsAreStored')).toBe('parts-are-stored.pulse: scenario PartsAreStored {');
   expect(click(cabinet, 'after StartCargo', 'StartCargo')).toMatch(/^parts-are-stored.pulse: story StartCargo /);
-  expect(click(cabinet, 'WarehouseRobot1', 'WarehouseRobot1')).toMatch(/^furniture-line.layout.pulse: Arm WarehouseRobot1/);
+  expect(click('furniture/scenarios/scenes.pulse', 'WarehouseRobot1', 'WarehouseRobot1')).toMatch(/^furniture-line.layout.pulse: Arm WarehouseRobot1/);
+  expect(click(cabinet, 'play BringToFeed', 'BringToFeed')).toBe('scenes.pulse: scene BringToFeed(part) {');
 });
 
 test('from where it is defined, to every place that uses it', () => {
@@ -79,4 +81,23 @@ test('the extension puts these files into one, where no name may be there twice'
   expect(bundled).toContain('definitions.ts');
   const names = bundled.flatMap((file) => [...sources[`../src/language/${file}`].matchAll(/^(?:export )?(?:const|function|class) (\w+)/gm)].map((m) => m[1]));
   expect(names.filter((name, k) => names.indexOf(name) !== k)).toEqual([]);
+});
+
+test('a value of an enum, in the system', () => {
+  const plantSide = 'furniture-line.pulse: enum PlantSide { upper, lower }';
+  expect(click('furniture/scenarios/parts-are-stored.pulse', 'side: upper', 'upper')).toBe(plantSide);
+  expect(click('furniture/scenarios/parts-are-stored.pulse', 'MillParts(CabinetCargo', 'upper')).toBe(plantSide);
+});
+
+test('a scenario is read with its system and layout, where its enums are', () => {
+  const files = filesSeenWith(`${root}furniture/scenarios/parts-are-stored.pulse`, (path) => modelFiles[path]).map((f) => f.replace(/^.*\//, ''));
+  expect(files).toEqual(expect.arrayContaining(['parts-are-stored.pulse', 'furniture-line.pulse', 'furniture-line.layout.pulse']));
+});
+
+test('a value of an enum is coloured as a value, also where the enum is in another file', () => {
+  const colourOf = (code: string, word: string, values?: Set<string>) => coloured(code, undefined, values).find((c) => c.text === word)?.colour;
+  expect(colourOf('enum PlantSide { upper, lower } message M { side: PlantSide; }', 'lower')).toBe('number');
+  expect(colourOf('new Cargo C by P { side: upper; }', 'upper')).toBe('field');
+  expect(colourOf('new Cargo C by P { side: upper; }', 'upper', new Set(['upper', 'lower']))).toBe('number');
+  expect(colourOf('new Cargo C by P { side: upper; }', 'side', new Set(['side']))).toBe('field');
 });
