@@ -290,7 +290,7 @@ knowledge Arms {
     element gripper;                                     // a point of it, relative to its base; it moves
     state reason: Reason? = none;                        // `state`: changes during a run
 
-    in Home {
+    in Idle {
       on Pick(at) => Picking(at);                        // told a message, it goes into a state
     }
 

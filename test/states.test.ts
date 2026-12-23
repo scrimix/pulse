@@ -21,8 +21,8 @@ test('the arm picks and places: a line that waits while it does something goes o
   expect(errors(r)).toEqual([]);
   expect(said(r)).toEqual([]);
   expect(r.stuck).toEqual([]);
-  expect(armSaid(r)).toEqual([['Pick', 0], ['Holding', 6], ['Place', 7], ['Home', 13]]);
-  expect(r.actions.filter((a) => a.device === 'Arm1').map((a) => [a.action, a.start.time - picked(r), a.end && a.end.time - picked(r)])).toEqual([['Picking', 0, 6], ['Holding', 6, 7], ['Placing', 7, 13], ['Home', 13, undefined]]);
+  expect(armSaid(r)).toEqual([['Pick', 0], ['Holding', 6], ['Place', 7], ['Idle', 13]]);
+  expect(r.actions.filter((a) => a.device === 'Arm1').map((a) => [a.action, a.start.time - picked(r), a.end && a.end.time - picked(r)])).toEqual([['Picking', 0, 6], ['Holding', 6, 7], ['Placing', 7, 13], ['Idle', 13, undefined]]);
   expect(lies(r, 'O7', -1)).toBe('Conveyor1');
   expect(lies(r, 'O7', 4)).toBe('Arm1.gripper');
   expect(lies(r, 'O7', 30)).toBe('R2S4');
@@ -58,18 +58,18 @@ test('states, the steps that go into one, and what a story says of them are chec
   const files = besides(allFiles, '../src/models/arm-cell/scenarios/');
   const broken = (from: string, to: string) => compile({ scenarioFile: 'part-is-stored.pulse', files: Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replace(from, to)])) }, 'PartIsStored')
     .problems.filter((p) => p.kind === 'error').map((p) => p.detail);
-  expect(broken('        Holding;\n      }', '        Hold;\n      }')).toContainEqual('RobotArm has no state Hold; it has Home, Picking, Holding, Placing, Aborted, GoingHome');
+  expect(broken('        Holding;\n      }', '        Hold;\n      }')).toContainEqual('RobotArm has no state Hold; it has Idle, Picking, Holding, Placing, Aborted, Releasing, GoingHome');
   expect(broken('on Pick(at, weight) => Picking(at, weight);', 'on Pick(at, weight) => Picking(at);')).toContainEqual('Picking takes spot, weight; given 1');
-  expect(broken('Arm1 does Placing', 'Arm1 does Dancing')).toContainEqual('RobotArm has no state Dancing; it has Home, Picking, Holding, Placing, Aborted, GoingHome');
-  expect(broken('Arm1 -> Home -> Warehouse', 'Arm1 -> Placed -> Warehouse')).toContainEqual('message Placed is not defined');
-  expect(broken('reason = none;', 'mode = Home;')).toContainEqual('mode = Home: a step that names a state goes into it (Home;)');
+  expect(broken('Arm1 does Placing', 'Arm1 does Dancing')).toContainEqual('RobotArm has no state Dancing; it has Idle, Picking, Holding, Placing, Aborted, Releasing, GoingHome');
+  expect(broken('Arm1 -> Idle -> Warehouse', 'Arm1 -> Placed -> Warehouse')).toContainEqual('message Placed is not defined');
+  expect(broken('reason = none;', 'mode = Idle;')).toContainEqual('mode = Idle: a step that names a state goes into it (Idle;)');
   expect(broken('on Reset() => GoingHome;', 'on Reset(how) => GoingHome;')).toContainEqual('Reset carries nothing; named 1');
   expect(broken('on Pick(at, weight) => Picking(at, weight);', 'on Pick(gripper, weight) => Picking(gripper, weight);')).toContainEqual("gripper is RobotArm's own field: give the value another name");
   expect(broken('in Picking(spot: Spot, weight: kg)', 'in Picking(reason: Spot, weight: kg)')).toContainEqual("reason is RobotArm's own field: give the value another name");
 });
 
 test('the formatter keeps states, a step that goes into one, and a line that waits while a device does something', () => {
-  const device = 'device A {\n  in Home {\n    on Pick(at) => Picking(at);\n  }\n  in Picking(at: Spot) {\n    if x then { Aborted; }\n    Home;\n  }\n}\n';
+  const device = 'device A {\n  in Idle {\n    on Pick(at) => Picking(at);\n  }\n  in Picking(at: Spot) {\n    if x then { Aborted; }\n    Idle;\n  }\n}\n';
   expect(formatPulse(device)).toBe(device);
   const story = 'story S at 0s {\n  W -> Pick(at: C1) -> Arm1\n  Arm1 does Picking\n  Arm1 -> Holding -> W\n}\n';
   expect(formatPulse(story)).toBe(story);
@@ -180,4 +180,30 @@ test('the actions a state calls, and the states they go into, are checked before
   expect(broken('until filled { approach(setpoint); }', 'until filled { approach(setpoint); wait 1s; }')).toContainEqual("wait 1s: an until's steps are done in each dt, and only change values (x = …, let, if, or an action that does only these)");
   expect(broken('follow(asked);\n      on Balance', 'follow();\n      on Balance')).toContainEqual('follow takes asked; given 0');
   expect(broken('          Discharging;\n        } else if', '          Discharge;\n        } else if')).toContainEqual('Battery has no state Discharge; it has Standby, Discharging, Charging, Balancing, Empty, Full');
+});
+
+test('a person stops the arm in any state: it stays where it has got to, with the part in the gripper, and the warehouse hears nothing of it', () => {
+  const r = runModel('arm-cell/scenarios/arm-is-stopped.pulse', 'PartIsTakenOut');
+  expect(errors(r)).toEqual([]);
+  expect(said(r)).toEqual([]);
+  expect(r.stuck).toEqual([]);
+  expect(r.violations).toEqual([]);
+  expect(armSaid(r)).toEqual([['Pick', 0], ['Holding', 6], ['Place', 7], ['Stop', 8], ['Reset', 10]]);
+  expect(show(positionOf(r, 'Arm1.gripper', picked(r) + 9))).toBe('(80, 26.667)');
+  expect(lies(r, 'O7', 8.5)).toBe('Arm1.gripper');
+  // Taken out by hand, it is in the cell no more; the warehouse knows from the button.
+  expect(lies(r, 'O7', 9.5)).toBe('none');
+  expect(show(r.views.at(-1)!.state.get('P7')!.fields.at)).toBe('none');
+  expect(at(r, 'Arm1', 'mode', r.until)).toBe('Idle');
+});
+
+test('a stopped arm puts the part down where a person says, and stays stopped until it is reset', () => {
+  const r = runModel('arm-cell/scenarios/arm-is-stopped.pulse', 'PartIsReleased');
+  expect(errors(r)).toEqual([]);
+  expect(said(r)).toEqual([]);
+  expect(r.stuck).toEqual([]);
+  expect(r.violations).toEqual([]);
+  expect(r.actions.filter((a) => a.device === 'Arm1').map((a) => [a.action, a.start.time - picked(r)])).toEqual([['Picking', 0], ['Holding', 6], ['Placing', 7], ['Aborted', 8], ['Releasing', 9], ['Aborted', 15], ['GoingHome', 16], ['Idle', 19]]);
+  expect(lies(r, 'O7', 13)).toBe('Conveyor1');
+  expect(lies(r, 'O7', 16)).toBe('none');
 });

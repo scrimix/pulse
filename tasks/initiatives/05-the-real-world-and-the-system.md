@@ -155,13 +155,20 @@ A device declares what can go wrong with it and what that does, and the scenario
 fault suctionLost { drop (RealPart at gripper); reason = suctionLost; Aborted; }
 fault motorStop { reason = motorStop; Aborted; }
 
-Arm1 does suctionLost      // in the scenario, 10 s into Holding
+Arm1 does suctionLost      // in the scenario, 10 s into Holding: the world does it, like a person's unasked action
 ```
 - Why: the designer (2026-12-23): "how can a device become aborted? right now there is only detections of this in picking. but for example, holding might fail as well … a gripper failure? but there can also be an arm failure … I don't see yet from device definition or language for that matter how would that happen". Today a failure is `action fail() { Failed; }`, which reads like something the device decides, and says nothing of what it holds.
-- Open: the words (`fault`, `does`); what the module learns, which depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it: phantom stock again); whether going into a state stops a move under way; how it meets 5.4 (the designer: a device fails in only two ways, detected by itself or stopped by a person, and the cause is told by the world).
+- Decided (the designer, 2026-12-23): the scenario says it with `does`, not as a message (`Wear -> pipeCracks -> Arm1` has no sender that exists).
+- Open: the word `fault`; what the module learns, which depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it: phantom stock again); whether going into a state stops a move under way; how it meets 5.4 (the designer: a device fails in only two ways, detected by itself or stopped by a person, and the cause is told by the world).
 
 <details><summary>Steps</summary>
 
+- ✅ a person stops it (the designer, 2026-12-23: "a person also could abort the device before it hits an obstacle … there is a button on the device somewhere. or internet button"): `on Stop() => Aborted;` outside the states holds in every state; going into a state already stops a move under way, where it has got to; on the arm cell, Olaf stops the arm while it carries the part; built (2026-12-23, for review): `arm-is-stopped.pulse`, no change to the language
+- ✅ after a stop (the designer, 2026-12-23; built, for review): Aborted is a waiting state, and what a person can do with a stopped arm is what it takes there. `PartIsTakenOut`: Olaf takes the part out by hand and presses "remove part" for the warehouse. `PartIsReleased`: Olaf has the arm put it on a conveyor section (`Release(at)`), and takes it from there to the stash; it is never returned, since nobody can say how it lies. Then a reset. Home is Idle
+- ❌ a device that says something no story line has (the camera sees the released part and goes into PartArrived): not a problem; the designer, 2026-12-23: "by default it doesnt … we still have defined comms in stories"
+- 💤 an error signal from the PLC that stops the whole process until the error is fixed (the designer, 2026-12-23: "in real system we do get a signal from plc about an error and we stop the whole process"): later; the language can say it (a story line from the device, and the modules stop)
+- 💤 calibration after a stop (the designer: "not sure we care about this yet")
+- ⬜ cause, effect and detection apart (the designer: "world triggers obstacle for movement? wear breaks the pipes?"): the cause is the world's, in the scenario; the effect is the device's (`fault pipeCracks { suction = false; drop … }`), and does not move it into a state; the detection is in its states (`until not suction {}`), and a device without the sensor never knows
 - ⬜ on the arm cell: a device declares what can go wrong with it (`fault suctionLost { drop (RealPart at gripper); … Aborted; }`), the scenario says when (`Arm1 does suctionLost`); in any state, cutting off a move halfway; what the module learns depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it). Today: `action fail()`, which reads like something the device decides. To check: whether going into a state stops a move under way
 
 </details>

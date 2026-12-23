@@ -17,7 +17,7 @@ scenarios for "../arm-cell.pulse" {
       Arm1 -> Holding -> Warehouse
       Warehouse -> Place(at: R2S4) -> Arm1
       Arm1 does Placing
-      Arm1 -> Home -> Warehouse
+      Arm1 -> Idle -> Warehouse
       change P7 by Warehouse { at: R2S4; }
     }
   }

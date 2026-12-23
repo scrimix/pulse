@@ -13,6 +13,9 @@ system ArmCell {
     node Spot;
     // The warehouse's record of a part.
     entity Part { weight: kg; at: id Spot?; }
+
+    // The "remove part" button on the warehouse's screen: a person took the part out of the cell.
+    message PartRemoved { part: id Part; }
   }
 
   // Parts that are to come: told by somebody who plans them.
@@ -54,15 +57,19 @@ system ArmCell {
   knowledge Arms {
     knows: Storing;
 
-    enum Reason { nothingThere, tooHeavy }
+    enum Reason { nothingThere, tooHeavy, stopped }
 
     // Told to the arm.
     message Pick { at: id Spot; weight: kg; }
     message Place { at: id Spot; }
     message Reset;
+    // The stop button: on the arm, or in an app.
+    message Stop;
+    // A person's command to a stopped arm: put what it holds on that spot.
+    message Release { at: id Spot; }
 
     // Said by the arm: the state it is in.
-    message Home;
+    message Idle;
     message Holding;
     message Aborted { reason: Reason; }
 
@@ -77,8 +84,11 @@ system ArmCell {
       element gripper;
       state reason: Reason? = none;
 
+      // Stopped by a person, in any state: it stays where it is, with what it holds.
+      on Stop() => { reason = stopped; Aborted; }
+
       // At its base, with nothing in the gripper.
-      in Home {
+      in Idle {
         on Pick(at, weight) => Picking(at, weight);
       }
 
@@ -102,18 +112,27 @@ system ArmCell {
         move gripper to point(spot) over stroke;
         detach (RealPart at gripper) into spot;
         move gripper to base over stroke;
-        Home;
+        Idle;
       }
 
       // Stopped where it is, with what it holds.
       in Aborted {
         on Reset() => GoingHome;
+        on Release(at) => Releasing(at);
+      }
+
+      // Puts the part down where a person said, and stays stopped.
+      in Releasing(spot: Spot) {
+        move gripper to point(spot) over stroke;
+        detach (RealPart at gripper) into spot;
+        move gripper to base over stroke;
+        Aborted;
       }
 
       in GoingHome {
         move gripper to base over stroke;
         reason = none;
-        Home;
+        Idle;
       }
     }
   }
@@ -121,6 +140,8 @@ system ArmCell {
   // Somebody who works in the cell.
   device Operator {
     action put(part: RealPart, at: Spot) { part.location = point(at); }
+    // Out of the cell, to the stash.
+    action takeOut(part: RealPart) { part.location = none; }
   }
 
   // Decides which part goes where.

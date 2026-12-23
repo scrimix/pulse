@@ -1,0 +1,65 @@
+// Olaf stops the arm while it carries a part to the slot: it stops where it is, with the part, and the part leaves the cell.
+scenarios for "../arm-cell.pulse" {
+  // He takes the part out of the gripper by hand, and tells the warehouse.
+  scenario PartIsTakenOut {
+    run until 8:01;
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 12; }
+
+    story StorePart at 8:00 {
+      Anna -> PartPlanned(part: P7, weight: 12) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Holding -> Warehouse
+      Warehouse -> Place(at: R2S4) -> Arm1
+      Arm1 does Placing
+    }
+
+    // Olaf sees something in the arm's way, and presses the button.
+    story StopButton at 8:00 + 10s {
+      Olaf -> Stop -> Arm1
+      Olaf does takeOut(O7)
+      Olaf -> PartRemoved(part: P7) -> Warehouse
+      change P7 by Warehouse from PartRemoved { at: none; }
+      Olaf -> Reset -> Arm1
+      Arm1 does GoingHome
+    }
+  }
+
+  // He has the arm put the part on the conveyor, and takes it from there to the stash.
+  scenario PartIsReleased {
+    run until 8:01;
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 12; }
+
+    story StorePart at 8:00 {
+      Anna -> PartPlanned(part: P7, weight: 12) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Holding -> Warehouse
+      Warehouse -> Place(at: R2S4) -> Arm1
+      Arm1 does Placing
+    }
+
+    story StopButton at 8:00 + 10s {
+      Olaf -> Stop -> Arm1
+      Olaf -> Release(at: Conveyor1) -> Arm1
+      Arm1 does Releasing
+      Olaf does takeOut(O7)
+      Olaf -> PartRemoved(part: P7) -> Warehouse
+      change P7 by Warehouse from PartRemoved { at: none; }
+      Olaf -> Reset -> Arm1
+      Arm1 does GoingHome
+    }
+  }
+}

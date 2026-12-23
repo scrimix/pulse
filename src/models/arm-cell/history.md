@@ -41,3 +41,13 @@ The designer: the arm has no idea it holds a `Part`, and knows nothing of its si
 **Assumed, for the designer to check:** the arm is told the weight and refuses a part that is too heavy before it moves; it no longer feels the weight in the gripper (sketch 1). The camera sees the whole conveyor spot, and says the code once for each part that comes into view. The warehouse writes the new spot itself, after the arm says Home.
 
 **Not modelled yet:** phantom stock (a part leaves a slot unseen, and the record still says it is there); a wrong weight on record (the arm lifts more than it can, which `ArmLiftsWhatItCan` reports); a label the camera cannot read; the record's `replica of` the part, which measures both.
+
+**Added (2026-12-23): the stop button, and what a person does with a stopped arm.** The designer: "a person also could abort the device before it hits an obstacle … there is a button on the device somewhere. or internet button". Olaf presses it while the arm carries the part to the slot (`arm-is-stopped.pulse`): the arm stops where it has got to, with the part. Aborted is a state where it waits, and what a person can do with a stopped arm is what it takes there: a reset, and a release onto a spot that Olaf names by command. Either way the part goes to the stash, never back into the warehouse (the designer: "you then have to say which part is rotated as"), and Olaf tells the warehouse with its "remove part" button. Home is now Idle (the designer: "home could be Idle"), since `base` is the arm's point.
+
+**What the LLM got wrong on the way:** it took the release for letting go into a person's hands; the designer: "Olaf says where to release (a specific conveyor section) via some command protocol". Then it took release onto the conveyor for a way to put the part back, and dropped the release; the designer: "the release process is a valuable language test! I think we need both".
+
+**Assumed, for the designer to check:** the warehouse hears nothing from a stopped arm (the designer: "in this aborted state warehouse doesn't receive anything"), not even that it stopped; on "remove part" it writes that the part is on no spot, and keeps the record.
+
+**Questions this run asks:** what happens to the record of a removed part: is the part planned again?
+
+The camera sees the released part on Conveyor1 and goes into PartArrived, which no story line says, so the warehouse hears nothing; the designer: so it is in the real cell too. **Not modelled yet:** the PLC's error signal, on which the whole process stops until the error is fixed.
