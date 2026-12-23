@@ -32,7 +32,7 @@ A value keeps its unit through the run, and a type says what a value can be: `Li
 - ✅ slicing lists: `power[0..15]`, `lastMinute[-60..]` (S5.7)
 - 👀 instances, what one knows and owns (S5.11): `Monitor[North]`; another's thing read, made or told is reported
 - 👀 paths as sender and receiver (S5.12): worked out before the run; one through a field that changes is an error
-- ⬜ lookups by key: leading fields, by name, ranges (S5.13)
+- 👀 lookups by key: leading fields, by name, ranges (S5.13); a missing minute in a range is said
 - ⬜ the model: batteries at sites kept ready for the grid balancer, `TheCallOutlastsTheCharge`, against the expected run (stops at about 14:57:30 with about 0.194 MWh; about 0.706 MWh delivered against 0.8) (S5.14)
 - ⬜ its second scenario: the frequency dips while a call runs (S5.18)
 

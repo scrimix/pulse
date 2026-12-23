@@ -303,6 +303,8 @@ function valueType(model: Model, value: Expr): TypeRef {
     return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'word' };
   }
   if (value.k === 'range') return { t: 'named', name: 'Interval' };
+  if (value.k === 'count') return { t: 'named', name: 'Number' };
+  if (value.k === 'lookup') return { t: 'list', of: { t: 'named', name: value.kind } };
   if (value.k === 'call' && splitNamed(model, value.fn)) return { t: 'named', name: value.fn };
   if (value.k === 'call' && ['overlap', 'now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
   if (value.k === 'index' && value.target.k === 'name' && model.kinds.get(value.target.name)?.per) return { t: 'named', name: value.target.name };

@@ -16,6 +16,13 @@ export type Expr = (
   /** `power[0..15]`, `lastMinute[-60..]`: the places from one until another, without it; below zero counted from the end. */
   | { k: 'slice'; target: Expr; from?: Expr; to?: Expr }
   | { k: 'call'; fn: string; args: Expr[] }
+  /** `Telemetry[minute: 14:40]`: in brackets, a key given by its name. */
+  | { k: 'named'; name: string; value: Expr }
+  /**
+   * `Telemetry[North]`, `Telemetry[minute: 14:40]`, `Telemetry[North, 14:36..15:00]`: the things of a kind that have these
+   * values of their key, a key's field at a time; `none` where any will do, a range for those in it.
+   */
+  | { k: 'lookup'; kind: string; keys: Expr[] }
   | { k: 'unary'; op: '-' | 'not'; e: Expr }
   | { k: 'binary'; op: BinaryOp; left: Expr; right: Expr }
   | { k: 'is'; e: Expr; type: string }

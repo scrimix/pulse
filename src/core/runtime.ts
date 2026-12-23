@@ -221,7 +221,7 @@ function playedAt(story: Story, at: SourceLocation): Pick<TraceEvent, 'line' | '
 type EventMeta = Omit<TraceEvent, 'index' | 'time' | 'writes'>;
 
 /** What a module does or says, and what it read for it. */
-interface Ctx { module: string; reads: Read[]; /** What a formula reads of its own thing, where somebody asks for it. */ own?: Read[] }
+interface Ctx { module: string; reads: Read[]; /** What a formula reads of its own thing, where somebody asks for it. */ own?: Read[]; /** What a lookup over a range found missing. */ gaps?: string[] }
 
 interface Env {
   view: View;
@@ -1106,6 +1106,7 @@ class Runtime {
         if (id && this.state.has(id)) for (const party of to) this.told.set(`${party}|${id}.${field}`, payload[def?.fields[k]?.name ?? `value${k + 1}`]);
       });
       for (const read of lookedUp) if (!ctx!.reads.some((r) => r.entity === read.entity && r.field === read.field)) ctx!.reads.push(read);
+      if (ctx && quoted?.gaps?.length) (ctx.gaps ??= []).push(...quoted.gaps);
       this.keep(type, payload, [from, ...to]);
       if (!said && !alone) this.checkStale(from, line.src, Object.values(payload));
       // Done unasked, it is done (a line that does not fit the action does nothing; the static checks say why).
@@ -2225,6 +2226,7 @@ class Runtime {
         used.get(by)!.add(fact);
       }
     }
+    if (ctx.gaps?.length) { problems.push(...ctx.gaps.map((gap) => `uses ${gap}`)); ctx.gaps = []; }
     if (problems.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(problems)] });
     if (errors.length) this.knowledgeViolations.push({ module: ctx.module, rule: src, time: this.now, event: this.current!.index, problems: [...new Set(errors)], kind: 'reads' });
   }
@@ -2407,6 +2409,8 @@ class Runtime {
         if (isObject(target)) return target[e.field] ?? null;
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
+      case 'named': throw new EvalError(`${e.src}: a key by name is for a thing known by its key`);
+      case 'lookup': return this.lookUp(e, env);
       case 'index': {
         const per = e.target.k === 'name' && !env.vars.has(e.target.name) ? this.model.kinds.get(e.target.name)?.per : undefined;
         if (per && e.target.k === 'name') {
@@ -2476,6 +2480,59 @@ class Runtime {
       }
       case 'call': return this.call(e.fn, e.args, env);
     }
+  }
+
+  /**
+   * `Telemetry[North, 14:36..15:00]`: the things with those values of their key, in the order of their keys. A range is
+   * from one value until another, without it. Over a type with a split it says which are not there.
+   */
+  private lookUp(e: Expr & { k: 'lookup' }, env: Env): Value {
+    const per = this.model.kinds.get(e.kind)!.per!;
+    const at = (v: Value): number | undefined => (isInterval(v) ? v.interval[0] : baseOf(v) ?? (typeof v === 'number' ? v : undefined));
+    const wanted = e.keys.map((key) => {
+      if (key.k === 'none') return undefined;
+      if (key.k !== 'range') return { value: this.eval(key, env) };
+      const side = (x: Expr, open: number) => (x.k === 'none' ? open : at(this.eval(x, env)) ?? NaN);
+      return { from: side(key.from, -Infinity), to: side(key.to, Infinity) };
+    });
+    const fits = (v: Value, w: NonNullable<(typeof wanted)[number]>) => {
+      if ('value' in w) {
+        const value = w.value ?? null;
+        return sameThing(v, value) || (at(v) !== undefined && at(v) === at(value) && (isInterval(v) || isInterval(value)));
+      }
+      const p = at(v);
+      return p !== undefined && p >= w.from - 1e-9 && p < w.to - 1e-9;
+    };
+    const found = [...env.view.state.values()].filter((thing) => isSubtype(this.model, thing.kind, e.kind)
+      && per.every((field, k) => !wanted[k] || fits(thing.fields[field] ?? null, wanted[k]!)));
+    const order = (v: Value) => at(v) ?? show(v);
+    found.sort((a, b) => {
+      for (const field of per) {
+        const [x, y] = [order(a.fields[field] ?? null), order(b.fields[field] ?? null)];
+        if (x !== y) return typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      }
+      return 0;
+    });
+    // What was looked up by is read, of the things found.
+    for (const thing of found) per.forEach((field, k) => { if (wanted[k]) this.read(env, thing.id, field); });
+    // A range of minutes, all of whose minutes should be there.
+    per.forEach((field, k) => {
+      const w = wanted[k];
+      const type = fieldType(this.model, e.kind, field);
+      const split = type && plainType(this.model, type) ? splitNamed(this.model, plainType(this.model, type)!) : undefined;
+      if (!w || 'value' in w || !split || !Number.isFinite(w.from) || !Number.isFinite(w.to) || !env.ctx) return;
+      const missing: string[] = [];
+      for (let [start, end] = around(split, w.from); start < w.to - 1e-6; [start, end] = around(split, end)) {
+        if (!found.some((thing) => at(thing.fields[field] ?? null) === start)) missing.push(clockText(start));
+      }
+      if (!missing.length) return;
+      const gap = `${e.src}, which has no ${field} ${missing.length > 3 ? `${missing.slice(0, 3).join(', ')} and ${missing.length - 3} more` : missing.join(', ')}`;
+      const key = `${env.ctx.module}|${gap}`;
+      if (this.notOwn.has(key)) return;
+      this.notOwn.add(key);
+      (env.ctx.gaps ??= []).push(gap);
+    });
+    return found.map((thing) => this.resolve(thing.id, env));
   }
 
   private withLet(e: Expr & { k: 'let' }, env: Env): Env {

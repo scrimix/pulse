@@ -178,6 +178,8 @@ Rejected on the way: `becomes` (a reference could be written instead without any
 - A field that counts power kept ready over time is written `MW * h`, one that counts energy `MWh`. One can be put into the other, which is where the model says that it means to.
 
 ### Expressions
+A thing known by a key is found by it: the whole key gives that one or none (`Command[North, 2]`); anything less gives the things that have those values, in the order of their keys: the leading fields (`Telemetry[North]`), a key's field by name (`Telemetry[minute: 14:40]`), or a range, from one value until another without it, either end open (`Telemetry[North, 14:36..15:00]`, `Telemetry[14:36..]`). A lookup reads the key fields of what it finds, and nothing else; a range over a type with a split (minutes) says which are missing ("uses Telemetry[North, 14:36..15:00], which has no minute 14:52"), once for each party. Anything else is `where`. Built 2026-12-23; for review: a key by name is one of the key's fields only, and the missing ones are said only where a party reads (a line, a formula somebody works out), not in a constraint.
+
 Typed references (`cargo.stack.location`), `forall/exists x in S [where c]: …`, `if c then e` (a rule; `=>` only in devices), `is Type`, `in`, `count(x in S where c)`, `map(x in S: e)`, `x, i in S` (the item and its place from 0), `power[0..15]` (a part of a list, from one place until another; an end may be left open, `lastMinute[-60..]`, and below zero counts from the end), `let x = e in …`, `~=` (tolerance 0.001), `sum(list)`, `min(…)` / `max(…)` (of a list or of arguments), `abs(x)`, and time: `now()`, `became(φ)` (true at the moment φ becomes true), `φ for 1d` (φ has been true without a break for that long).
 
 ## Semantics

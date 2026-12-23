@@ -1336,12 +1336,29 @@ class Parser {
           continue;
         }
         this.i = at;
-        const keys = this.nested(() => this.list(() => this.expr()));
+        const keys = this.nested(() => this.list(() => this.keyItem()));
         const index = keys.length > 1 ? this.node(at, { k: 'tuple', items: keys }) : keys[0];
         this.punct(']');
         e = this.node(start, { k: 'index', target: e, index });
       } else return e;
     }
+  }
+
+  /** In brackets: a value, a range with open ends (`14:36..`, `..15:00`), or a key by name (`minute: 14:40`). */
+  private keyItem(): Expr {
+    const start = this.i;
+    if (this.current?.kind === 'name' && this.isP(':', 1) && !this.isBinder(this.i)) {
+      const name = this.ident();
+      this.punct(':');
+      return this.node(start, { k: 'named', name, value: this.keyItem() });
+    }
+    const open = (): Expr => ({ k: 'none', src: '' });
+    if (this.optP('..')) return this.node(start, { k: 'range', from: open(), to: this.additive() });
+    const at = this.i;
+    const from = this.additive();
+    if (this.optP('..')) return this.node(start, { k: 'range', from, to: this.isP(']') || this.isP(',') ? open() : this.additive() });
+    this.i = at;
+    return this.expr();
   }
 
   /** Does `x in`, `x, i in`, `q: Quarter in` or `q: Quarter, i in` start here? */

@@ -52,11 +52,38 @@ export function placeKeys(model: Model, report: (subject: string, detail: string
     });
     return true;
   };
+  /**
+   * `Telemetry[North]`, `Telemetry[minute: 14:40]`, `Telemetry[North, 14:36..15:00]`, `Telemetry[14:36..]`: not the whole key
+   * written out, so the things that have those values. Each key field in its place, `none` where any will do.
+   */
+  const lookup = (e: Expr, where: string): boolean => {
+    if ((e.k !== 'index' && e.k !== 'slice') || e.target.k !== 'name' || !model.kinds.get(e.target.name)?.per) return false;
+    const kind = e.target.name;
+    const per = model.kinds.get(kind)!.per!;
+    const given = e.k === 'slice' ? [{ k: 'range', from: e.from ?? { k: 'none', src: '' }, to: e.to ?? { k: 'none', src: '' }, src: e.src } as Expr] : keysIn(e.index);
+    if (e.k === 'index' && given.length === per.length && given.every((key) => key.k !== 'named' && key.k !== 'range')) return false;
+    const keys: Expr[] = per.map(() => ({ k: 'none', src: '' }));
+    let named = false;
+    given.forEach((key, k) => {
+      if (key.k === 'named') {
+        named = true;
+        const place = per.indexOf(key.name);
+        if (place < 0) report(where, `${e.src}: ${kind} is known by ${per.join(', ')}; ${key.name} is not one of them`);
+        else keys[place] = key.value;
+      } else if (named) report(where, `${e.src}: after a key by name (${given.map((g) => (g.k === 'named' ? g.name : undefined)).find(Boolean)}: …), every key is named`);
+      else if (k >= per.length) report(where, `${e.src}: the key of ${kind} is ${per.join(', ')}; given ${given.length} values`);
+      else keys[k] = key;
+    });
+    keys.forEach((key) => settle(key, where));
+    Object.assign(e, { k: 'lookup', kind, keys, target: undefined, index: undefined, from: undefined, to: undefined });
+    return true;
+  };
   /** `StoredPart[Right01]` in a value becomes the name it is. */
   const settle = (node: unknown, where: string): void => {
     if (Array.isArray(node)) { node.forEach((part) => settle(part, where)); return; }
     if (typeof node !== 'object' || node === null) return;
     const e = node as Expr;
+    if (lookup(e, where)) return;
     if (e.k === 'index' && e.target.k === 'name' && model.kinds.get(e.target.name)?.per) {
       const kind = e.target.name;
       const keys = keysIn(e.index);
@@ -92,4 +119,13 @@ export function placeKeys(model: Model, report: (subject: string, detail: string
       for (const field of fields) if (per?.includes(field.name)) report(lineOf(story, loc), `${name}.${field.name} says which one it is: it does not change`);
     }
   }
+  // In the system's formulas only the lookups: a whole key there is looked up as the run goes.
+  const lookups = (node: unknown, where: string): void => {
+    if (Array.isArray(node)) { node.forEach((part) => lookups(part, where)); return; }
+    if (typeof node !== 'object' || node === null) return;
+    if (lookup(node as Expr, where)) return;
+    Object.values(node).forEach((part) => lookups(part, where));
+  };
+  for (const kind of model.kinds.values()) for (const field of kind.fields) lookups([field.init, field.replicaOf], `${kind.name}.${field.name}`);
+  for (const constraint of model.constraints) lookups(constraint.formula, constraint.name);
 }

@@ -660,6 +660,20 @@ class UnitCheck {
         if (target && 'kind' in target) this.unknown(`${e.src}: ${target.kind} is a kind, not one thing`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
       }
+      case 'named': this.say(`${e.src}: a key by name is for a thing known by its key`); return undefined;
+      case 'lookup': {
+        const kind = model.kinds.get(e.kind)!;
+        e.keys.forEach((key, k) => {
+          if (key.k === 'none') return;
+          const wanted = knownField(model, kind.name, kind.per![k]);
+          const what = `${kind.name}.${kind.per![k]}`;
+          // A range of minutes is from one moment to another.
+          const end = wanted && 'interval' in wanted ? undefined : wanted;
+          if (key.k === 'range') { for (const side of [key.from, key.to]) if (side.k !== 'none') this.give(side, end, scope, what); }
+          else this.give(key, wanted, scope, what);
+        });
+        return { list: { thing: kind.name } };
+      }
       case 'index': {
         const kind = e.target.k === 'name' && !scope.vars.has(e.target.name) ? model.kinds.get(e.target.name) : undefined;
         if (kind?.per) {
