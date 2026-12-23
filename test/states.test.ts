@@ -178,8 +178,8 @@ test('the actions a state calls, and the states they go into, are checked before
     .problems.filter((p) => p.kind === 'error').map((p) => p.detail);
   expect(broken('until filled { approach(setpoint); }', 'until filled { approaches(setpoint); }')).toContainEqual('Battery has no action approaches; it has approach, follow');
   expect(broken('until filled { approach(setpoint); }', 'until filled { approach(setpoint); wait 1s; }')).toContainEqual("wait 1s: an until's steps are done in each dt, and only change values (x = …, let, if, or an action that does only these)");
-  expect(broken('follow(asked);\n      on Balance', 'follow();\n      on Balance')).toContainEqual('follow takes asked; given 0');
-  expect(broken('          Discharging;\n        } else if', '          Discharge;\n        } else if')).toContainEqual('Battery has no state Discharge; it has Standby, Discharging, Charging, Balancing, Empty, Full');
+  expect(broken('follow(asked);\n    on Balance', 'follow();\n    on Balance')).toContainEqual('follow takes asked; given 0');
+  expect(broken('        Discharging;\n      } else if', '        Discharge;\n      } else if')).toContainEqual('Battery has no state Discharge; it has Standby, Discharging, Charging, Balancing, Empty, Full');
 });
 
 test('a person stops the arm in any state: it stays where it has got to, with the part in the gripper, and the warehouse hears nothing of it', () => {
@@ -249,8 +249,8 @@ test('a device that stands in the system says what it knows, and is checked like
   // The camera knows parts only by their codes.
   expect(knows((s) => s.replace('knows: Cameras, id Part, id Spot;', 'knows: Cameras, id Spot;'))).toEqual(['QrCamera: must know id Part: QrCamera.part, PartArrived, Cameras speaks of it (PartArrived)']);
   expect(knows((s) => s.replace('    knows: Floor, Arms;\n    // How far', '    knows: Arms;\n    // How far'))).toEqual(['RobotArm: must know Floor: in Picking(spot), in Placing(spot), in Releasing(spot)', 'RobotArm: must know id Spot: Pick, Place, Release, Arms speaks of it (Pick, Place, Release)']);
-  // One that is still in a knowledge block is known by whoever knows the block.
-  expect(knows((s) => s.replace('    message Aborted { reason: Reason; }\n  }', '    message Aborted { reason: Reason; }\n    device Gauge { knows: Floor; }\n  }'))).toEqual(['Gauge: knows what it knows, and is in knowledge Arms: a device that says what it knows stands in the system, beside the modules']);
+  // A device in a knowledge block is an error.
+  expect(() => knows((s) => s.replace('    message Aborted { reason: Reason; }\n  }', '    message Aborted { reason: Reason; }\n    device Gauge;\n  }'))).toThrow('a device is a party, like a module: declare it in the system');
 });
 
 test("an entity declared in a module is the module's own: others know it by id, and one that uses it whole is a border to judge", () => {

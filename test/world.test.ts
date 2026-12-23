@@ -10,19 +10,23 @@ const system = (more = '') => `system X {
   world Weather { state sun: MW = 0; }
   world Wear;
   knowledge Site {
-    device Panels {
-      peak: MW;
-      // As much as the sun gives, at most the peak.
-      power: MW = min(peak, Weather.sun);
-    }
-    device Battery {
-      state canGive: MW = 3;
-      on PartBreaks(left) => breakPart(left);
-      action breakPart(left: MW) { canGive = left; }
-    }
     entity Reading { power: MW; }
     message PartBreaks { left: MW; }
     message SunReading { power: MW; }
+  }
+
+  device Panels {
+    knows: Site;
+    peak: MW;
+    // As much as the sun gives, at most the peak.
+    power: MW = min(peak, Weather.sun);
+  }
+
+  device Battery {
+    knows: Site;
+    state canGive: MW = 3;
+    on PartBreaks(left) => breakPart(left);
+    action breakPart(left: MW) { canGive = left; }
   }
   module Controller { knows: Site; writes: Reading; }
   ${more}

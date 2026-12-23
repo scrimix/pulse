@@ -168,8 +168,8 @@ describe('views for any model', () => {
 
     test('the knowledge table says how much each module has to know', () => {
       const html = knowledgeTable(runModel('furniture/scenarios/cabinet-is-shipped.pulse'));
-      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d) of 9<br>/g)];
-      expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 6], ['Warehouse', 5], ['Machining', 7], ['Shipping', 3]]);
+      const loads = [...html.matchAll(/<th title="[^"]*">(\w+)<div class="load">(.*?)<\/div><small>knows (\d+) of (\d+)<br>/g)];
+      expect(loads.map((m) => [m[1], Number(m[3])])).toEqual([['SetCatalog', 2], ['Palletization', 6], ['Warehouse', 5], ['Machining', 8], ['Shipping', 4]]);
       expect(loads.every((m) => m[2].split('class="on"').length - 1 === Number(m[3]))).toBe(true);
     });
 
@@ -289,8 +289,8 @@ test('the help and the README name the same elements of the language', () => {
 
 test('the examples in the help are valid Pulse', () => {
   const code = Object.fromEntries([...helpPage('Language').matchAll(/<th><i>(\w+)<\/i><\/th>.*?<code>(.*?)<\/code>/g)].map((m) => [m[1], plain(m[2]).replace('…', '')]));
-  const known = ['entity', 'lifecycle', 'message', 'device'].map((k) => code[k]).join('\n');
-  expect(() => parseSystem(`system X { ${code.knowledge} knowledge K { ${known} } ${code.module} ${code.constraint} }`)).not.toThrow();
+  const known = ['entity', 'lifecycle', 'message'].map((k) => code[k]).join('\n');
+  expect(() => parseSystem(`system X { ${code.knowledge} knowledge K { ${known} } ${code.device} ${code.module} ${code.constraint} }`)).not.toThrow();
   const [lines, stories] = [...helpPage('Data flow').matchAll(/<pre>([^]*?)<\/pre>/g)].map((m) => plain(m[1]));
   expect(() => parseScenarios(`scenarios for "../x.pulse" { ${code.scenario} scenario S { run until 1h; ${stories} ${code.story.replace('{', '{ ' + lines)} } }`)).not.toThrow();
 });

@@ -46,81 +46,6 @@ system FurnitureLine {
   knowledge Moving {
     knows: PlantStop;
 
-    // What is put on its entry rides to the end and waits there.
-    device Conveyor {
-      path: Path;
-      speed: cm / s;
-      // The belt that goes on from here, if there is one.
-      next: Node?;
-      node entry at first(path);
-      node end at last(path);
-
-      in Empty {
-        until exists m in Entity where m.location == entry {}
-        Carrying;
-      }
-
-      in Carrying {
-        forall m in Entity where m.location == entry:
-          move m to end along path over pathLength(path) / speed;
-        wait pathLength(path) / speed;
-        Arrived(end);
-      }
-
-      // What it carried waits at its end, until it is taken or let pass on to the next belt.
-      in Arrived(node: Node) {
-        on Release() => {
-          forall m in Entity where m.location == end: m.location = next;
-          Empty;
-        }
-        until not exists m in Entity where m.location == end {}
-        Empty;
-      }
-    }
-    // Takes whatever lies at one place to another, even if that is nothing.
-    device Arm carries Entity at tool {
-      base: Point;
-      reach: cm;
-      cycle: Duration;
-      state tool: Point = base;
-
-      in Ready {
-        on Transfer(from, to) => Transferring(from, to);
-      }
-
-      in Transferring(from: Location, to: Location) {
-        move tool to point(from) over cycle / 3;
-        forall m in Entity where m.location == from: m.location = self;
-        move tool to point(to) over cycle / 3;
-        forall m in Entity where m.location == self: m.location = to;
-        TransferDone(from, to);
-      }
-
-      // It has put the thing down, and goes back.
-      in TransferDone(from: Location, to: Location) {
-        move tool to base over cycle / 3;
-        Ready;
-      }
-
-      // It stopped where it is, with what it holds.
-      in Failed {
-        on Repair() => Ready;
-      }
-
-      action fail() { Failed; }
-    }
-    // Moves things like a robot, but no module tells it to; the shelves notice what it does.
-    device Operator {
-      action takeAway(from: Location) {
-        forall m in Entity where m.location == from: m.location = none;
-      }
-      action swap(one: Location, other: Location) {
-        forall m in Entity where m.location == one: move m to other over 10s;
-        forall m in Entity where m.location == other: move m to one over 10s;
-        wait 10s;
-      }
-    }
-
     // Take what lies at one place to the other.
     message Transfer { from: Location; to: Location; }
     message Release;
@@ -132,6 +57,86 @@ system FurnitureLine {
     // By an operator: where, but not which part.
     message PartLifted { from: Location; }
     message PartPut { to: Location; }
+  }
+
+  // What is put on its entry rides to the end and waits there.
+  device Conveyor {
+    knows: Moving;
+    path: Path;
+    speed: cm / s;
+    // The belt that goes on from here, if there is one.
+    next: Node?;
+    node entry at first(path);
+    node end at last(path);
+
+    in Empty {
+      until exists m in Entity where m.location == entry {}
+      Carrying;
+    }
+
+    in Carrying {
+      forall m in Entity where m.location == entry:
+        move m to end along path over pathLength(path) / speed;
+      wait pathLength(path) / speed;
+      Arrived(end);
+    }
+
+    // What it carried waits at its end, until it is taken or let pass on to the next belt.
+    in Arrived(node: Node) {
+      on Release() => {
+        forall m in Entity where m.location == end: m.location = next;
+        Empty;
+      }
+      until not exists m in Entity where m.location == end {}
+      Empty;
+    }
+  }
+
+  // Takes whatever lies at one place to another, even if that is nothing.
+  device Arm carries Entity at tool {
+    knows: Moving, PlantStop;
+    base: Point;
+    reach: cm;
+    cycle: Duration;
+    state tool: Point = base;
+
+    in Ready {
+      on Transfer(from, to) => Transferring(from, to);
+    }
+
+    in Transferring(from: Location, to: Location) {
+      move tool to point(from) over cycle / 3;
+      forall m in Entity where m.location == from: m.location = self;
+      move tool to point(to) over cycle / 3;
+      forall m in Entity where m.location == self: m.location = to;
+      TransferDone(from, to);
+    }
+
+    // It has put the thing down, and goes back.
+    in TransferDone(from: Location, to: Location) {
+      move tool to base over cycle / 3;
+      Ready;
+    }
+
+    // It stopped where it is, with what it holds.
+    in Failed {
+      on Repair() => Ready;
+    }
+
+    action fail() { Failed; }
+  }
+
+  // Moves things like a robot, but no module tells it to; the shelves notice what it does.
+  device Operator {
+    knows: Moving, PlantStop;
+    action takeAway(from: Location) {
+      forall m in Entity where m.location == from: m.location = none;
+    }
+    action swap(one: Location, other: Location) {
+      forall m in Entity where m.location == one: move m to other over 10s;
+      forall m in Entity where m.location == other: move m to one over 10s;
+      wait 10s;
+    }
   }
 
   // Which part is in which slot, and who asked for it.
@@ -164,68 +169,7 @@ system FurnitureLine {
 
   // Machines that mill a layout into a part on its way through.
   knowledge Milling {
-    knows: Parts, Plant, Storage, id Cargo;
-
-    device CncLine {
-      path: Path;
-      speed: cm / s;
-      setup: Duration;
-      // Where the next part waits.
-      infeed: Node;
-      state expects: id Article? = none;
-      state program: Layout? = none;
-      node end at last(path);
-
-      in Idle {
-        on Load(article, code) => SettingUp(article, code);
-      }
-
-      // For one part. Without code the program is missing or broken.
-      in SettingUp(article: id Article, code: Layout?) {
-        wait setup;
-        expects = article;
-        program = code;
-        Loaded;
-      }
-
-      // It takes the next part in by itself, once it is empty.
-      in Loaded {
-        until exists p in Part where p.location == infeed and count(
-          m in Entity where m.location in self
-        ) == 0 {}
-        TakenIn(infeed);
-      }
-
-      // It has taken a part in, and mills it.
-      in TakenIn(from: Node) {
-        let part = first(map(p in Part where p.location == infeed: p));
-        move part to end along path over pathLength(path) / speed;
-        // The wrong part, or no good program: it passes through as it is.
-        part.milled = if part.article == expects then program else none;
-        if part.milled != none then { Milled(end); } else { JobFailed(end); }
-      }
-
-      in Milled(at: Node) {
-        on Load(article, code) => SettingUp(article, code);
-      }
-
-      in JobFailed(at: Node) {
-        on Load(article, code) => SettingUp(article, code);
-      }
-    }
-
-    // One part of a cargo, asked from the warehouse; a split does not change which cargo asked.
-    entity PartRequest {
-      cargo: id Cargo;
-      article: id Article;
-      part: id Part?;
-      side: PlantSide;
-      status: lifecycle;
-    }
-    lifecycle PartRequest {
-      Asked -> Reserved on PartReserved;
-      Reserved -> Started on Deliver;
-    }
+    knows: Parts;
 
     // Mill the next part that comes in as this article, with this program.
     message Load { article: id Article; code: Layout?; }
@@ -233,6 +177,55 @@ system FurnitureLine {
     message Milled { at: Node; }
     // The part is wrong, or the program is missing or broken.
     message JobFailed { at: Node; }
+  }
+
+  device CncLine {
+    knows: Milling, Parts;
+    path: Path;
+    speed: cm / s;
+    setup: Duration;
+    // Where the next part waits.
+    infeed: Node;
+    state expects: id Article? = none;
+    state program: Layout? = none;
+    node end at last(path);
+
+    in Idle {
+      on Load(article, code) => SettingUp(article, code);
+    }
+
+    // For one part. Without code the program is missing or broken.
+    in SettingUp(article: id Article, code: Layout?) {
+      wait setup;
+      expects = article;
+      program = code;
+      Loaded;
+    }
+
+    // It takes the next part in by itself, once it is empty.
+    in Loaded {
+      until exists p in Part where p.location == infeed and count(
+        m in Entity where m.location in self
+      ) == 0 {}
+      TakenIn(infeed);
+    }
+
+    // It has taken a part in, and mills it.
+    in TakenIn(from: Node) {
+      let part = first(map(p in Part where p.location == infeed: p));
+      move part to end along path over pathLength(path) / speed;
+      // The wrong part, or no good program: it passes through as it is.
+      part.milled = if part.article == expects then program else none;
+      if part.milled != none then { Milled(end); } else { JobFailed(end); }
+    }
+
+    in Milled(at: Node) {
+      on Load(article, code) => SettingUp(article, code);
+    }
+
+    in JobFailed(at: Node) {
+      on Load(article, code) => SettingUp(article, code);
+    }
   }
 
   // When a machine fails everything stands still, until an operator says it is safe.
@@ -281,85 +274,8 @@ system FurnitureLine {
 
   // Shields under stacks, and stacks on their way out.
   knowledge Dispatch {
-    knows: Packing;
-
-    // One cargo on its way out: on which stack, and how far it is.
-    entity Shipment {
-      cargo: id Cargo;
-      stack: id Stack;
-      zone: id PalletizationZone;
-      status: lifecycle;
-    }
-    lifecycle Shipment {
-      Planned -> ShieldLaid on Shifted;
-      ShieldLaid -> Stacked on CargoStacked;
-      Stacked -> OnChariot on Shifted;
-    }
     node ShieldZone holds many;
     node RailStop;
-
-    // Lifts a shield and carries it along its rail.
-    device Gantry carries Entity at carriage {
-      rail: Path;
-      speed: cm / s;
-      liftTime: Duration;
-      state carriage: Point;
-      // 0 up, 1 down.
-      state lift: Number = 0;
-
-      in Idle {
-        on Carry(from, to) => Carrying(from, to);
-      }
-
-      in Carrying(from: Location, to: Location) {
-        move carriage to point(from) over distance(carriage, point(from)) / speed;
-        move lift to 1 over liftTime;
-        forall m in Entity where m.location == from: m.location = self;
-        move lift to 0 over liftTime;
-        move carriage to point(to) over distance(carriage, point(to)) / speed;
-        move lift to 1 over liftTime;
-        forall m in Entity where m.location == self: m.location = to;
-        move lift to 0 over liftTime;
-        Carried(from, to);
-      }
-
-      // Where it put the thing down, until it is told the next.
-      in Carried(from: Location, to: Location) {
-        on Carry(from, to) => Carrying(from, to);
-      }
-    }
-    // Drives along the stacks, and pushes or pulls what is on its deck.
-    device Chariot {
-      speed: cm / s;
-      deckReach: cm;
-      deckTime: Duration;
-      state stop: RailStop? = none;
-      state pos: Point;
-      node deck at pos;
-
-      in StoppedAt {
-        on Drive(to) => Driving(to);
-        on Shift(from, to) => Shifting(from, to);
-      }
-
-      in Driving(to: id RailStop) {
-        stop = none;
-        move pos to point(to) over distance(pos, point(to)) / speed;
-        stop = to;
-        StoppedAt;
-      }
-
-      in Shifting(from: Location, to: Location) {
-        forall m in Entity where m.location == from: move m to to over deckTime;
-        wait deckTime;
-        Shifted(from, to);
-      }
-
-      in Shifted(from: Location, to: Location) {
-        on Drive(to) => Driving(to);
-        on Shift(from, to) => Shifting(from, to);
-      }
-    }
 
     message Carry { from: Location; to: Location; }
     message Drive { to: id RailStop; }
@@ -368,6 +284,72 @@ system FurnitureLine {
     message Carried { from: Location; to: Location; }
     message StoppedAt { stop: id RailStop; }
     message Shifted { from: Location; to: Location; }
+  }
+
+  // Lifts a shield and carries it along its rail.
+  device Gantry carries Entity at carriage {
+    knows: Dispatch;
+    rail: Path;
+    speed: cm / s;
+    liftTime: Duration;
+    state carriage: Point;
+    // 0 up, 1 down.
+    state lift: Number = 0;
+
+    in Idle {
+      on Carry(from, to) => Carrying(from, to);
+    }
+
+    in Carrying(from: Location, to: Location) {
+      move carriage to point(from) over distance(carriage, point(from)) / speed;
+      move lift to 1 over liftTime;
+      forall m in Entity where m.location == from: m.location = self;
+      move lift to 0 over liftTime;
+      move carriage to point(to) over distance(carriage, point(to)) / speed;
+      move lift to 1 over liftTime;
+      forall m in Entity where m.location == self: m.location = to;
+      move lift to 0 over liftTime;
+      Carried(from, to);
+    }
+
+    // Where it put the thing down, until it is told the next.
+    in Carried(from: Location, to: Location) {
+      on Carry(from, to) => Carrying(from, to);
+    }
+  }
+
+  // Drives along the stacks, and pushes or pulls what is on its deck.
+  device Chariot {
+    knows: Dispatch, id RailStop;
+    speed: cm / s;
+    deckReach: cm;
+    deckTime: Duration;
+    state stop: RailStop? = none;
+    state pos: Point;
+    node deck at pos;
+
+    in StoppedAt {
+      on Drive(to) => Driving(to);
+      on Shift(from, to) => Shifting(from, to);
+    }
+
+    in Driving(to: id RailStop) {
+      stop = none;
+      move pos to point(to) over distance(pos, point(to)) / speed;
+      stop = to;
+      StoppedAt;
+    }
+
+    in Shifting(from: Location, to: Location) {
+      forall m in Entity where m.location == from: move m to to over deckTime;
+      wait deckTime;
+      Shifted(from, to);
+    }
+
+    in Shifted(from: Location, to: Location) {
+      on Drive(to) => Driving(to);
+      on Shift(from, to) => Shifting(from, to);
+    }
   }
 
   // ------------------------------------------------------------------ who knows it, and whose data it is
@@ -405,6 +387,19 @@ system FurnitureLine {
     receives: MillParts, PartReserved, StartMilling, Arrived, TakenIn, Milled, JobFailed,
       CargoSplit, DeviceFailed, PlantRestarted;
     sends: RequestPart, PartsAreIn, Deliver, Load, PartMilled, PartFailed, PartComesBack;
+
+    // One part of a cargo, asked from the warehouse; a split does not change which cargo asked.
+    entity PartRequest {
+      cargo: id Cargo;
+      article: id Article;
+      part: id Part?;
+      side: PlantSide;
+      status: lifecycle;
+    }
+    lifecycle PartRequest {
+      Asked -> Reserved on PartReserved;
+      Reserved -> Started on Deliver;
+    }
   }
 
   // Lays a shield for each cargo when its stacking starts, and drives it out.
@@ -413,6 +408,19 @@ system FurnitureLine {
     writes: Shipment;
     receives: ShipCargo, Carried, StoppedAt, Shifted, CargoStacked, DeviceFailed, PlantRestarted;
     sends: Carry, Drive, Shift, ShieldInPlace;
+
+    // One cargo on its way out: on which stack, and how far it is.
+    entity Shipment {
+      cargo: id Cargo;
+      stack: id Stack;
+      zone: id PalletizationZone;
+      status: lifecycle;
+    }
+    lifecycle Shipment {
+      Planned -> ShieldLaid on Shifted;
+      ShieldLaid -> Stacked on CargoStacked;
+      Stacked -> OnChariot on Shifted;
+    }
   }
 
   // ------------------------------------------------------------------ what must hold, most important first

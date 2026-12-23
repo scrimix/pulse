@@ -10,15 +10,17 @@ const system = (battery: string, more = '') => `system X {
   unit MW;
   unit MWh = MW * h;
   knowledge Site {
-    device Battery {
-      state charge: MWh;
-      state power: MW = 0;
-      state wanted: MW = 0;
-      ${battery}
-    }
     entity Plan { power: MW; }
     message Setpoint { power: MW; }
     message Empty;
+  }
+
+  device Battery {
+    knows: Site;
+    state charge: MWh;
+    state power: MW = 0;
+    state wanted: MW = 0;
+    ${battery}
   }
   module Controller { knows: Site; writes: Plan; }
   ${more}

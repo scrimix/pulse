@@ -204,7 +204,7 @@ describe('stories that wait for a device', () => {
   });
 
   test('a sensor that is silent: the story waits, and what follows it never starts', () => {
-    const silent = shipped((s) => s.replace('move tool to base over cycle / 3;\n        Ready;', 'move tool to base over cycle / 3;\n        if exists m in Entity where m.location == from then { Ready; }'));
+    const silent = shipped((s) => s.replace('move tool to base over cycle / 3;\n      Ready;', 'move tool to base over cycle / 3;\n      if exists m in Entity where m.location == from then { Ready; }'));
     expect(silent.stuck.map((x) => [x.story, x.held])).toEqual(expect.arrayContaining([['Store[Left01]', expect.arrayContaining(['StartCargo', 'LayShield', 'MillLeft', 'StackLeft', 'MillRight', 'MillTop', 'Ship'])]]));
     expect(silent.hops.some((h) => h.thing === 'Shield01')).toBe(false);
   });
@@ -217,7 +217,7 @@ describe('stories that wait for a device', () => {
   test('what a device does unasked is `does`, with no receiver; a message has one', () => {
     const staticProblems = (from: string, to: string) => byHand('PartIsGone', (s) => s.replace(from, to)).model.problems.map((f) => f.detail);
     expect(staticProblems('Olaf does takeAway(R2S1)', 'Warehouse does takeAway(R2S1)')).toEqual(['takeAway is an action of Operator; Warehouse is not one', 'sends takeAway, which its definition does not list']);
-    expect(() => byHand('PartIsGone', (s) => s.replace('device Operator', 'entity Operator'))).toThrow('only a device has actions');
+    expect(() => byHand('PartIsGone', (s) => s.replace('device Operator {\n    knows: Moving, PlantStop;', 'entity Operator {'))).toThrow('only a device has actions');
     expect(staticProblems('Olaf does takeAway(R2S1)', 'Olaf -> takeAway(R2S1)')).toContain('takeAway is an action that Olaf does by itself: Olaf does takeAway(R2S1)');
     expect(staticProblems('Olaf -> PartLifted(R2S1) -> Warehouse', 'Olaf does PartLifted(R2S1)')).toContain('PartLifted is a message, not an action: tell somebody (Olaf -> PartLifted(…) -> Whom)');
     expect(() => byHand('PartIsGone', (s) => s.replace('Olaf does takeAway(R2S1)', 'Olaf does takeAway(R2S1) -> Warehouse'))).toThrow('Olaf does it by itself, and nobody is told');

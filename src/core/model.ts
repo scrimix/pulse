@@ -1233,8 +1233,7 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
     if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) report(module.name, `${verb} ${name}, which its definition does not list`);
   }
   // A device that stands in the system, beside the modules, says what it knows, and is checked alike.
-  for (const kind of model.kinds.values()) if (kind.tag === 'device' && kind.knows && domainOf(model, kind.name, 'names')) report(kind.name, `knows what it knows, and is in knowledge ${domainOf(model, kind.name, 'names')}: a device that says what it knows stands in the system, beside the modules`);
-  for (const kind of model.kinds.values()) if (kind.tag === 'device' && !domainOf(model, kind.name, 'names')) {
+  for (const kind of model.kinds.values()) if (kind.tag === 'device') {
     reportMustKnow(model, kind.name, kind.knows ?? []);
   }
   for (const module of model.modules.values()) reportMustKnow(model, module.name, module.knows);

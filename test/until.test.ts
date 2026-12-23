@@ -10,14 +10,16 @@ const system = (battery: string, more = '') => `system X {
   unit MW;
   unit MWh = MW * h;
   knowledge Site {
-    device Battery {
-      state power: MW = 0;
-      state setpoint: MW = 0;
-      ${battery}
-      on Setpoint(asked) => hold(asked);
-    }
     entity Plan { power: MW; }
     message Setpoint { power: MW; }
+  }
+
+  device Battery {
+    knows: Site;
+    state power: MW = 0;
+    state setpoint: MW = 0;
+    ${battery}
+    on Setpoint(asked) => hold(asked);
   }
   module Controller { knows: Site; writes: Plan; }
   ${more}
@@ -143,14 +145,12 @@ test('what reads time is worked out in small steps the trace does not show', () 
         unit MWh = MW * h;
         // The sun comes up: 4 MW more each hour.
         world Sky { sun: MW = 4 MW * (now() - 0:00) / 1h; }
-        knowledge Site {
-          device Panels {
-            peak: MW;
-            power: MW = min(peak, Sky.sun);
-            state produced: MWh = 0;
-            in Producing {
-              loop { produced += power * dt; }
-            }
+        device Panels {
+          peak: MW;
+          power: MW = min(peak, Sky.sun);
+          state produced: MWh = 0;
+          in Producing {
+            loop { produced += power * dt; }
           }
         }
       }`,

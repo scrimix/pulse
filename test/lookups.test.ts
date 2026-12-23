@@ -9,13 +9,14 @@ const system = `system X {
   unit MWh;
   type Minute = Interval every 1min;
   knowledge Sites {
-    device Battery { state charge: MWh; }
     entity Site { battery: Battery; }
     entity Telemetry[site: id Site, minute: Minute] { charge: MWh; }
     message Reading { charge: MWh; }
     message Count { n: Number; }
     message Charge { charge: MWh; }
   }
+
+  device Battery { knows: Sites; state charge: MWh; }
   module Monitor[site: id Site] { knows: Sites; writes: Telemetry; }
   module Dispatch { knows: Sites; }
 }`;

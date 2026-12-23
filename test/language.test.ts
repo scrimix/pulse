@@ -15,7 +15,7 @@ const staticProblems = (from: string | RegExp, to: string) => furniture('cabinet
 describe('Pulse language', () => {
   test('parses the furniture line: system, layout and scenarios', () => {
     expect([...model.modules.keys()]).toEqual(['SetCatalog', 'Palletization', 'Warehouse', 'Machining', 'Shipping']);
-    expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Plant', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch']);
+    expect([...model.domains.keys()]).toEqual(['Parts', 'FurnitureSets', 'Plant', 'Moving', 'Storage', 'Milling', 'PlantStop', 'Packing', 'Dispatch', 'Machining', 'Shipping']);
     expect(model.modules.get('Warehouse')).toMatchObject({ knows: ['Parts', 'Plant', 'Moving', 'Storage', 'PlantStop', 'id PartRequest'], writes: ['StoredPart'], reads: [] });
     expect(model.modules.get('Warehouse')!.receives).toEqual(['RequestPart', 'PartIn', 'TransferDone', 'Ready', 'Arrived', 'Deliver']);
     expect(model.problems).toEqual([]);

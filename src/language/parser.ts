@@ -295,7 +295,8 @@ class Parser {
         while (!this.isP('}')) {
           if (this.isW('world')) this.fail('a world is nobody\'s knowledge: declare it in the system, outside the knowledge blocks');
           if (this.isW('object')) this.fail('an object is the world\'s, not knowledge: declare it in the system, outside the knowledge blocks');
-          if (!['entity', 'device', 'node', 'type', 'enum', 'unit', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, nodes, types, units, messages, lifecycles and constraints, not ${this.describe()}`);
+          if (this.isW('device')) this.fail('a device is a party, like a module: declare it in the system, outside the knowledge blocks, and say what it knows (device Arm { knows: Arms; … })');
+          if (!['entity', 'device', 'node', 'type', 'enum', 'unit', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, nodes, types, units, messages, lifecycles and constraints, not ${this.describe()}`);
           body.push(this.decl());
         }
         this.punct('}');

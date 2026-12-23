@@ -89,7 +89,7 @@ describe('what is wrong with a key', () => {
     expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'count(x in Command[c.battery, 1, 2]) > 0'))).toContain('Command[c.battery, 1, 2]: the key of Command is battery, slot; given 3 values');
     expect(errors(none, (s) => s.replace('Command[c.battery, c.slot - 1] != none', 'Command[c, c.slot] != none'))).toContain('Command[c, c.slot]: Command.battery is a Battery; c is a Command');
     expect(() => play('', (s) => s.replace('power: MW;\n    }', 'power: MW; slot: Number;\n    }'))).toThrow(/slot is already in the key of Command/);
-    expect(() => play('', (s) => s.replace('  module Planner', '  knowledge K { device D[a: Number]; }\n  module Planner'))).toThrow(/only an entity has a key/);
+    expect(() => play('', (s) => s.replace('  module Planner', '  device D[a: Number];\n  module Planner'))).toThrow(/only an entity has a key/);
   });
 });
 

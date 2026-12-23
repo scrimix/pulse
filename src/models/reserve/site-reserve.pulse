@@ -12,53 +12,55 @@ system SiteReserve {
 
   // What stands at a site.
   knowledge Sites {
-    device Battery {
-      capacity: MWh;
-      // Below it the cells wear out; it stops there by itself.
-      lowest: MWh;
-      rated: MW;
-      // How fast its power can change.
-      ramp: MW / s;
-      state charge: MWh in lowest..capacity;
-      // What it was last told to give.
-      state setpoint: MW = 0;
-      state power: MW = 0;
-
-      // Whatever it is doing.
-      on Setpoint(asked) => setpoint = asked;
-
-      in Running {
-        until charge <= lowest and power > 0 MW {
-          let target = clamp(setpoint, -rated, rated);
-          power += clamp(target - power, -ramp * dt, ramp * dt);
-          charge -= power * dt;
-        }
-        Stopping;
-      }
-
-      // At its lowest charge its power goes down as fast as it can.
-      in Stopping {
-        until power <= 0 MW {
-          power += clamp(0 MW - power, -ramp * dt, ramp * dt);
-          charge -= power * dt;
-        }
-        power = 0 MW;
-        Empty;
-      }
-
-      // It only charges.
-      in Empty {
-        on Setpoint(asked) => {
-          setpoint = asked;
-          if asked < 0 MW then { Running; }
-        }
-      }
-    }
     entity Site { battery: Battery; }
 
     message Reading { charge: MWh; power: MW; }
     // What the battery is to give until it is told otherwise.
     message Setpoint { power: MW; }
+  }
+
+  device Battery {
+    knows: Sites;
+    capacity: MWh;
+    // Below it the cells wear out; it stops there by itself.
+    lowest: MWh;
+    rated: MW;
+    // How fast its power can change.
+    ramp: MW / s;
+    state charge: MWh in lowest..capacity;
+    // What it was last told to give.
+    state setpoint: MW = 0;
+    state power: MW = 0;
+
+    // Whatever it is doing.
+    on Setpoint(asked) => setpoint = asked;
+
+    in Running {
+      until charge <= lowest and power > 0 MW {
+        let target = clamp(setpoint, -rated, rated);
+        power += clamp(target - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      Stopping;
+    }
+
+    // At its lowest charge its power goes down as fast as it can.
+    in Stopping {
+      until power <= 0 MW {
+        power += clamp(0 MW - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      power = 0 MW;
+      Empty;
+    }
+
+    // It only charges.
+    in Empty {
+      on Setpoint(asked) => {
+        setpoint = asked;
+        if asked < 0 MW then { Running; }
+      }
+    }
   }
 
   // What the balancer calls for, and what it is told came.

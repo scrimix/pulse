@@ -213,54 +213,6 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     // The box in the courier's hands, and later behind a door.
     entity Parcel;
     enum Light { Off, On }
-    // One for the whole locker.
-    device Screen {
-      state map: id Box? = none;
-      in Ready {
-        on Scan(parcel) =&gt; ParcelScanned(parcel);
-        on EnterCode(code) =&gt; CodeEntered(code);
-      }
-      // Until the service says what to show.
-      in ParcelScanned(parcel: id Parcel) {
-        on ShowOnMap(box) =&gt; {
-          map = box;
-          Ready;
-        }
-      }
-      in CodeEntered(code: Number) {
-        on ShowOnMap(box) =&gt; {
-          map = box;
-          Ready;
-        }
-        on SayWrongCode() =&gt; {
-          map = none;
-          Ready;
-        }
-      }
-    }
-    device Box {
-      state inside: id Parcel? = none;
-      // Lit while its door is open.
-      light: Light = if mode == DoorClosed then Off else On;
-      in DoorClosed {
-        // The door opens a little by itself.
-        on PopOpen() =&gt; Ajar;
-      }
-      in Ajar {
-        on PullOpen() =&gt; Open;
-        on PullTooHard() =&gt; BouncingBack;
-      }
-      in Open {
-        on PutIn(parcel) =&gt; inside = parcel;
-        on TakeOut() =&gt; inside = none;
-        on PushShut() =&gt; DoorClosed;
-      }
-      // The door bounces back and locks.
-      in BouncingBack {
-        wait 1s;
-        DoorClosed;
-      }
-    }
     message Scan { parcel: id Parcel; }
     message EnterCode { code: Number; }
     message ShowOnMap { box: id Box; }
@@ -274,6 +226,58 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     message ParcelScanned { parcel: id Parcel; }
     message CodeEntered { code: Number; }
     message DoorClosed;
+  }
+
+  // One for the whole locker.
+  device Screen {
+    knows: Lockers;
+    state map: id Box? = none;
+    in Ready {
+      on Scan(parcel) =&gt; ParcelScanned(parcel);
+      on EnterCode(code) =&gt; CodeEntered(code);
+    }
+    // Until the service says what to show.
+    in ParcelScanned(parcel: id Parcel) {
+      on ShowOnMap(box) =&gt; {
+        map = box;
+        Ready;
+      }
+    }
+    in CodeEntered(code: Number) {
+      on ShowOnMap(box) =&gt; {
+        map = box;
+        Ready;
+      }
+      on SayWrongCode() =&gt; {
+        map = none;
+        Ready;
+      }
+    }
+  }
+
+  device Box {
+    knows: Lockers;
+    state inside: id Parcel? = none;
+    // Lit while its door is open.
+    light: Light = if mode == DoorClosed then Off else On;
+    in DoorClosed {
+      // The door opens a little by itself.
+      on PopOpen() =&gt; Ajar;
+    }
+    in Ajar {
+      on PullOpen() =&gt; Open;
+      on PullTooHard() =&gt; BouncingBack;
+    }
+    in Open {
+      on PutIn(parcel) =&gt; inside = parcel;
+      on TakeOut() =&gt; inside = none;
+      on PushShut() =&gt; DoorClosed;
+    }
+    // The door bounces back and locks.
+    in BouncingBack {
+      wait 1s;
+      DoorClosed;
+    }
   }
   knowledge Deliveries {
     knows: id Parcel, id Box;

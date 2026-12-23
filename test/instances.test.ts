@@ -10,12 +10,6 @@ const system = `system X {
   unit MWh = MW * h;
   type Minute = Interval every 1min;
   knowledge Sites {
-    device Battery {
-      state charge: MWh;
-      state power: MW = 0;
-      on Setpoint(asked) => hold(asked);
-      action hold(p: MW) { power = p; }
-    }
     entity Site { battery: Battery; }
     entity Telemetry[site: id Site, minute: Minute] { charge: MWh; }
     entity Activation { site: id Site; power: MW; }
@@ -23,6 +17,14 @@ const system = `system X {
     message Activate { activation: Activation; }
     message Setpoint { power: MW; }
     message Charge { charge: MWh; }
+  }
+
+  device Battery {
+    knows: Sites;
+    state charge: MWh;
+    state power: MW = 0;
+    on Setpoint(asked) => hold(asked);
+    action hold(p: MW) { power = p; }
   }
   module Monitor[site: id Site] { knows: Sites; writes: Telemetry; }
   module Dispatch { knows: Sites; writes: Activation; }

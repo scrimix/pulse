@@ -27,61 +27,6 @@ system BatteryTrading {
   // What stands in the park, what it can do, and the one cable it shares.
   knowledge Park {
     knows: Metering;
-
-    device Battery {
-      capacity: MWh;
-      // The most it can give or take.
-      rated: MW;
-      // How fast its power can change.
-      ramp: MW / s;
-      // What is left in it.
-      state charge: MWh in 0 MWh..capacity;
-      // The most it can give now; less when a part is broken.
-      state canGive: MW;
-      // What it was last told to give; below zero it charges.
-      state setpoint: MW = 0;
-      // Out of the battery; below zero it is charging.
-      state power: MW = 0;
-
-      // Whatever it is doing.
-      on Setpoint(asked) => setpoint = asked;
-      on PartBreaks(left) => {
-        canGive = left;
-        power = min(power, left);
-      }
-
-      // Its power goes toward the setpoint as fast as it can, as far as it can, until it is empty or full.
-      in Running {
-        until (charge <= 0 MWh and power > 0 MW) or (charge >= capacity and power < 0 MW) {
-          let target = clamp(setpoint, -rated, canGive);
-          power += clamp(target - power, -ramp * dt, ramp * dt);
-          charge -= power * dt;
-        }
-        power = 0 MW;
-        if charge <= 0 MWh then { Empty; } else { Full; }
-      }
-
-      // It only charges.
-      in Empty {
-        on Setpoint(asked) => {
-          setpoint = asked;
-          if asked < 0 MW then { Running; }
-        }
-      }
-
-      // It only gives.
-      in Full {
-        on Setpoint(asked) => {
-          setpoint = asked;
-          if asked > 0 MW then { Running; }
-        }
-      }
-    }
-    device SolarPark {
-      peak: MW;
-      // As much as the sun gives, at most its peak.
-      power: MW = min(peak, Weather.sun);
-    }
     // The contract allows less than both could give together.
     entity Connection {
       battery: Battery;
@@ -92,16 +37,6 @@ system BatteryTrading {
       schedule: Schedule?;
       // What the schedule leaves to the battery; the cable's limit comes first.
       fromBattery: MW = min(limit, schedule.output) - sun;
-    }
-    // Counts what goes out through the connection.
-    device Meter {
-      connection: Connection;
-      // The count when it was put up.
-      installed: MWh;
-      state register: MWh = installed;
-      in Counting {
-        loop { register += (connection.solar.power + connection.battery.power) * dt; }
-      }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.
     entity Schedule {
@@ -125,6 +60,76 @@ system BatteryTrading {
     message PartBreaks { left: MW; }
     // What the battery is to give until it is told otherwise; below zero it charges.
     message Setpoint { power: MW; }
+  }
+
+  device Battery {
+    knows: Park;
+    capacity: MWh;
+    // The most it can give or take.
+    rated: MW;
+    // How fast its power can change.
+    ramp: MW / s;
+    // What is left in it.
+    state charge: MWh in 0 MWh..capacity;
+    // The most it can give now; less when a part is broken.
+    state canGive: MW;
+    // What it was last told to give; below zero it charges.
+    state setpoint: MW = 0;
+    // Out of the battery; below zero it is charging.
+    state power: MW = 0;
+
+    // Whatever it is doing.
+    on Setpoint(asked) => setpoint = asked;
+    on PartBreaks(left) => {
+      canGive = left;
+      power = min(power, left);
+    }
+
+    // Its power goes toward the setpoint as fast as it can, as far as it can, until it is empty or full.
+    in Running {
+      until (charge <= 0 MWh and power > 0 MW) or (charge >= capacity and power < 0 MW) {
+        let target = clamp(setpoint, -rated, canGive);
+        power += clamp(target - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      power = 0 MW;
+      if charge <= 0 MWh then { Empty; } else { Full; }
+    }
+
+    // It only charges.
+    in Empty {
+      on Setpoint(asked) => {
+        setpoint = asked;
+        if asked < 0 MW then { Running; }
+      }
+    }
+
+    // It only gives.
+    in Full {
+      on Setpoint(asked) => {
+        setpoint = asked;
+        if asked > 0 MW then { Running; }
+      }
+    }
+  }
+
+  device SolarPark {
+    knows: Park;
+    peak: MW;
+    // As much as the sun gives, at most its peak.
+    power: MW = min(peak, Weather.sun);
+  }
+
+  // Counts what goes out through the connection.
+  device Meter {
+    knows: Park, Metering;
+    connection: Connection;
+    // The count when it was put up.
+    installed: MWh;
+    state register: MWh = installed;
+    in Counting {
+      loop { register += (connection.solar.power + connection.battery.power) * dt; }
+    }
   }
 
   // How much the sun is expected to give; each forecast is better than the last.
