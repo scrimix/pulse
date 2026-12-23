@@ -1,0 +1,35 @@
+// An evening at the factory: from 17:00 the battery gives what the grid connection cannot.
+scenarios for "../site-battery.pulse" {
+  // At 18:30 the second shift's ovens are off, and 1 MW is enough; at 20:00 the peak is over.
+  scenario TheBatteryLastsTheEvening {
+    run from 17:00 until 20:30;
+    Battery Battery1 { capacity: 6; lowest: 0.6; rated: 3; ramp: 0.2; charge: 5.4; }
+
+    story Evening at 17:00 {
+      SiteController -> Setpoint(2) -> Battery1
+      Battery1 does Discharging
+      Battery1 -> Standby -> SiteController
+    }
+    story OvensOff at 18:30 {
+      SiteController -> Setpoint(1) -> Battery1
+    }
+    story PeakEnds at 20:00 {
+      SiteController -> Setpoint(0) -> Battery1
+    }
+  }
+
+  // The ovens stay on: at 2 MW the battery is down to its lowest charge before the peak is over.
+  scenario TheBatteryRunsOut {
+    run from 17:00 until 20:30;
+    Battery Battery1 { capacity: 6; lowest: 0.6; rated: 3; ramp: 0.2; charge: 5.4; }
+
+    story Evening at 17:00 {
+      SiteController -> Setpoint(2) -> Battery1
+      Battery1 does Discharging
+      Battery1 -> Empty -> SiteController
+    }
+    story PeakEnds at 20:00 {
+      SiteController -> Setpoint(0) -> Battery1
+    }
+  }
+}

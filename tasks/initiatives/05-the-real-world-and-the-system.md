@@ -1,36 +1,56 @@
 # 05 The real world and the system
 
-**Goal.** Model how the real world behaves, and how it meets the system being designed. Devices are given: the system sends them messages, they say what they measured, and their modes say how they change between messages. What nobody in the design decides (the sun, the grid's frequency, wear) acts on its own.
+**Goal.** Model how the real world behaves, and how it meets the system being designed. A device is in a state, which says what it does there and which messages it takes there. The story says what it waits for (`Arm1 does Picking`) and what the device says, which is the state it is in (`Arm1 -> Holding -> Warehouse`). What nobody in the design decides (the sun, wear) acts on its own.
 
-**Why.** Modelling a battery at a site that the grid balancer calls for reserve: the command named its battery by hand and looked like a function call; the battery ran a loop every second and still could not hold a setpoint without an `until` that the real command does not carry; the sun had nobody to come from.
+**Why.** Devices were written four ways that did not fit together: actions started by `on`, modes and transitions for how values change, `emit` for what a device says, and flags (`failed`, `orders`) for the state machine nobody wrote. Each message was written twice, in the `emit` and in the story. A battery that went from Discharging to Empty was hard to see, and a story that did not expect it heard nothing.
 
-**Status.** 🔨 since 2026-12-22. The plan as first agreed is in [the archive](../archive/sprint-05-devices-and-instances.md) (old ids S5.x). Decisions are in `docs/design.md`.
+**Status.** 🔨 since 2026-12-22. Rewritten 2026-12-23, when states replaced the earlier tasks (modes and transitions, `emit` designed again, devices as modes instead of flags). Their text is in git, before this rewrite. The decisions are in `docs/design.md`. The plan as first agreed is in [the archive](../archive/sprint-05-devices-and-instances.md) (old ids S5.x).
 
 ## Tasks
 
-### 👀 5.1 How devices behave: messages, modes and transitions
-A device is told messages and answers with an action (`on Setpoint(power) => hold(power)`). Its modes say how its values change over time (`mode Running every dt { charge -= power * dt; }`), and its transitions when it moves to another mode (`transition Running -> Empty when charge <= 0 MWh`); the run finds that moment and shows it as one row. The energy battery, meter and panels work this way.
-- Why: a command was written like a function call; the battery was a loop that ran every second, so the trace had a row for each second, and its state between messages was only as exact as that second.
-- Decided: a controller is like a PLC: given, it is a device; built by the designers, it is a module, and stories play it. Either way it tells a device something in a story line (a given one `emit`s it).
+### 👀 5.1 A device's states
+`in Picking(at: Spot) { … }` holds the steps a device does in a state, and `on Place(at) => Placing(at);` what it does with a message there. A step that names a state goes into it. `until charge <= lowest { charge -= power * dt; }` goes on until the condition holds; an `action` is a named block of steps that states call. A story waits with `Arm1 does Picking`. A device says the state it is in, and the run checks that. A device that goes into a state by itself, with no story waiting for it, is reported.
+- Why: see the initiative. Tried on an arm (`src/models/arm-cell`) and a battery (`src/models/site-battery`).
+- Open:
+  - a device whose message is none of its states (a light barrier that sees a part);
+  - a person or a machine that does something unasked (`Olaf does takeAway(R2S1)` before, a gripper that fails);
+  - the first state's steps at the start of the run;
+  - the floor drawing of such an arm.
 
 <details><summary>Steps</summary>
 
-- ✅ commands as messages, `on` (S5.2); `let` and `if` steps, no behaviour in modules (S5.3); a device says only what a story waits for (S5.5); `run from` (S5.4)
-- ✅ modes and transitions (S5.19); the energy model on them (S5.9)
-- ✅ no `every` on devices, an error with a hint; the meter's readings are only the story's (the run is the same, the reading comes first at its moment)
-- ✅ what a device's action reads is checked like anybody's, also after a `wait`; where a thing is, is physical, and a device or a person sees it; nothing else of a record (a PLC is told a part's size in a message)
-- ❌ fold a loop's rounds in the trace (S5.8): modes fixed the flooding
-- ✅ who besides a story tells a device something: nobody; a controller is a device when given, a module when built (the designer, 2026-12-22)
-- 👀 `Olaf does takeAway(R2S1)`: a person or a machine does one of its actions unasked (people do things without saying anything; a gripper fails); the arrow form read like a message (the designer)
-- ⬜ the skill's language reference on devices as they are now: `on`, modes and transitions, the world, `does`; it still shows devices before them, so a modeller using the skill writes forms that are errors now
-- ⬜ the energy model's readings as they work: the devices say them, and a monitor collects them, asks for them and adds them up; until then the modes and transitions (the run in steps) are not settled
+- ✅ collected every place a device emits, and what the story line adds there: only the furniture line emits, and its values are written twice
+- ✅ tried cutting all emits from the furniture line: each device line came a second after the command, and every scenario broke
+- ✅ thought about links as in an event library: the designer said a scenario is not a run time
+- ✅ research: how PackML describes failure states, and how others write scenarios of devices ([report](../../research/Device%20failures%20in%20scenario%20models.md))
+- ❌ the device's transitions, with the story saying which is reported (`WarehouseRobot1 Placing -> Homing: TransferDone(R1S2) -> Warehouse`; the designer, 2026-12-22): replaced by states
+- 👀 the arm: Home, Picking, Holding, Placing, Aborted, GoingHome; a part too heavy aborts it in Picking; no flags (the designer, 2026-12-23)
+- 👀 the battery: Standby, Discharging, Charging, Empty, Full; an `on` that changes a value in its state, and the step that lasts `until`
+- 👀 a state the device goes into by itself, with no story waiting for it, is a status change that does not fit (the designer: the problem was always to see Discharging become Empty)
+- 👀 the battery with a ramp and the frequency: `until c { … }` (math per dt, then an `if`), `action` as a named block called by states (`run(setpoint)`, its value a formula), `on … => { … }`, an `on` of the device that holds in every state (general limits), naming the state it is in keeps it; a third scenario where a plant trips
+- ✅ following the frequency is the battery's own; the controller only sets its limits and asks it to balance (the designer, 2026-12-23)
 
 </details>
 
-### 🔨 5.2 The world
-`world Weather { state sun: MW = 0; }` stands for what happens outside the design and is decided by nobody in it. Devices read its state, and it tells a device something (`Wear -> PartBreaks(1) -> Bess`). It has no knowledge and is left out of the knowledge report; a party that acts on what it was told, like the grid balancer, is a module.
-- Why: the sun, the frequency and wear had nobody to come from; the ways left were a module standing for the world, which would count as knowing everything, or a message without a sender.
-- Open: the sun is changed by a story step by step, while it is a curve over the day, and a world cannot have modes; the player does not show a world as a sender.
+### 💤 5.2 Every model on states, and the old forms out
+The energy model, the reserve model and the furniture line move to states, and then `mode`, `transition`, `action`, `emit` and the `on` outside a state are removed.
+- Why: two ways of writing a device are one too many, and the old ones are where the flags and the double messages came from.
+- Open: what a device's readings are, now that it says its state (`ChargeReading` in the energy model).
+- Waits for the designer's review of 5.1.
+
+<details><summary>Steps</summary>
+
+- ⬜ the reserve battery, which goes from Running through Stopping to Empty today
+- ⬜ the energy model's battery, meter and panels; its readings as they work: the devices say them, a monitor collects them
+- ⬜ the furniture line: robots, belts, the CNC and Olaf; its sensors wait for 5.4
+- ⬜ the old forms out, with an error that says what to write instead
+
+</details>
+
+### 🔨 5.3 The world
+`world Weather { state sun: MW = 0; }` stands for what happens outside the design and is decided by nobody in it. Devices read its state, and it tells a device something (`Wear -> PartBreaks(1) -> Bess`). It has no knowledge and is left out of the knowledge report. A party that acts on what it was told, like the grid balancer, is a module.
+- Why: the sun, the frequency and wear had nobody to come from. A module standing for the world would count as knowing everything, and a message without a sender says nothing.
+- Open: the sun is changed by a story step by step, while it is a curve over the day; the player does not show a world as a sender.
 
 <details><summary>Steps</summary>
 
@@ -40,62 +60,44 @@ A device is told messages and answers with an action (`on Setpoint(power) => hol
 
 </details>
 
-### ⬜ 5.3 Sensors, machines and robots on the furniture line
-Written down, not modelled yet (the designer: hard to model, not full attention yet).
-- Why: the line's robots and belts are commanded by calls with fixed cycle times, and its sensors are rules of nodes. A sensor sits at a position and sees physical activity; it is not a node, and the system maps sensors to nodes. Its condition is about any part (`$p`), not its own state. A machine's events (a cycle done, an alarm) come from its own modes, unlike a sensor's. Robots have Home, Picking, Placing and error states: what makes one fail, what resets it, what happens to what it held. `move … over 20s` against a speed.
+### ⬜ 5.4 Sensors and failures on the furniture line
+A sensor sits at a position and sees what physically happens there. It is not a node, and the system maps sensors to nodes. A device fails in only two ways (the designer): it detects it by itself (a collision sensor feels a part already on the slot, a drive's fault signal), or a person stops it. The cause of a burnt motor is told by the world (`Wear -> MotorBurns() -> WarehouseRobot1`).
+- Why: the line's sensors are rules of nodes today, and its failures are flags set by actions. A constraint judges the run and never changes what happens, so a failure cannot start from a broken constraint.
+- Open: what a sensor says when it sees a part, which is not its state (5.1); an abort while placing, with the part in the gripper; who resets a device, and who hears of it.
 
 <details><summary>Steps</summary>
 
 - ⬜ write the gaps down with the designer
-- ⬜ commands to robots and belts as messages; `when … do` in devices and nodes (S5.10)
+- ⬜ one sensor and one failure on the line, on states
 
 </details>
 
-### ⬜ 5.4 A guideline: how to design devices and the real world
+### ⬜ 5.5 A guideline: how to design devices and the real world
 What a modeller needs to know to describe devices and the world well, in the skill's guidelines (`references/design.md`) and the help's design guidelines.
-- Why: the skill says only "classify by function", "what can it really do and notice, and how long does it take?" and "a record of the physical world is always a copy". The sessions on the battery taught more, and none of it is written down for a modeller: what is given and what is designed; continuous change as a mode and a change of mode as a named transition with a `when`; a state like Empty as a mode, not a comment; a device that goes toward its setpoint at the rate it can; the run moving by messages and transitions, not by ticks; a party that acts on what it was told is a module, not the world; a sensor is physical, not a node.
-- Open: it needs a look and a thought with the designer before it is written; some of it waits for 5.3.
+- Why: the skill says only "classify by function" and "what can it really do and notice, and how long does it take?". The sessions on the battery and the arm taught more, and none of it is written down for a modeller:
+  - what is given and what is designed;
+  - a device's states, named by what it is doing, and the one it says;
+  - a step that lasts until something holds, instead of ticks;
+  - a party that acts on what it was told is a module, not the world;
+  - a sensor is physical, not a node.
+- Open: it needs a look with the designer before it is written.
 
 <details><summary>Steps</summary>
 
-- ⬜ gather the lessons from the energy model's `history.md`, `docs/design.md` and the sessions, with the mistakes that taught them
-- ⬜ go through them with the designer: which are general, which only the battery's
-- ⬜ write them in the skill and the help (wording agreed first), short, in the designer's points
+- ⬜ gather the lessons from the models' `history.md`, `docs/design.md` and the sessions, with the mistakes that taught them
+- ⬜ go through them with the designer: which are general, which are only the battery's
+- ⬜ write them in the skill and the help, short, in the designer's points (wording agreed first)
 
 </details>
 
-### 💤 5.5 What a device says: `emit` designed again
-A device's message is written twice: in its action (`emit PartLifted(from: from);`) and in the story (`Olaf -> PartLifted(R2S1) -> Warehouse`), with its values in both.
-- Why: the designer (2026-12-22): it is duplicated and easy to forget, and the emit is not timing: the message is right there in the action. The decision behind it (2026-12-14: messages only in story lines, an `emit` says only when a line happens) is wrong. Forgetting one side is not caught well: an emit with no line is reported only when it runs; a line with no emit is reported only if the device emits something else (`Arm never says Ready`), and a device that emits nothing (all of the energy model's) is just told by the story, without waiting.
-- Open: everything; to be designed with the designer before anything is built. Waits for nothing.
+### 💤 5.6 States in the README, the help and the skill
+The language reference in the skill, the help's language page and the README, with states instead of modes, transitions, actions and `emit`.
+- Why: a modeller using the skill writes the old forms, which will be errors after 5.2.
+- Waits for the designer's review of 5.1.
 
 <details><summary>Steps</summary>
 
-- ✅ collect every place a device emits, in the models and tests, and what the story line adds there
-  - Only the furniture line emits: 17 emits, about 140 story lines. The energy model has no emit: its 11 device lines (`BigBattery -> ChargeReading`, `Panels -> SunReading`, `CableMeter -> MeterReading`) come when the story says. The tests have 4.
-  - Who is told is only in the line: the same `Arrived` from a conveyor goes to Warehouse (`rackFeed12`) or to Machining (`upperFeed`); `DeviceFailed` and `PlantRestarted` go to four modules.
-  - The values are written twice and matched by value: `emit TransferDone(from: from, to: to)` and `WarehouseRobot1 -> TransferDone(StoredPart[Left01].slot, upperFeed.entry) -> Warehouse`, where the command said `believedAt`.
-  - Emits come from three places: an action after it moved something (`TransferDone`, `Carried`, `StoppedAt`), a `when` on a node or a device (`PartIn` at the Source, `Arrived` at a belt's end, `TakenIn`), and an action done unasked (`Olaf does swap` emits four messages, written again as four lines).
-  - One action, several messages, in different stories: the CNC's `when` emits `TakenIn` (story FeedLeft) and `Milled` or `JobFailed` (story MillLeft), and a rule picks which by the part.
-- ✅ tried: all emits cut from a copy of the furniture line. Each device line is then told a second after the line before it: `WarehouseRobot1 -> TransferDone(…)` comes 1s after the `Transfer`, while the arm takes 13s. The warehouse marks the part Stored while it is still at the infeed (drift), sends the robot its next order while it is busy (`OneOrderAtATime` broken in five devices), and two parts end up on one belt. Clean runs before, all four scenarios broken after.
-- ✅ thought about: links as in a Qt-like event library (`link(event, queue, method)`, the sender only emits). The designer: links describe relations between objects at run time, and a scenario is not a run time.
-- ✅ research: how PackML describes failure states, and how others write scenarios of devices and what they say to each other, failures included ([report](../../research/Device%20failures%20in%20scenario%20models.md))
-- ❓ the design, with the designer. A candidate (the designer, 2026-12-22): the device describes its modes and transitions with their timing, and the story says which transition is reported, with what, to whom: `WarehouseRobot1 Placing -> Homing: TransferDone(R1S2) -> Warehouse`. The message is written once, and the transition is the when; a line without a transition (`BigBattery -> ChargeReading`) is sent when the story gets there. Open: the values (the device keeps `from` and `to` as state, not as an action's arguments), which time the transition is meant when it happens again, a transition nobody reports.
-- Postponed (the designer, 2026-12-22): the energy model needs none of it; it waits on 6.2.
-
-</details>
-
-### 💤 5.6 Devices as modes and transitions, not actions with flags
-The furniture line's devices keep their state machines in actions and flags: the arm has `state failed: Bool` set by `fail()` and cleared by `repair()`, the CNC `loaded` set at the end of `load()` after `wait setup`, the chariot `stop = none` while it drives, and every device counts `orders` to say it is busy. Modes and transitions name these (`mode Failed; transition Working -> Failed when …`), and the battery already uses them.
-- Why: the designer (2026-12-22): the models use actions where transitions belong.
-- Open: whether a timed action (`move … over`, `wait`) stays, or its phases become modes; what starts a transition a person or wear causes (`WarehouseRobot1 does fail()`); whether a device says something on a transition, which touches 5.5; scenes are a third way to write a set of steps, next to actions and modes. Waits for nothing.
-- The robots have these modes: home, picking, moving, placing, going home, and failure states, perhaps one on the PLC's side (the designer). Any mode can go into a failure, which is a special kind; PackML has several kinds (held, suspended, stopped, aborted).
-- Postponed with 5.5 (the designer, 2026-12-22).
-- Failures (the designer, 2026-12-22): a robot fails also outside the transitions it expects, like a part put on a slot that is not empty because of a communication bug. A gripper that feels a part slip is an expected transition; the failure is still needed for what nobody's sensor expects. A device goes into a failure only in one of two ways (the designer): it detects it by itself, or a person stops it. The arm that puts a part on an occupied slot crashes because its collision sensor feels the part already there, which is where a thing is, which a device sees; a burnt motor is the drive's own fault signal, its cause told by the world (`Wear -> MotorBurns() -> WarehouseRobot1`). So a failure is a transition on what the device senses or is told, and a constraint stays a judge. Rejected: a story that starts when a constraint breaks (the designer: a constraint is about the run, not part of the scenario, and never changes what happens).
-
-<details><summary>Steps</summary>
-
-- ✅ research: how PackML describes failure states, and how others write scenarios of devices and what they say to each other, failures included ([report](../../research/Device%20failures%20in%20scenario%20models.md))
-- ❓ the design, with the designer
+- ⬜ the skill's language reference on devices
+- ⬜ the help's language and runtime pages, and the README
 
 </details>

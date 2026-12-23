@@ -8,7 +8,7 @@ import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, ModeChange, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, partyOf, refersTo, type Model,
+  fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, takes, itemFor, keySource, moduleItems, partyOf, refersTo, type Model,
   splitNamed, writtenAt,
 } from './model.ts';
 import {
@@ -230,12 +230,19 @@ interface Env {
   vars: Map<string, Value>;
   /** What the `let` names stand for, to work them out again at an earlier moment. */
   lets?: Map<string, { value: Expr; env: Env }>;
+  /** What an action was given, as formulas: worked out again at each moment of an `until` (`run(setpoint)`). */
+  formulas?: Map<string, { value: Expr; env: Env }>;
   self?: string;
   /** A value in a scenario: its thing's own fields are `self.items`, and a bare name is never one of them. */
   told?: boolean;
   /** Working out a formula over a copy: its fields are the copy's. */
   copy?: Copy;
   ctx?: Ctx;
+  /** Why the steps that follow are done: the condition of the `if` they are in, as it was. */
+  why?: string;
+  /** The message a device was told, and the module that told it: who started what it does. */
+  message?: string;
+  by?: string;
   /** Looking at a moment between two steps: what is calculated from what changes at a rate is worked out for it. */
   probe?: boolean;
   /** Working out a mode in small steps: everything calculated is worked out again from what it reads. */
@@ -336,8 +343,15 @@ class Runtime {
   private readonly named = new Set<string>();
   /** `party|entity.field` → the last value the party was told. */
   private readonly told = new Map<string, Value>();
+  /** Since when a device with states is in the one it is in, and why it went there. */
+  private readonly since = new Map<string, { time: number; why: string }>();
+  /** When a device was last in a state: `Arm1|Picking`. */
+  private readonly leftAt = new Map<string, number>();
   /** How often a device aborted: what it had started before does not go on. */
   private readonly aborted = new Map<string, number>();
+  /** A device in an `until` (`until charge <= lowest { charge -= power * dt; }`): its steps, and what comes after it. */
+  private readonly flowing = new Map<string, { step: Step & { s: 'until' }; env: Env; resume: () => void; seq: number }>();
+  private flowSeq = 0;
   private seq = 0;
   /** What a device said that no story has, once each. */
   private readonly unwritten = new Set<string>();
@@ -629,6 +643,23 @@ class Runtime {
         time += this.seconds(this.staticEval(line.over));
       }
       else if (line.l === 'new' || line.l === 'change') born.push(line);
+      else if (line.l === 'does') {
+        for (const thing of born) this.bear(thing, time, telling);
+        // Since the line before it: a device that was told to do it has begun at once.
+        const from = time - 1;
+        this.schedule(time, { kind: 'message', label: line.src, device: line.device }, () => {
+          const mode = this.state.get(line.device)?.fields.mode;
+          if (mode === line.state) telling.waiting = { since: this.now, event: this.views.length - 1 };
+          else {
+            if ((this.leftAt.get(`${line.device}|${line.state}`) ?? -Infinity) < from - 1e-9) {
+              this.knowledgeViolations.push({ module: line.device, rule: line.src, time: this.now, event: this.views.length - 1, problems: [`is not ${line.state}: it is ${show(mode ?? null)}${this.sinceText(line.device)}`] });
+            }
+            this.afterLine(telling, this.now);
+          }
+          return false;
+        });
+        return;
+      }
       else if (!isWaitedFor(this.model, line)) {
         this.tell(telling, line, born, time);
         born = [];
@@ -1059,6 +1090,12 @@ class Runtime {
       this.speaker = from;
       this.fresh = new WeakSet();
       if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.givenTo(def?.fields[k]?.type, value, undefined, quoted); });
+      // A device with states says the one it is in.
+      const sender = model.kinds.get(this.state.get(from)?.kind ?? '');
+      if (!said && !alone && sender?.states.has(type)) {
+        const mode = this.state.get(from)!.fields.mode;
+        if (mode !== type) problems.push(`says ${type}, but it is ${show(mode ?? null)}${this.sinceText(from)}`);
+      }
       this.doneHearing(line.src);
       // Who hears it keeps the copies it carries.
       if (!alone) for (const receiver of to) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item)) {
@@ -1092,7 +1129,7 @@ class Runtime {
         this.heard.set(from, known);
       }
       // A device that is told what to do says itself what was missing.
-      const commands = to.filter((receiver) => model.kinds.get(this.state.get(receiver)?.kind ?? '')?.handlers.has(type));
+      const commands = to.filter((receiver) => { const kind = model.kinds.get(this.state.get(receiver)?.kind ?? ''); return kind && takes(kind, type); });
       if (!said && !def?.actor && commands.length < to.length) line.values.forEach((value, k) => {
         const field = def?.fields[k];
         if (field && field.type.t !== 'optional' && value.k !== 'none' && value.k !== 'name' && (payload[field.name] ?? null) === null) problems.push(`says ${type} without ${field.name}: ${value.src} is none`);
@@ -1119,7 +1156,24 @@ class Runtime {
       if (def && !def.actor) for (const receiver of to) {
         if (!this.delivered.has(receiver)) this.delivered.set(receiver, new Set());
         this.delivered.get(receiver)!.add(type);
-        const handler = model.kinds.get(this.state.get(receiver)?.kind ?? '')?.handlers.get(type);
+        const told = model.kinds.get(this.state.get(receiver)?.kind ?? '');
+        // In a state, it does what that state says with the message, or nothing.
+        if (told?.states.size) {
+          const mode = this.state.get(receiver)!.fields.mode as string;
+          const handler = told.states.get(mode)?.handlers.find((h) => h.message === type) ?? told.handlers.get(type);
+          if (!handler) {
+            if (takes(told, type)) problems.push(`tells ${receiver} ${type} while it is ${mode}; nothing happens`);
+            continue;
+          }
+          const missing = def.fields.filter((f) => f.type.t !== 'optional' && (payload[f.name] ?? null) === null).map((f) => f.name);
+          if (missing.length) { problems.push(`tells ${receiver} ${type} without saying ${missing.join(', ')}; nothing happens`); continue; }
+          const vars = new Map(handler.params.map((param, k) => [param, payload[def.fields[k].name] ?? null] as [string, Value]));
+          const ctx: Ctx = { module: receiver, reads: [] };
+          this.exec(handler.body ?? [], 0, { ...this.live(vars, receiver), ctx, why: `told ${type}`, message: type, by: isModule(model, from) ? from : undefined }, () => {});
+          if (ctx.reads.length) this.checkKnowledge(`${receiver}: ${handler.src}`, ctx, []);
+          continue;
+        }
+        const handler = told?.handlers.get(type);
         if (!handler || handler.params.length !== def.fields.length || !model.kinds.get(this.state.get(receiver)!.kind)!.actions.has(handler.action)) continue;
         const missing = def.fields.filter((f) => f.type.t !== 'optional' && (payload[f.name] ?? null) === null).map((f) => f.name);
         if (missing.length) { problems.push(`tells ${receiver} ${type} without saying ${missing.join(', ')}; nothing happens`); continue; }
@@ -1547,13 +1601,15 @@ class Runtime {
    * to a microsecond and is a step of its own. Nobody writes these values: no write in the trace.
    */
   private flow(): void {
-    const moving: { id: string; body: Step[] }[] = [];
+    const moving: { id: string; body: Step[]; env?: Env }[] = [];
     for (const entity of this.state.values()) {
       const kind = this.model.kinds.get(entity.kind);
       const mode = kind?.modes.find((m) => m.name === entity.fields.mode);
+      const flowing = this.flowing.get(entity.id);
       if (mode?.body) moving.push({ id: entity.id, body: mode.body });
+      else if (flowing) moving.push({ id: entity.id, body: flowing.step.body, env: flowing.env });
     }
-    const key = moving.map((m) => `${m.id}:${this.state.get(m.id)!.fields.mode}`).join(' ');
+    const key = moving.map((m) => `${m.id}:${this.state.get(m.id)!.fields.mode}:${this.flowing.get(m.id)?.seq ?? ''}`).join(' ');
     const drawn = this.drawn;
     if (drawn && drawn.key === key && [...drawn.reads].every((read) => (this.writtenAt.get(read) ?? 0) <= drawn.at)) return;
     const gen = ++this.flowGen;
@@ -1569,7 +1625,7 @@ class Runtime {
       const state = new Map(this.state);
       const next: Values = new Map();
       for (const [id, fields] of from) { const copy = { ...fields }; next.set(id, copy); state.set(id, { ...this.state.get(id)!, fields: copy }); }
-      for (const m of moving) this.runMode(m.body, m.id, state, time, dt, new Map([['dt', this.amounts.duration(dt)]]));
+      for (const m of moving) this.runMode(m.body, m.id, state, time, dt, new Map([...(m.env ? this.formulasAt(m.env, time, state) : []), ['dt', this.amounts.duration(dt)]]));
       return next;
     };
     const numbers = (values: Values) => [...values].flatMap(([id, fields]) => Object.entries(fields).filter(([, v]) => baseOf(v) !== undefined).map(([f, v]) => [`${id}.${f}`, baseOf(v)!] as [string, number]));
@@ -1593,14 +1649,25 @@ class Runtime {
       }
       return { values: halves, error };
     };
-    const holdsAt = (values: Values, time: number) => {
+    type Coming = { id: string; label: string; run: () => boolean | void };
+    const holdsAt = (values: Values, time: number): Coming | undefined => {
       const state = new Map(this.state);
       for (const [id, fields] of values) state.set(id, { ...this.state.get(id)!, fields });
       for (const entity of state.values()) {
+        const id = entity.id;
+        const flowing = this.flowing.get(id);
+        if (flowing && this.truthy(this.eval(flowing.step.cond, { view: { index: this.views.length, time, state }, prev: state, vars: this.formulasAt(flowing.env, time, state), self: id, probe: true, fresh: true }))) {
+          return { id, label: `${id}: ${flowing.step.cond.src}`, run: () => {
+            if (this.flowing.get(id) !== flowing) return false;
+            this.flowing.delete(id);
+            this.current!.label = `${id}: ${this.asIs(flowing.step.cond, this.live(this.formulasAt(flowing.env, this.now, this.state), id, flowing.env.ctx))}`;
+            flowing.resume();
+          } };
+        }
         const kind = this.model.kinds.get(entity.kind);
         if (!kind?.transitions.length) continue;
-        const move = kind.transitions.find((t) => t.from.includes(String(entity.fields.mode)) && this.truthy(this.eval(t.when, { view: { index: this.views.length, time, state }, prev: state, vars: this.heardBy(t, new Set()), self: entity.id, probe: true, fresh: true })));
-        if (move) return { id: entity.id, move };
+        const move = kind.transitions.find((t) => t.from.includes(String(entity.fields.mode)) && this.truthy(this.eval(t.when, { view: { index: this.views.length, time, state }, prev: state, vars: this.heardBy(t, new Set()), self: id, probe: true, fresh: true })));
+        if (move) return { id, label: `${id}: ${entity.fields.mode} -> ${move.to}`, run: () => this.change(id, move) };
       }
       return undefined;
     };
@@ -1610,7 +1677,7 @@ class Runtime {
     const times = [this.now];
     const tracks = new Map<string, number[]>(numbers(start).map(([k, v]) => [k, [v]]));
     let [t, values, dt] = [this.now, start, this.until - this.now];
-    let found: { at: number; id: string; move: ModeChange } | undefined;
+    let found: ({ at: number } & Coming) | undefined;
     try {
       const already = holdsAt(values, t);
       while (t < this.until - 1e-9) {
@@ -1652,9 +1719,18 @@ class Runtime {
     }
     this.drawn = { key, reads: reading.reads, at: this.writeCount };
     if (found) {
-      const { id, move } = found;
-      this.schedule(found.at, { kind: 'transition', label: `${id}: ${this.state.get(id)!.fields.mode} -> ${move.to}`, device: id, cause: this.current?.index }, () => gen === this.flowGen && this.change(id, move), true);
+      const { id, label, run } = found;
+      this.schedule(found.at, { kind: 'transition', label, device: id, cause: this.current?.index }, () => gen === this.flowGen && run(), true);
     }
+  }
+
+  /** The names of an `until`'s steps at a moment of it: what an action was given is worked out again there. */
+  private formulasAt(env: Env, time: number, state: State): Map<string, Value> {
+    const vars = new Map(env.vars);
+    for (const [name, given] of env.formulas ?? []) {
+      vars.set(name, this.eval(given.value, { ...given.env, vars: this.formulasAt(given.env, time, state), view: { index: this.views.length, time, state }, prev: state, probe: true, fresh: true }));
+    }
+    return vars;
   }
 
   /** A mode's steps over dt, on values that nobody else sees yet. */
@@ -1866,9 +1942,37 @@ class Runtime {
           break;
         }
         case 'if': {
-          const branch = this.truthy(this.eval(step.cond, live)) ? step.then : step.else;
+          const yes = this.truthy(this.eval(step.cond, live));
+          const branch = yes ? step.then : step.else;
           const after = env;
-          this.exec(branch, 0, env, () => this.exec(steps, i + 1, after, done));
+          const why = `${yes ? '' : 'not '}${this.asIs(step.cond, live)}`;
+          // After a message, what it was told and the condition; else the condition.
+          this.exec(branch, 0, { ...env, why: env.message && env.why ? `${env.why}, ${why}` : why }, () => this.exec(steps, i + 1, after, done));
+          return;
+        }
+        case 'until': {
+          // Its steps are done every dt between the steps of the run, until the condition holds; then the next step is done.
+          if (!env.self || this.truthy(this.eval(step.cond, live))) break;
+          const self = env.self;
+          this.flowing.set(self, { step, env, seq: ++this.flowSeq, resume: () => this.exec(steps, i + 1, { ...env, why: this.asIs(step.cond, this.live(this.formulasAt(env, this.now, this.state), self, env.ctx)) }, done) });
+          return;
+        }
+        case 'call': {
+          // What it is given stays a formula: `run(setpoint)` follows a new setpoint.
+          const action = env.self ? this.model.kinds.get(this.state.get(env.self)!.kind)?.actions.get(step.action) : undefined;
+          if (!action) break;
+          const vars = new Map(env.vars);
+          const formulas = new Map(env.formulas);
+          action.params.forEach((param, k) => {
+            vars.set(param.name, this.amounts.fit(this.eval(step.args[k], live), known(this.model, param.type), `${action.name}(${param.name})`));
+            formulas.set(param.name, { value: step.args[k], env });
+          });
+          this.exec(action.body, 0, { ...env, vars, formulas }, () => this.exec(steps, i + 1, env, done));
+          return;
+        }
+        case 'go': {
+          // What it was doing ends here: the steps after this one are not done.
+          if (env.self) this.enter(env.self, step.state, step.args.map((arg) => this.eval(arg, live)), env.why ?? step.src, env.by, env.message === undefined);
           return;
         }
         case 'emit': {
@@ -1950,6 +2054,7 @@ class Runtime {
   /** The device's actions end here, and whatever it was moving stays where it has got to. */
   private abort(device: string): void {
     this.aborted.set(device, (this.aborted.get(device) ?? 0) + 1);
+    this.flowing.delete(device);
     for (const entity of [...this.state.values()]) {
       const transit = entity.kind === 'Transit' && sameThing(entity.fields.device, ref(device));
       if (entity.id !== device && !transit) continue;
@@ -1960,6 +2065,70 @@ class Runtime {
     // The action that aborts is running too, and goes on.
     const [aborting, ...before] = this.actions.filter((a) => a.device === device && !a.end).reverse();
     for (const action of aborting ? before : []) action.end = { moment: this.current!.index, time: this.now };
+  }
+
+  /**
+   * The device goes into a state: what it did in the one before ends (what it moved stays where it has got to), a story that
+   * waits for it to stop doing that goes on, and it does the steps of the new one.
+   */
+  private enter(device: string, name: string, args: Value[], why: string, module?: string, byItself = false): void {
+    const entity = this.state.get(device)!;
+    const kind = this.model.kinds.get(entity.kind)!;
+    const state = kind.states.get(name);
+    // The checks before the run say that there is none.
+    if (!state) return;
+    const was = entity.fields.mode;
+    // Told to go where it is, it stays, and goes on with what it does there.
+    if (was === name) return;
+    this.abort(device);
+    for (const action of this.actions) if (action.device === device && !action.end) action.end = { moment: this.current!.index, time: this.now };
+    this.leftAt.set(`${device}|${show(was ?? null)}`, this.now);
+    this.write(device, 'mode', name);
+    this.since.set(device, { time: this.now, why });
+    // The trace says it on the row of what made it go there.
+    this.current!.label += ` · ${device} is ${name}`;
+    const vars = new Map<string, Value>();
+    state.params.forEach((param, k) => vars.set(param.name, this.amounts.fit(args[k] ?? null, known(this.model, param.type), `${name}(${param.name})`)));
+    const record: ActionRecord = {
+      id: this.actions.length, kind: kind.name, action: name, device, args: Object.fromEntries(vars), module,
+      start: { moment: this.current!.index, time: this.now },
+    };
+    this.actions.push(record);
+    const waiting = this.tellings.filter((telling) => {
+      const line = telling.story.lines[telling.next];
+      return telling.waiting && line?.l === 'does' && line.device === device && line.state === was;
+    });
+    // Nobody told it to: a story that does not wait for it does not know.
+    if (byItself && !waiting.length) this.transitions.push({
+      lifecycle: `${kind.name}.mode`, entity: device, from: was ?? null, to: name, time: this.now, event: this.current!.index,
+      problems: [`goes there by itself (${why}), and no story waits for it (${device} does ${show(was ?? null)})`],
+    });
+    for (const telling of waiting) this.afterLine(telling, this.now);
+    const ctx: Ctx = { module: device, reads: [] };
+    const judge = () => { if (ctx.reads.length) this.checkKnowledge(`${device}: in ${name}`, ctx, []); ctx.reads = []; };
+    this.exec(state.body, 0, { ...this.live(vars, device), ctx }, judge);
+    judge();
+  }
+
+  /** ` since 8:00:03: part.weight > payload (40 kg > 25 kg)`: since when a device is in its state, and why. */
+  private sinceText(device: string): string {
+    const since = this.since.get(device);
+    return since ? ` since ${clockText(since.time)}: ${since.why}` : '';
+  }
+
+  /** `part.weight > payload (40 kg > 25 kg)`: a condition, with the values it was worked out from. */
+  private asIs(cond: Expr, env: Env): string {
+    // Of `a or b`, the one that holds.
+    if (cond.k === 'binary' && cond.op === 'or') {
+      const side = [cond.left, cond.right].find((part) => this.truthy(this.eval(part, env)));
+      if (side) return this.asIs(side, env);
+    }
+    if (cond.k === 'binary' && cond.op === 'and') return `${this.asIs(cond.left, env)} and ${this.asIs(cond.right, env)}`;
+    if (cond.k === 'binary' && ['==', '!=', '<', '<=', '>', '>='].includes(cond.op)) {
+      const [left, right] = this.showBoth(cond.left, cond.right, env);
+      return `${cond.src} (${left} ${cond.op} ${right})`;
+    }
+    return cond.src;
   }
 
   private command(device: string, action: string, args: Value[], module?: string): void {
@@ -2693,6 +2862,12 @@ class Runtime {
         return this.amounts.length(v.slice(1).reduce<number>((sum, p, k) => sum + distance(v[k] as Point, p as Point), 0));
       }
       case 'first': { const v = arg(0); return Array.isArray(v) ? v[0] ?? null : null; }
+      case 'one': {
+        const v = arg(0);
+        if (!Array.isArray(v)) return null;
+        if (v.length > 1) throw new EvalError(`${args[0].src}: there are ${v.length}, not one`);
+        return v[0] ?? null;
+      }
       case 'last': { const v = arg(0); return Array.isArray(v) ? v[v.length - 1] ?? null : null; }
       case 'overlap': {
         const [a, b] = [arg(0), arg(1)];
@@ -2800,3 +2975,4 @@ export function fieldAt(run: Run, id: string, field: string, time: number, last 
   const value = viewAt(run, time, last).state.get(id)?.fields[field] ?? null;
   return isMotion(value) ? motionValue(value.motion, time) : value;
 }
+

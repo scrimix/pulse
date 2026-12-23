@@ -1,0 +1,15 @@
+// The floor of arm-cell.pulse: 1 floor unit = 1 cm.
+
+layout ArmCell {
+  map {
+    Spot Conveyor1 at (0, 0);
+    Spot R2S4 at (120, 40);
+  }
+
+  RobotArm Arm1 { home: (60, 20); payload: 25; stroke: 3s; }
+
+  diagram {
+    Warehouse at (30, 30);
+    Arm1 at (70, 30);
+  }
+}

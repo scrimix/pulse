@@ -1,0 +1,83 @@
+// One robot arm takes parts from a conveyor and puts them on rack slots; the warehouse tells it which.
+
+system ArmCell {
+  unit kg;
+  unit cm = Length;
+
+  // Parts, and the places where one can lie.
+  knowledge Storing {
+    // A conveyor section or a rack slot.
+    node Spot;
+    entity Part located { weight: kg; }
+  }
+
+  // What it takes to work with an arm: what you tell it, and what it tells you.
+  knowledge Arms {
+    knows: Storing;
+
+    enum Reason { nothingThere, tooHeavy }
+
+    // Told to the arm.
+    message Pick { at: id Spot; }
+    message Place { at: id Spot; }
+    message Reset;
+
+    // Said by the arm: the state it is in.
+    message Home;
+    message Holding;
+    message Aborted { reason: Reason; }
+
+    // A part can be on it, and is where its gripper is.
+    device RobotArm carries Part at gripper {
+      home: Point;
+      // The heaviest part its motors can lift.
+      payload: kg;
+      // How long one move of the gripper takes.
+      stroke: Duration;
+      state gripper: Point = home;
+      state reason: Reason? = none;
+
+      // At home, with nothing in the gripper.
+      in Home {
+        on Pick(at) => Picking(at);
+      }
+
+      in Picking(at: Spot) {
+        move gripper to point(at) over stroke;
+        let part = one(p in Part where p.location == at);
+        if part == none then { reason = nothingThere; Aborted; }
+        if part.weight > payload then { reason = tooHeavy; Aborted; }
+        part.location = self;
+        move gripper to home over stroke;
+        Holding;
+      }
+
+      // At home, with the part in the gripper.
+      in Holding {
+        on Place(at) => Placing(at);
+      }
+
+      in Placing(at: Spot) {
+        move gripper to point(at) over stroke;
+        let part = one(p in Part where p.location == self);
+        part.location = at;
+        move gripper to home over stroke;
+        Home;
+      }
+
+      // Stopped where it is, with what it holds.
+      in Aborted {
+        on Reset() => GoingHome;
+      }
+
+      in GoingHome {
+        move gripper to home over stroke;
+        reason = none;
+        Home;
+      }
+    }
+  }
+
+  // Decides which part goes where.
+  module Warehouse { knows: Storing, Arms; writes: Part; }
+}

@@ -86,7 +86,7 @@ const isName = (token: Tok | Part | undefined, text?: string): boolean =>
 const opens: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 const keywords = new Set([
   'and', 'or', 'not', 'in', 'is', 'of', 'where', 'at', 'to', 'over', 'along', 'when', 'on', 'after',
-  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'for', 'do', 'by', 'located', 'carries', 'outline', 'replica', 'emit', 'mode', 'transition',
+  'move', 'wait', 'abort', 'forall', 'exists', 'let', 'if', 'then', 'else', 'holds', 'from', 'every', 'for', 'do', 'by', 'located', 'carries', 'outline', 'replica', 'emit', 'mode', 'transition', 'until',
 ]);
 
 // ---------------------------------------------------------------- structure
@@ -168,7 +168,7 @@ class Structure {
   /** `A -> Message(…) -> B, C`: not a status transition (`A -> B on …`) or a map edge. */
   private atFlow(): boolean {
     const [a, arrow, b, next] = this.tokens.slice(this.i, this.i + 4);
-    if (isName(a) && isName(arrow, 'does') && isName(b) && isPunct(next, '(')) return true; // `Olaf does takeAway(R2S1)`
+    if (isName(a) && isName(arrow, 'does') && isName(b)) return true; // `Olaf does takeAway(R2S1)`, `Arm1 does Picking`
     const after = this.partyEnd(this.i);
     if (after === undefined || !isPunct(this.tokens[after], '->')) return false;
     const end = this.partyEnd(after + 1);

@@ -2,6 +2,7 @@
 // Nothing is passed on: who knows Orders does not know Products through it, and has to say so to use a product.
 
 import type { Decl, Expr, Step, SystemFile, TypeRef } from '../language/ast.ts';
+import { innerSteps } from '../language/ast.ts';
 import { contents, domainOf, idsIn, isKnowable, type Model } from './model.ts';
 
 type Block = Decl & { d: 'domain' };
@@ -48,8 +49,7 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
     visit(body, where);
     for (const step of body) {
       if (step.s === 'emit') uses(step.message, `${where} emits ${step.message}`);
-      if (step.s === 'forall') steps(step.body, where);
-      if (step.s === 'if') { steps(step.then, where); steps(step.else, where); }
+      steps(innerSteps(step), where);
     }
   };
   for (const decl of block.body) switch (decl.d) {
@@ -64,7 +64,15 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
       }
       for (const handler of decl.handlers ?? []) {
         uses(handler.message, `${decl.name} is told ${handler.message}`);
-        visit(handler.args, decl.name);
+        steps(handler.body ?? [], decl.name);
+      }
+      for (const state of decl.states ?? []) {
+        for (const param of state.params) type(param.type, `${decl.name}: ${state.src}.${param.name}`);
+        steps(state.body, `${decl.name}: ${state.src}`);
+        for (const handler of state.handlers) {
+          uses(handler.message, `${decl.name} is told ${handler.message}`);
+          steps(handler.body ?? [], decl.name);
+        }
       }
       for (const rule of decl.rules) {
         visit([rule.cond, rule.delay], decl.name);

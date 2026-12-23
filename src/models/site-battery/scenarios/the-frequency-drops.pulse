@@ -1,0 +1,26 @@
+// A morning when the factory's battery is offered to the grid for the frequency, and a large power plant elsewhere stops.
+scenarios for "../site-battery.pulse" {
+  // The frequency falls to 49.8 Hz in seconds, and comes back as the other reserves start; at 10:00 the controller takes the battery back.
+  scenario ThePlantTrips {
+    run from 9:00 until 10:05;
+    Battery Battery1 { capacity: 6; lowest: 0.6; rated: 3; ramp: 0.2; charge: 3; }
+
+    story Offered at 9:00 {
+      SiteController -> Limits(-2, 2) -> Battery1
+      SiteController -> Balance -> Battery1
+    }
+    story PlantTrips at 9:20 {
+      change Grid { frequency: 49.8; }
+    }
+    story OthersStart at 9:22 {
+      change Grid { frequency: 49.9; }
+    }
+    story Recovered at 9:35 {
+      change Grid { frequency: 50; }
+    }
+    story TakenBack at 10:00 {
+      SiteController -> Setpoint(0) -> Battery1
+      Battery1 -> Standby -> SiteController
+    }
+  }
+}

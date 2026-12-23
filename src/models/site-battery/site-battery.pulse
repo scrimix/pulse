@@ -1,0 +1,110 @@
+// One battery at a factory; the factory's controller runs it to cover the evening peak, when the factory takes more than its grid connection allows, and offers it to the grid for the frequency.
+
+system SiteBattery {
+  unit MW;
+  unit MWh = MW * h;
+  unit Hz;
+
+  // The grid's frequency: 50 Hz when what is used and what is made are equal.
+  world Grid { state frequency: Hz = 50; }
+
+  // What it takes to run a battery: what you tell it, and what it tells you.
+  knowledge Batteries {
+    // Told to the battery: what to give; below zero it charges.
+    message Setpoint { power: MW; }
+    // Told to the battery: the least and the most it may give from now on; below zero it takes.
+    message Limits { least: MW; most: MW; }
+    // Told to the battery: give and take with the frequency.
+    message Balance;
+
+    // Said by the battery: the state it is in.
+    message Standby;
+    message Empty;
+    message Full;
+
+    device Battery {
+      capacity: MWh;
+      // It stops giving here, to keep the cells healthy.
+      lowest: MWh;
+      // The most it gives or takes.
+      rated: MW;
+      // How fast its power can change.
+      ramp: MW / s;
+      state charge: MWh in 0 MWh..capacity;
+      state setpoint: MW = 0;
+      // Out of the battery; below zero it is charging.
+      state power: MW = 0;
+      // What it may give and take, as it was last told.
+      state least: MW = -rated;
+      state most: MW = rated;
+      // What the frequency asks of it: all of most at 0.2 Hz below 50 Hz, all of least at 0.2 Hz above.
+      balancing: MW =
+        let share = clamp((50 Hz - Grid.frequency) / 0.2 Hz, -1, 1) in
+        if share > 0 then share * most else -share * least;
+
+      // Its power goes toward the target as fast as it can change, until it is empty or full.
+      action run(target: MW) {
+        until (charge <= lowest and power > 0 MW) or (charge >= capacity and power < 0 MW) {
+          let wanted = clamp(target, max(least, -rated), min(most, rated));
+          power += clamp(wanted - power, -ramp * dt, ramp * dt);
+          charge -= power * dt;
+        }
+        power = 0 MW;
+        if charge <= lowest then { Empty; } else { Full; }
+      }
+
+      // Told a setpoint, it gives or takes it.
+      action follow(asked: MW) {
+        setpoint = asked;
+        if asked > 0 MW then {
+          Discharging;
+        } else if asked < 0 MW then {
+          Charging;
+        } else {
+          Standby;
+        }
+      }
+
+      // Whatever it is doing.
+      on Limits(low, high) => {
+        least = low;
+        most = high;
+      }
+
+      in Standby {
+        on Setpoint(asked) => follow(asked);
+        on Balance() => Balancing;
+        run(0 MW);
+      }
+
+      in Discharging {
+        on Setpoint(asked) => follow(asked);
+        run(setpoint);
+      }
+
+      in Charging {
+        on Setpoint(asked) => follow(asked);
+        run(setpoint);
+      }
+
+      // It gives and takes with the frequency, by itself, until it is told a setpoint.
+      in Balancing {
+        on Setpoint(asked) => follow(asked);
+        run(balancing);
+      }
+
+      // At its lowest charge: it only charges.
+      in Empty {
+        on Setpoint(asked) => if asked < 0 MW then { follow(asked); }
+      }
+
+      // Full: it only gives.
+      in Full {
+        on Setpoint(asked) => if asked > 0 MW then { follow(asked); }
+      }
+    }
+  }
+
+  // The factory's computer that runs the battery: it decides what the battery gives, from what the factory takes and what is offered to the grid.
+  module SiteController { knows: Batteries; }
+}

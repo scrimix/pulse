@@ -1,0 +1,7 @@
+layout SiteBattery {
+  // Where each module and device stands in the player: percent across, percent down.
+  diagram {
+    SiteController at (30, 30);
+    Battery1 at (70, 30);
+  }
+}

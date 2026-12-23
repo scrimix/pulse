@@ -1,0 +1,28 @@
+// The arm takes a part from the conveyor to a rack slot.
+scenarios for "../arm-cell.pulse" {
+  scenario PartIsStored {
+    run until 8:01;
+    Part P7 in Conveyor1 { weight: 12; }
+
+    story StorePart at 8:00 {
+      Warehouse -> Pick(at: Conveyor1) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Holding -> Warehouse
+      Warehouse -> Place(at: R2S4) -> Arm1
+      Arm1 does Placing
+      Arm1 -> Home -> Warehouse
+    }
+  }
+
+  // The part is heavier than the arm can lift: it stops at the conveyor.
+  scenario PartIsTooHeavy {
+    run until 8:01;
+    Part P7 in Conveyor1 { weight: 40; }
+
+    story StorePart at 8:00 {
+      Warehouse -> Pick(at: Conveyor1) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Aborted(reason: Arm1.reason) -> Warehouse
+    }
+  }
+}

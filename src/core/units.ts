@@ -393,6 +393,21 @@ class UnitCheck {
         const vars = new Map(action.params.map((param) => [param.name, this.declared(param.type)] as const));
         this.steps(action.body, { vars, self: kind.name });
       }
+      for (const handler of kind.handlers.values()) {
+        this.where = `${kind.name}: ${handler.src}`;
+        const fields = this.model.messages.get(handler.message)?.fields ?? [];
+        this.steps(handler.body ?? [], { vars: new Map(handler.params.map((param, k) => [param, fields[k] ? this.declared(fields[k].type) : undefined] as const)), self: kind.name });
+      }
+      for (const state of kind.states.values()) {
+        this.where = `${kind.name}: ${state.src}`;
+        const vars = new Map(state.params.map((param) => [param.name, this.declared(param.type)] as const));
+        this.steps(state.body, { vars, self: kind.name });
+        for (const handler of state.handlers) {
+          const fields = this.model.messages.get(handler.message)?.fields ?? [];
+          const told = new Map(handler.params.map((param, k) => [param, fields[k] ? this.declared(fields[k].type) : undefined] as const));
+          this.steps(handler.body ?? [], { vars: told, self: kind.name });
+        }
+      }
       for (const mode of kind.modes) if (mode.body) {
         this.where = `${kind.name}: ${mode.src}`;
         this.steps(mode.body, { vars: new Map([['dt', { quantity: duration }]]), self: kind.name });
@@ -494,6 +509,17 @@ class UnitCheck {
       }
       case 'wait': this.give(step.over, { quantity: duration }, scope); break;
       case 'assign': this.give(step.value, this.infer(step.target, scope), scope, step.target.src); break;
+      // dt is the time from one moment to the next.
+      case 'until': {
+        this.infer(step.cond, scope);
+        this.steps(step.body, this.bind(scope, 'dt', { quantity: duration }));
+        break;
+      }
+      case 'call': {
+        const action = scope.self ? this.model.kinds.get(scope.self)?.actions.get(step.action) : undefined;
+        step.args.forEach((arg, k) => { const param = action?.params[k]; if (param) this.give(arg, this.declared(param.type), scope); });
+        break;
+      }
       case 'forall': {
         const inner = this.bind(scope, step.name, this.item(this.infer(step.source, scope)));
         if (step.where) this.infer(step.where, inner);
@@ -505,6 +531,11 @@ class UnitCheck {
         this.infer(step.cond, scope);
         this.steps(step.then, scope);
         this.steps(step.else, scope);
+        break;
+      }
+      case 'go': {
+        const target = scope.self ? this.model.kinds.get(scope.self)?.states.get(step.state) : undefined;
+        step.args.forEach((arg, k) => { const param = target?.params[k]; if (param) this.give(arg, this.declared(param.type), scope); });
         break;
       }
       case 'emit': for (const arg of step.args) {
@@ -846,7 +877,7 @@ class UnitCheck {
         if (args[0] && 'quantity' in args[0] && !isNumber(args[0].quantity)) this.say(`${e.src}: whole what? Divide ${this.name(args[0].quantity)} by a unit first`);
         return { quantity: number };
       }
-      case 'first': case 'last': return this.item(args[0]);
+      case 'first': case 'last': case 'one': return this.item(args[0]);
       case 'sum': {
         const item = this.item(args[0]);
         if (!item || !('quantity' in item)) return undefined;
@@ -875,7 +906,7 @@ class UnitCheck {
   /** Every choice of an enum and every status: what a name that stands for no thing can be. */
   private get words(): Set<string> {
     const { types, lifecycles } = this.model;
-    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states), ...[...this.model.kinds.values()].flatMap((kind) => kind.modes.map((m) => m.name))]);
+    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states), ...[...this.model.kinds.values()].flatMap((kind) => [...kind.modes.map((m) => m.name), ...kind.states.keys()])]);
   }
   private allWords?: Set<string>;
 
@@ -900,6 +931,7 @@ class UnitCheck {
     const of = e.k === 'member' ? this.model.measures.get(e.target) : e.k === 'name' && scope.self && !scope.vars.has(e.name) ? { thing: scope.self } : undefined;
     const field = e.k === 'member' ? e.field : e.k === 'name' ? e.name : '';
     if (of && 'thing' in of && field === 'mode' && this.model.kinds.get(of.thing)?.modes.length) return this.model.kinds.get(of.thing)!.modes.map((m) => m.name);
+    if (of && 'thing' in of && field === 'mode' && this.model.kinds.get(of.thing)?.states.size) return [...this.model.kinds.get(of.thing)!.states.keys()];
     return of && 'thing' in of ? this.model.lifecycles.get(`${of.thing}.${field}`)?.states : undefined;
   }
 
@@ -943,7 +975,7 @@ class UnitCheck {
 }
 
 /** What a formula can call (`call` in `runtime.ts`). */
-const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'clamp', 'sum', 'length', 'pathLength', 'first', 'last', 'became']);
+const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'clamp', 'sum', 'length', 'pathLength', 'first', 'last', 'one', 'became']);
 
 /** Types that are no numbers, and that the language has. */
 const otherTypes = new Set(['Interval', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);

@@ -1,0 +1,25 @@
+# Site battery: how the design evolved
+
+Only the current sketch is kept as files.
+
+## Sketch 1: one battery, one evening, one frequency drop (2026-12-23)
+
+Made to try a device's states (initiative 05, task 5.1) on the second case the designer named: a battery that discharges, reaches its limit, goes into another state and says so. The arm (`src/models/arm-cell`) tried them first.
+
+**What the LLM got wrong on the way:**
+- It sketched `idle Empty says Empty`; a device says the state it is in, as the arm had settled.
+- It wrote the change over time as `charge -= power per h until …`, which is MW an hour, not MWh.
+- A setpoint of 0 while discharging left the battery in Discharging for ever.
+- It wrote the setpoint's handling in every state; the designer asked for a named block (`follow`, `run`).
+- It proposed `every dt { … }` with `when … do` exits, `move power to … at ramp` and `changes at -power`; the designer: the change is math, and those do not read like code.
+- It stopped the battery at its lowest charge at its ramp, as the reserve model does; real batteries stop at once, by the battery management, and the ramp is a setting for following a setpoint.
+- It put the bounds for the frequency in the `Balance` message; the battery knows only general limits, and the reserve is the controller's knowledge.
+- Its `run` went to Empty at once when told to charge an empty battery; it ends at the lowest charge only while giving.
+
+**Decided by the designer:** the battery follows the frequency by itself; the controller only sets its limits and asks it to balance. `run` and `follow` keep their names.
+
+**Assumed, for the designer to check:** it ramps at 0.2 MW/s both ways; from Discharging it goes to Charging when told a power below zero, while its power still ramps down through zero; it does nothing with a setpoint to give while it is Empty. It follows the frequency proportionally (all of its limit at 0.2 Hz off 50 Hz, as in the European frequency reserve), without the band of 10 mHz where it does nothing. The factory's controller is a module: it is designed, and the stories play it.
+
+**Questions this run asks:** does the controller know the battery's charge before the evening, or only hear Empty? While the battery balances, the controller hears nothing: who sees that its charge drifts? What does the factory take from the grid when the battery is Empty before the peak is over?
+
+**Not modelled yet:** what the factory takes and what the connection allows; charging in the night; the charge kept in the middle between frequency drops; a frequency that changes as a curve; the battery's readings.

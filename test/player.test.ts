@@ -49,7 +49,7 @@ const element = () => ({ clientWidth: 900, clientHeight: 640, innerHTML: '', set
 
 describe('views for any model', () => {
   test('every model is listed', () => {
-    expect(models.map((m) => m.label)).toEqual(['energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-are-stored', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'reserve/the-call-outlasts-the-charge', 'shop/ann-buys', 'shop/last-lamp', 'shop/order-is-cancelled', 'shop/price-goes-up', 'shop/returns', 'shop/second-card']);
+    expect(models.map((m) => m.label)).toEqual(['arm-cell/part-is-stored', 'energy/summer-day-goes-wrong', ...['cabinet-is-shipped', 'part-is-on-the-other-side', 'parts-are-stored', 'parts-go-wrong'].map((f) => `furniture/${f}`), 'healthcare/ben-is-ill-for-three-weeks', 'reserve/the-call-outlasts-the-charge', 'shop/ann-buys', 'shop/last-lamp', 'shop/order-is-cancelled', 'shop/price-goes-up', 'shop/returns', 'shop/second-card', 'site-battery/the-evening-peak', 'site-battery/the-frequency-drops']);
   });
   for (const m of models) {
     for (const name of scenarioNames(m.sources)) {
