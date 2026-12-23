@@ -5,8 +5,8 @@
 import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
-import type { Expr, FieldDecl, Instance, Step, TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, heardIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
+import { innerSteps, type Expr, type FieldDecl, type Instance, type Step, type TypeRef } from '../language/ast.ts';
+import { fieldType, givenIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
 import { Amount, isAmount, isInterval, isMotion, isObject, isPoint, isRef, isSpan, show, showAmountsWith, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -388,15 +388,20 @@ class UnitCheck {
     }
     for (const kind of model.kinds.values()) {
       for (const field of kind.fields) this.field(kind.name, field, kind.name);
+      // An action done in an until's dt has the dt.
+      const all = (steps: Step[]): Step[] => steps.flatMap((step) => [step, ...all(innerSteps(step))]);
+      const bodies = [...kind.actions.values(), ...kind.states.values(), ...kind.handlers.values(), ...[...kind.states.values()].flatMap((state) => state.handlers)].map((b) => b.body);
+      const inUntil = new Set(all(bodies.flat()).flatMap((step) => (step.s === 'until' ? all(step.body) : [])).flatMap((step) => (step.s === 'call' ? [step.action] : [])));
       for (const action of kind.actions.values()) {
         this.where = `${kind.name}.${action.name}`;
         const vars = new Map(action.params.map((param) => [param.name, this.declared(param.type)] as const));
+        if (inUntil.has(action.name)) vars.set('dt', { quantity: duration });
         this.steps(action.body, { vars, self: kind.name });
       }
       for (const handler of kind.handlers.values()) {
         this.where = `${kind.name}: ${handler.src}`;
         const fields = this.model.messages.get(handler.message)?.fields ?? [];
-        this.steps(handler.body ?? [], { vars: new Map(handler.params.map((param, k) => [param, fields[k] ? this.declared(fields[k].type) : undefined] as const)), self: kind.name });
+        this.steps(handler.body, { vars: new Map(handler.params.map((param, k) => [param, fields[k] ? this.declared(fields[k].type) : undefined] as const)), self: kind.name });
       }
       for (const state of kind.states.values()) {
         this.where = `${kind.name}: ${state.src}`;
@@ -405,26 +410,8 @@ class UnitCheck {
         for (const handler of state.handlers) {
           const fields = this.model.messages.get(handler.message)?.fields ?? [];
           const told = new Map(handler.params.map((param, k) => [param, fields[k] ? this.declared(fields[k].type) : undefined] as const));
-          this.steps(handler.body ?? [], { vars: told, self: kind.name });
+          this.steps(handler.body, { vars: told, self: kind.name });
         }
-      }
-      for (const mode of kind.modes) if (mode.body) {
-        this.where = `${kind.name}: ${mode.src}`;
-        this.steps(mode.body, { vars: new Map([['dt', { quantity: duration }]]), self: kind.name });
-      }
-      for (const t of kind.transitions) {
-        this.where = `${kind.name}: ${t.src}`;
-        // A message it hears is true in the step it comes.
-        const scope = { vars: new Map([...heardIn(t.when, model)].map((name) => [name, undefined] as [string, Known])), self: kind.name };
-        this.infer(t.when, scope);
-        this.steps(t.body, scope);
-      }
-      for (const rule of kind.rules) {
-        this.where = kind.name;
-        const scope = { vars: new Map(), self: kind.name };
-        this.infer(rule.cond, scope);
-        if (rule.delay) this.give(rule.delay, { quantity: duration }, scope);
-        this.steps(rule.body, scope);
       }
     }
     for (const type of model.types.values()) if (type.d === 'type') for (const field of type.fields ?? []) this.field(type.name, field, type.name);
@@ -537,10 +524,6 @@ class UnitCheck {
         const target = scope.self ? this.model.kinds.get(scope.self)?.states.get(step.state) : undefined;
         step.args.forEach((arg, k) => { const param = target?.params[k]; if (param) this.give(arg, this.declared(param.type), scope); });
         break;
-      }
-      case 'emit': for (const arg of step.args) {
-        const field = this.model.messages.get(step.message)?.fields.find((f) => f.name === arg.name);
-        this.give(arg.value, known(this.model, field?.type), scope, `${step.message}.${arg.name}`);
       }
     }
   }
@@ -663,7 +646,6 @@ class UnitCheck {
         delete e.unit;
         return { quantity: { ...unit, written: true } };
       }
-      case 'var': return scope.vars.get(e.name);
       case 'name':
         if (e.name === 'self' && !scope.self) this.unknown('self is the thing that is made, changed or described: there is none here');
         if (this.isWord(e, scope) && !this.words.has(e.name)) this.unknown(this.stray(e.name, scope));
@@ -906,7 +888,7 @@ class UnitCheck {
   /** Every choice of an enum and every status: what a name that stands for no thing can be. */
   private get words(): Set<string> {
     const { types, lifecycles } = this.model;
-    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states), ...[...this.model.kinds.values()].flatMap((kind) => [...kind.modes.map((m) => m.name), ...kind.states.keys()])]);
+    return this.allWords ??= new Set([...[...types.values()].flatMap((type) => (type.d === 'enum' ? type.values : [])), ...[...lifecycles.values()].flatMap((lifecycle) => lifecycle.states), ...[...this.model.kinds.values()].flatMap((kind) => [...kind.states.keys()])]);
   }
   private allWords?: Set<string>;
 
@@ -930,7 +912,6 @@ class UnitCheck {
     if (type?.d === 'enum') return type.values;
     const of = e.k === 'member' ? this.model.measures.get(e.target) : e.k === 'name' && scope.self && !scope.vars.has(e.name) ? { thing: scope.self } : undefined;
     const field = e.k === 'member' ? e.field : e.k === 'name' ? e.name : '';
-    if (of && 'thing' in of && field === 'mode' && this.model.kinds.get(of.thing)?.modes.length) return this.model.kinds.get(of.thing)!.modes.map((m) => m.name);
     if (of && 'thing' in of && field === 'mode' && this.model.kinds.get(of.thing)?.states.size) return [...this.model.kinds.get(of.thing)!.states.keys()];
     return of && 'thing' in of ? this.model.lifecycles.get(`${of.thing}.${field}`)?.states : undefined;
   }

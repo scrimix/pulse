@@ -2,7 +2,7 @@
 
 import type {
   ActionDecl, BinaryOp, Change, Decl, Edge, Expr, Fact, FieldDecl, Instance, KindTag, LayoutFile,
-  DeviceNodeDecl, DeviceState, Handler, Mode, ModeChange, Rule, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
+  DeviceNodeDecl, DeviceState, Handler, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
@@ -448,11 +448,11 @@ class Parser {
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], rules: [] as Rule[], modes: [] as Mode[], transitions: [] as ModeChange[], states: [] as DeviceState[] };
+    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], states: [] as DeviceState[] };
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
-      if (tag === 'world' && ['node', 'action', 'on', 'every', 'when', 'mode', 'transition'].some((word) => this.isW(word))) this.fail(`a world has only its state: what it does is in the scenario (change ${base.name} { … }, ${base.name} -> Message(…) -> Device)`);
+      if (tag === 'world' && ['node', 'action', 'on', 'every', 'when', 'mode', 'transition', 'in'].some((word) => this.isW(word))) this.fail(`a world has only its state: what it does is in the scenario (change ${base.name} { … }, ${base.name} -> Message(…) -> Device)`);
       if (this.isW('node') && this.peek()?.kind === 'name') {
         this.i++;
         const node: DeviceNodeDecl = { name: this.ident() };
@@ -476,24 +476,13 @@ class Parser {
         if (tag !== 'device') this.fail('only a device is told what to do: a node has no `on`');
         decl.handlers.push(this.handler());
       } else if (this.isW('every')) {
-        this.fail('nothing runs on a cycle of its own: how a device\'s values change over time is a mode (mode Running every dt { … }), and what it says again and again is a story (story Readings at 0s every 15min { … })');
+        this.fail('nothing runs on a cycle of its own: how a device\'s values change over time is a state that does it until something holds (in Running { until charge <= 0 MWh { charge -= power * dt; } Empty; }), and what it says again and again is a story (story Readings at 0s every 15min { … })');
       } else if (this.isW('when')) {
-        decl.rules.push(this.rule());
+        this.fail('a device does what it does in a state: one that waits for something to hold goes on when it does (in Waiting { until exists p in Part: p.location == entry {} Carrying; })');
       } else if (this.isW('mode') && this.peek()?.kind === 'name') {
-        if (tag !== 'device') this.fail('only a device has modes');
-        const start = this.i;
-        const at = this.loc();
-        this.i++;
-        const name = this.ident();
-        let body: Step[] | undefined;
-        if (this.optW('every')) {
-          if (!this.optW('dt')) this.fail(`a mode changes its values every dt, the time from one moment to the next: mode ${name} every dt { … }`);
-          body = this.block();
-        } else this.punct(';');
-        decl.modes.push({ name, body, at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '').replace(/;$/, '') });
+        this.fail(`a device's modes are its states, each with what it does there: in ${this.peek()!.text} { until … { x += r * dt; } Next; }`);
       } else if (this.isW('transition') && this.peek()?.kind === 'name') {
-        if (tag !== 'device') this.fail('only a device has modes to change');
-        decl.transitions.push(this.modeChange());
+        this.fail('a state says itself where the device goes: the step that names a state goes into it (in Running { until charge <= 0 MWh { … } Empty; }), and so does an `on` (on Setpoint(p) => Running;)');
       } else if (this.isW('in') && this.peek()?.kind === 'name') {
         if (tag !== 'device') this.fail('only a device is in states');
         decl.states.push(this.deviceState());
@@ -596,11 +585,8 @@ class Parser {
       return finish({ s: 'move', target, to, along, over: this.expr() });
     }
     if (this.optW('wait')) return finish({ s: 'wait', over: this.expr() });
-    if (this.optW('abort')) return finish({ s: 'abort' });
-    if (this.optW('emit')) {
-      const message = this.ident();
-      return finish({ s: 'emit', message, args: this.namedArgs() });
-    }
+    if (this.optW('abort')) { this.i--; this.fail('a device stops what it does by going into another state: the step that names it (Aborted;)'); }
+    if (this.optW('emit')) { this.i--; this.fail('a device says the state it is in: going into one says it (Arrived;), and the story writes the line (belt -> Arrived(belt.end) -> Whom)'); }
     if (this.optW('let')) {
       const name = this.ident();
       this.punct('=');
@@ -653,18 +639,9 @@ class Parser {
     return finish({ s: 'assign', target, value: by ? { k: 'binary', op: by, left: target, right: value, src: value.src } : value });
   }
 
-  private namedArgs(): { name: string; value: Expr }[] {
-    this.punct('(');
-    const args = this.isP(')') ? [] : this.list(() => {
-      const name = this.ident();
-      this.punct(':');
-      return { name, value: this.expr() };
-    });
-    this.punct(')');
-    return args;
-  }
 
-  /** `on Message(field, …) => action(value, …);` */
+
+  /** `on Message(field, …) => step;`, or `=> { steps }`. */
   private handler(): Handler {
     const start = this.i;
     const at = this.loc();
@@ -676,10 +653,7 @@ class Parser {
     this.punct('=>');
     // Any one step, or a block: `=> hold(power);`, `=> Picking(at);`, `=> { least = low; most = high; }`.
     const body = this.isP('{') ? this.block() : this.step(true);
-    const one = body.length === 1 ? body[0] : undefined;
-    const action = one?.s === 'go' ? one.state : one?.s === 'call' ? one.action : '';
-    const args = one?.s === 'go' || one?.s === 'call' ? one.args : [];
-    return { message, params, action, args, body, at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '').replace(/;$/, '') };
+    return { message, params, body, at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '').replace(/;$/, '') };
   }
 
   /** `in Name(param: Type, …) { steps; on Message(field) => State(value); }` */
@@ -707,34 +681,6 @@ class Parser {
     }
     this.punct('}');
     return { name, params, body, handlers, src, at };
-  }
-
-  /** `transition A, B -> C when condition [{ … }]` */
-  private modeChange(): ModeChange {
-    const start = this.i;
-    const at = this.loc();
-    this.word('transition');
-    const from = this.list(() => this.ident());
-    this.punct('->');
-    const to = this.ident();
-    if (!this.isW('when')) this.fail(`a transition says when it happens: transition ${from.join(', ')} -> ${to} when …`);
-    this.i++;
-    const when = this.expr();
-    const body = this.isP('{') ? this.block() : (this.punct(';'), []);
-    return { from, to, when, body, at, src: this.src(start).split('\n').map((line) => line.trim()).join(' ').replace(/\s*(\{.*|;)$/, '') };
-  }
-
-  /** `when condition [after d] do body` */
-  private rule(): Rule {
-    const start = this.i;
-    const at = this.loc();
-    this.word('when');
-    const cond = this.expr();
-    const delay = this.optW('after') ? this.expr() : undefined;
-    this.word('do');
-    const body = this.isP('{') ? this.block() : this.step(false);
-    this.optP(';');
-    return { cond, delay, body, at, src: this.src(start) };
   }
 
   // ------------------------------------------------------------ layout and scenario files
@@ -1468,7 +1414,7 @@ class Parser {
       this.i++;
       return this.node(start, { k: 'str', value: JSON.parse(token.text) as string });
     }
-    if (this.optP('$')) return this.node(start, { k: 'var', name: this.ident() });
+    if (this.optP('$')) { this.i--; this.fail('a name with $ stood for whatever a rule matched; a state names it: let part = one(p in Part where p.location == entry);'); }
     if (this.optP('(')) {
       const items = this.nested(() => this.list(() => this.expr()));
       this.punct(')');

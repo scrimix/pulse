@@ -263,7 +263,6 @@ scenarios for "../furniture-line.pulse" {
       ) -> Warehouse, Machining, Palletization, Shipping
       wait 5min;
       Olaf -> Repair() -> WarehouseRobot1
-      Olaf does restart()
       Olaf -> PlantRestarted() -> Warehouse, Machining, Palletization, Shipping
     }
 

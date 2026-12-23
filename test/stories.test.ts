@@ -254,20 +254,19 @@ describe('stories', () => {
     const energy = (from: string, to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
     const charge = 'Setpoint(-StoreSun.charging.power) -> BigBattery';
     expect(energy(charge, 'Setpoint(-2.5, 1d + 13h) -> BigBattery')).toEqual(['Setpoint carries power; given 2 values']);
-    expect(energy(charge, 'hold(-2.5) -> BigBattery')).toContain('hold is an action of Battery: tell BigBattery a message it has an `on` for');
+    const byHand = (from: string, to: string) => staticProblems(runModel('furniture/scenarios/parts-go-wrong.pulse', 'PartIsGone', (s) => s.replace(from, to)));
+    expect(byHand('Olaf does takeAway(R2S1)', 'Olaf -> takeAway(R2S1) -> Warehouse')).toContain('takeAway is an action of Operator: tell Warehouse a message it has an `on` for');
     expect(energy(charge, 'Setpoint(-2.5) -> Panels')).toContain('Panels is told Setpoint and does nothing with it');
     expect(energy('Forecaster -> SolarForecast(SameDay) -> Dispatcher', 'PowerExchange -> Setpoint(3) -> BigBattery')).toContainEqual(expect.stringContaining('must know Park'));
     expect(energy('story Day1SellsReserve at 8:30', 'story Day1SellsReserve at 8:30 every 1d')).toContain('Evening would come into being again each time the story repeats');
   }, 20_000);
 
-  test('an `on` names a message and an action that fit', () => {
+  test('an `on` names a message, and what it is told fits', () => {
     const energy = (from: string, to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace(from, to)));
-    const on = 'on Setpoint(power) => hold(power);';
-    expect(energy(on, 'on Setpoint(power, more) => hold(power);')).toEqual(['Setpoint carries power; named 2']);
-    expect(energy(on, 'on Setpoint(power) => hold(power, 1);')).toEqual(['hold takes wanted; given 2']);
-    expect(energy(on, 'on Setpoint(power) => holds(power);')).toEqual(['Battery has no action holds']);
-    expect(energy(on, `${on}\n      on Setpoint(power) => hold(0);`)).toEqual(['Battery already has an `on Setpoint`: one message starts one action']);
-    expect(energy(on, 'on Setpointt(power) => hold(power);')).toContainEqual('Setpointt is not a message');
+    const on = 'on Setpoint(asked) => setpoint = asked;';
+    expect(energy(on, 'on Setpoint(asked, more) => setpoint = asked;')).toEqual(['Setpoint carries power; named 2']);
+    expect(energy(on, `${on}\n      on Setpoint(asked) => setpoint = 0 MW;`)).toEqual(['Battery already has an `on Setpoint`: a device does one thing with a message']);
+    expect(energy(on, 'on Setpointt(asked) => setpoint = asked;')).toContainEqual('Setpointt is not a message');
   }, 20_000);
 
   test('a number can be worked out in place, from numbers only', () => {

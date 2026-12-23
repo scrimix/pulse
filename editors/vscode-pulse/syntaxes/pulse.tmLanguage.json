@@ -276,7 +276,7 @@
       "patterns": [
         {
           "name": "keyword.control.pulse",
-          "match": "\\b(story|when|do|on|at|after|run|until|from|every|emit|move|to|along|over|wait|abort|extends|id|replica|mode|transition|holds|many|by|located|carries|map|diagram|outline|key)\\b"
+          "match": "\\b(story|does|on|at|after|run|until|from|every|move|to|along|over|wait|extends|id|replica|holds|many|by|located|carries|map|diagram|outline|key)\\b"
         },
         {
           "name": "keyword.operator.quantifier.pulse",

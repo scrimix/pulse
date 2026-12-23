@@ -58,8 +58,8 @@ describe('furniture line', () => {
     expect([violated(slow), status(slow, 'CabinetShipment')]).toEqual([[], 'OnChariot']);
   });
 
-  test('a robot gets a second order while it is still on the first', () => {
-    expect(violated(shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 15s)')))).toContain('OneOrderAtATime/MllRobot');
+  test('a robot gets a second order while it is still on the first: it does nothing with it, and that is said', () => {
+    expect(problems(shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 15s)')))).toContain('tells MllRobot Transfer while it is Transferring; nothing happens');
   });
 
   test('PartIsGone: the warehouse notices, nobody tells Machining, and the cargo starts without the part', () => {
@@ -71,8 +71,8 @@ describe('furniture line', () => {
 
   test('PartIsGone, and the shelf does not notice: the robot brings nothing, and the run says who waits', () => {
     const r = unnoticed();
-    // What the operator does is said for nobody.
-    expect([r.model.problems, problems(r)]).toEqual([[], ['says PartLifted, and no story has that line']]);
+    // What the operator does is said by nobody.
+    expect([r.model.problems, problems(r)]).toEqual([[], []]);
     expect(violated(r)).toEqual(['StartsComplete/LeftRequest']);
     expect(r.drifts).toMatchObject([{ entity: 'StoredPart[Left01]', field: 'believedAt', believed: { ref: 'R2S1' }, actual: null, start: { time: 110 } }]);
     expect(r.driftDecisions).toMatchObject([{ module: 'Warehouse', drifts: ['StoredPart[Left01].believedAt = R2S1, modelled world: none'] }]);
@@ -111,12 +111,12 @@ describe('furniture line', () => {
     expect(violated(r)).toEqual([]);
     const failed = r.messages.filter((m) => m.type === 'DeviceFailed');
     expect(failed.map((m) => m.to)).toEqual(['Warehouse', 'Machining', 'Palletization', 'Shipping']);
-    // `abort`: the arm stands where it was, and its action is over.
+    // Failed: the arm stands where it was, and what it was doing is over.
     const at = failed[0].time;
     expect(positionOf(r, 'Right01', at)).not.toEqual(positionOf(r, 'Right01', at - 1));
     expect(positionOf(r, 'Right01', 600)).toEqual(positionOf(r, 'Right01', at));
-    expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && a.action === 'transfer').at(-1)!.end!.time).toBe(at);
-    expect(r.actions.every((a) => a.end)).toBe(true);
+    expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && a.action === 'Transferring').at(-1)!.end!.time).toBe(at);
+    expect(r.actions.filter((a) => a.device === 'WarehouseRobot1' && !a.end).map((a) => a.action)).toEqual(['Ready']);
     const restart = r.messages.find((m) => m.type === 'PlantRestarted')!.time;
     expect(r.messages.some((m) => m.type === 'Transfer' && m.time > at && m.time < restart)).toBe(false);
     expect(r.stuck).toMatchObject([{ story: 'FeedRight' }]);
@@ -197,17 +197,16 @@ describe('stories that wait for a device', () => {
   });
 
   test('two stories that wait for the same belt: the one that began first is told first', () => {
-    const r = shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 25s)'));
+    const r = shipped((s) => s.replace('TopRequest, 35s)', 'TopRequest, 27s)'));
+    expect(problems(r)).toEqual([]);
     expect(r.messages.filter((m) => m.type === 'Arrived' && m.from === 'rackFeed12')).toHaveLength(3);
     expect(status(r, 'CabinetShipment')).toBe('OnChariot');
   });
 
   test('a sensor that is silent: the story waits, and what follows it never starts', () => {
-    const silent = shipped((s) => s.replace('emit Ready();', 'forall m in Entity where m.location == from: emit Ready();'));
+    const silent = shipped((s) => s.replace('move tool to base over cycle / 3;\n        Ready;', 'move tool to base over cycle / 3;\n        if exists m in Entity where m.location == from then { Ready; }'));
     expect(silent.stuck.map((x) => [x.story, x.held])).toEqual(expect.arrayContaining([['Store[Left01]', expect.arrayContaining(['StartCargo', 'LayShield', 'MillLeft', 'StackLeft', 'MillRight', 'MillTop', 'Ship'])]]));
     expect(silent.hops.some((h) => h.thing === 'Shield01')).toBe(false);
-    // A device that never says it at all is a mistake in the model.
-    expect(shipped((s) => s.replace('emit Ready();', '')).model.problems.map((f) => f.detail)).toContain('Arm never says Ready; it says TransferDone, DeviceFailed');
   });
 
   test('a device says something else than the story expects: that line never comes', () => {

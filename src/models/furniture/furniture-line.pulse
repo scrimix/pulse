@@ -23,9 +23,7 @@ system FurnitureLine {
     entity Part located { article: id Article; state milled: Layout? = none; }
 
     // Where parts enter: whoever delivers a part says which one it is.
-    node Source {
-      when $p.location == self do emit PartIn(part: $p);
-    }
+    node Source;
     message PartIn { part: Part; }
   }
 
@@ -56,14 +54,27 @@ system FurnitureLine {
       next: Node?;
       node entry at first(path);
       node end at last(path);
-      when $m.location == entry do {
-        move $m to end along path over pathLength(path) / speed;
-        emit Arrived(node: end);
+
+      in Empty {
+        until exists m in Entity where m.location == entry {}
+        Carrying;
       }
-      on Release() => release();
-      // Lets what waits at the end pass on to the next belt.
-      action release() {
-        forall m in Entity where m.location == end: m.location = next;
+
+      in Carrying {
+        forall m in Entity where m.location == entry:
+          move m to end along path over pathLength(path) / speed;
+        wait pathLength(path) / speed;
+        Arrived(end);
+      }
+
+      // What it carried waits at its end, until it is taken or let pass on to the next belt.
+      in Arrived(node: Node) {
+        on Release() => {
+          forall m in Entity where m.location == end: m.location = next;
+          Empty;
+        }
+        until not exists m in Entity where m.location == end {}
+        Empty;
       }
     }
     // Takes whatever lies at one place to another, even if that is nothing.
@@ -72,51 +83,41 @@ system FurnitureLine {
       reach: cm;
       cycle: Duration;
       state tool: Point = base;
-      state failed: Bool = false;
-      // Those it has been given and not finished.
-      state orders: Number = 0;
-      on Transfer(from, to) => transfer(from, to);
-      on Repair() => repair();
-      action transfer(from: Location, to: Location) {
-        orders = orders + 1;
+
+      in Ready {
+        on Transfer(from, to) => Transferring(from, to);
+      }
+
+      in Transferring(from: Location, to: Location) {
         move tool to point(from) over cycle / 3;
         forall m in Entity where m.location == from: m.location = self;
         move tool to point(to) over cycle / 3;
         forall m in Entity where m.location == self: m.location = to;
-        emit TransferDone(from: from, to: to);
+        TransferDone(from, to);
+      }
+
+      // It has put the thing down, and goes back.
+      in TransferDone(from: Location, to: Location) {
         move tool to base over cycle / 3;
-        orders = orders - 1;
-        emit Ready();
+        Ready;
       }
-      // It stops where it is, with what it holds.
-      action fail() {
-        abort;
-        orders = 0;
-        failed = true;
-        emit DeviceFailed(device: self);
+
+      // It stopped where it is, with what it holds.
+      in Failed {
+        on Repair() => Ready;
       }
-      action repair() {
-        failed = false;
-      }
+
+      action fail() { Failed; }
     }
     // Moves things like a robot, but no module tells it to; the shelves notice what it does.
     device Operator {
       action takeAway(from: Location) {
         forall m in Entity where m.location == from: m.location = none;
-        emit PartLifted(from: from);
       }
       action swap(one: Location, other: Location) {
-        emit PartLifted(from: one);
-        emit PartLifted(from: other);
         forall m in Entity where m.location == one: move m to other over 10s;
         forall m in Entity where m.location == other: move m to one over 10s;
         wait 10s;
-        emit PartPut(to: one);
-        emit PartPut(to: other);
-      }
-      // When it is safe again.
-      action restart() {
-        emit PlantRestarted();
       }
     }
 
@@ -173,32 +174,43 @@ system FurnitureLine {
       infeed: Node;
       state expects: id Article? = none;
       state program: Layout? = none;
-      state loaded: Bool = false;
-      // Those it has been given and not finished.
-      state orders: Number = 0;
       node end at last(path);
-      // It takes the next part in by itself, once it is set up and empty.
-      when $p is Part
-      and $p.location == infeed
-      and loaded
-      and count(m in Entity where m.location in self) == 0 do {
-        loaded = false;
-        emit TakenIn(from: infeed);
-        move $p to end along path over pathLength(path) / speed;
-        // The wrong part, or no good program: it passes through as it is.
-        $p.milled = if $p.article == expects then program else none;
-        forall m in Part where m.location == end and m.milled != none: emit Milled(at: end);
-        forall m in Part where m.location == end and m.milled == none: emit JobFailed(at: end);
+
+      in Idle {
+        on Load(article, code) => SettingUp(article, code);
       }
+
       // For one part. Without code the program is missing or broken.
-      on Load(article, code) => load(article, code);
-      action load(article: id Article, code: Layout?) {
-        orders = orders + 1;
+      in SettingUp(article: id Article, code: Layout?) {
         wait setup;
         expects = article;
         program = code;
-        loaded = true;
-        orders = orders - 1;
+        Loaded;
+      }
+
+      // It takes the next part in by itself, once it is empty.
+      in Loaded {
+        until exists p in Part where p.location == infeed and count(
+          m in Entity where m.location in self
+        ) == 0 {}
+        TakenIn(infeed);
+      }
+
+      // It has taken a part in, and mills it.
+      in TakenIn(from: Node) {
+        let part = first(map(p in Part where p.location == infeed: p));
+        move part to end along path over pathLength(path) / speed;
+        // The wrong part, or no good program: it passes through as it is.
+        part.milled = if part.article == expects then program else none;
+        if part.milled != none then { Milled(end); } else { JobFailed(end); }
+      }
+
+      in Milled(at: Node) {
+        on Load(article, code) => SettingUp(article, code);
+      }
+
+      in JobFailed(at: Node) {
+        on Load(article, code) => SettingUp(article, code);
       }
     }
 
@@ -215,7 +227,6 @@ system FurnitureLine {
       Reserved -> Started on Deliver;
     }
 
-    // The infeed is free for the next part.
     // Mill the next part that comes in as this article, with this program.
     message Load { article: id Article; code: Layout?; }
     message TakenIn { from: Node; }
@@ -295,11 +306,12 @@ system FurnitureLine {
       state carriage: Point;
       // 0 up, 1 down.
       state lift: Number = 0;
-      // Those it has been given and not finished.
-      state orders: Number = 0;
-      on Carry(from, to) => carry(from, to);
-      action carry(from: Location, to: Location) {
-        orders = orders + 1;
+
+      in Idle {
+        on Carry(from, to) => Carrying(from, to);
+      }
+
+      in Carrying(from: Location, to: Location) {
         move carriage to point(from) over distance(carriage, point(from)) / speed;
         move lift to 1 over liftTime;
         forall m in Entity where m.location == from: m.location = self;
@@ -308,8 +320,12 @@ system FurnitureLine {
         move lift to 1 over liftTime;
         forall m in Entity where m.location == self: m.location = to;
         move lift to 0 over liftTime;
-        orders = orders - 1;
-        emit Carried(from: from, to: to);
+        Carried(from, to);
+      }
+
+      // Where it put the thing down, until it is told the next.
+      in Carried(from: Location, to: Location) {
+        on Carry(from, to) => Carrying(from, to);
       }
     }
     // Drives along the stacks, and pushes or pulls what is on its deck.
@@ -319,25 +335,29 @@ system FurnitureLine {
       deckTime: Duration;
       state stop: RailStop? = none;
       state pos: Point;
-      // Those it has been given and not finished.
-      state orders: Number = 0;
       node deck at pos;
-      on Drive(to) => drive(to);
-      on Shift(from, to) => shift(from, to);
-      action drive(to: id RailStop) {
-        orders = orders + 1;
+
+      in StoppedAt {
+        on Drive(to) => Driving(to);
+        on Shift(from, to) => Shifting(from, to);
+      }
+
+      in Driving(to: id RailStop) {
         stop = none;
         move pos to point(to) over distance(pos, point(to)) / speed;
         stop = to;
-        orders = orders - 1;
-        emit StoppedAt(stop: to);
+        StoppedAt;
       }
-      action shift(from: Location, to: Location) {
-        orders = orders + 1;
+
+      in Shifting(from: Location, to: Location) {
         forall m in Entity where m.location == from: move m to to over deckTime;
         wait deckTime;
-        orders = orders - 1;
-        emit Shifted(from: from, to: to);
+        Shifted(from, to);
+      }
+
+      in Shifted(from: Location, to: Location) {
+        on Drive(to) => Driving(to);
+        on Shift(from, to) => Shifting(from, to);
       }
     }
 
@@ -439,7 +459,10 @@ system FurnitureLine {
     kind: obligation;
     formula {
       forall d in Device where d is Arm or d is Gantry or d is Chariot:
-        if became(d.orders > 0) then not exists x in Arm: x.failed
+        if became(
+            d.mode == Transferring or d.mode == Carrying or d.mode == Driving or d.mode == Shifting
+          ) then
+          not exists x in Arm where x.mode == Failed
     }
   }
 
@@ -447,15 +470,6 @@ system FurnitureLine {
   constraint WithinReach {
     kind: physical;
     formula { forall a in Arm: distance(a.base, a.tool) <= a.reach }
-  }
-
-  // No device gets a second order while it works on the first.
-  constraint OneOrderAtATime {
-    kind: resource;
-    formula {
-      forall d in Device where d is Arm or d is CncLine or d is Gantry or d is Chariot:
-        d.orders <= 1
-    }
   }
 
   // Parts do not run into each other on a belt or in a machine.

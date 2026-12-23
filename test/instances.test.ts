@@ -13,7 +13,7 @@ const system = `system X {
     device Battery {
       state charge: MWh;
       state power: MW = 0;
-      on Setpoint(power) => hold(power);
+      on Setpoint(asked) => hold(asked);
       action hold(p: MW) { power = p; }
     }
     entity Site { battery: Battery; }

@@ -6,8 +6,7 @@ scenarios for "../site-battery.pulse" {
     Battery Battery1 { capacity: 6; lowest: 0.6; rated: 3; ramp: 0.2; charge: 3; }
 
     story Offered at 9:00 {
-      SiteController -> Limits(-2, 2) -> Battery1
-      SiteController -> Balance -> Battery1
+      SiteController -> Balance(-2 MW..2 MW) -> Battery1
     }
     story PlantTrips at 9:20 {
       change Grid { frequency: 49.8; }

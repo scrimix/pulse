@@ -122,7 +122,7 @@ Before adding `id Order` to a message, ask whether that module should hear of or
 - **Units**: `unit MW;` is a new one, `unit MWh = MW * h;` is made of others, `unit MW = 1000 kW;` is a number of another (make the larger of the smaller). `EUR / MWh` (for energy) and `EUR / MW / h` (for power kept ready) are different: comparing them, or multiplying one by what belongs to the other, is an error. Compare what each costs for a time: `price * 1h`. Count power kept ready over time as `MW * h`. Types can combine them: `price: List<EUR / MWh>;`, `speed: cm / s;`. They convert by themselves: `power * 15min` is an energy, `charge / power` a `Duration`, so no `* 3600` or `/ 4`. A number written into a field, a message or a list is in the unit of that place (`capacity: 6;`) or has its own (`6 MWh`); in a formula it needs one (`missing <= 0.01 MWh`), except 0. Errors: adding, comparing or sending what does not fit, two moments added, `floor` of something with a unit. `Number` is for counts and what is not decided yet: give a quantity its unit as soon as you know what it measures. `unit cm = Length;` names the unit of the floor plan.
 - **`knows`** is understanding built into a module: knowledge blocks, or `id Order` for only which order. Sending or hearing a message requires the knowledge it is defined in, and a whole thing also requires knowing what it is. An id requires knowing that there are such things, also an id inside a thing that is sent whole. What is missing is a `must-know` finding: send less, or accept that the module knows it.
 - **A key**, `entity Command[battery: id Battery, hour: Number] { power: MW; }`, says what identifies it, like a composite key of a database: at most one for each combination. Write `new Command[North, 3] by Planner { power: 2; }`, then `Command[North, 3]` wherever a name can stand. The fields in the brackets are filled from them and never change. A formula looks it up by values, `Command[c.battery, c.hour - 1]`, and gets `none` where there is no such thing. With a part of the key, a key by name or a range it gets a list, sorted by the key: `Command[North]` (all of North's), `Telemetry[minute: 14:40]`, `Telemetry[North, 14:36..15:00]` (either end can be left out: `14:36..`). A name must be one of the key's fields, and after one, every key is named. Where a range over a split has a gap, the run says which one is missing when a party reads it. A second one with the same key is reported by the run: a problem of the design. A key is a thing, a choice, a `Number`, a `Text`, a `Time`, or a type with a split (`Command[North, 12:45]`). Use it for what there is one of (one stored record per part, one command per battery and hour), and ask the designer: may there really be only one? What can happen twice keeps a name of its own. `change Command[North, 3] by Planner from Metered` needs the whole key in the message, under the same names and types (`Metered { battery: id Battery; hour: Number; }`), and the run reports a message about another one.
-- **A knowledge block has `knows` too**, first in the block: `knowledge Orders { knows: Products, id Payment; … }`. It may use its own things and those of the blocks it names; `id Payment` allows only which one, `Order.total` only that field. Nothing is passed on: a block that holds a whole order, which has products in it, has to know `Products` as well. Anything else it uses is an `indirect` problem: a type, a calculated field, a rule, a message that a device emits or that moves a status. Constraints outside the blocks see everything. An `indirect` problem is a border to judge, not a line to add: see [design.md](design.md), section 4.
+- **A knowledge block has `knows` too**, first in the block: `knowledge Orders { knows: Products, id Payment; … }`. It may use its own things and those of the blocks it names; `id Payment` allows only which one, `Order.total` only that field. Nothing is passed on: a block that holds a whole order, which has products in it, has to know `Products` as well. Anything else it uses is an `indirect` problem: a type, a calculated field, a rule, a message that a device says or that moves a status. Constraints outside the blocks see everything. An `indirect` problem is a border to judge, not a line to add: see [design.md](design.md), section 4.
 - **A module for each**: `module Monitor[site: id Site] { … }` is one module for each site of the scenario, written `Monitor[North]`. They all know and write the same, and the reports count them as one. Each makes, changes, reads and is told only its own site's things: those with the site in their key, or in their one field of that kind. The run reports `Monitor[North] makes Telemetry[South, 14:31], which is South's`. It knows its own site, so a message it changes a thing from need not say it. A plain `Monitor` there is an error: say which.
 - **`writes`** is the data a module is responsible for, by thing (`Order`) or field (`Payment.total`). One writer each.
 - **`receives`** and **`sends`** (optional) list every message the module can be told or can tell, in any scenario, without who is at the other end. Actions of devices count as messages to them. Errors: a message a story plays that the module does not list, and a listed one that no scenario of the system plays (add the scenario, or drop the message). Listed messages count for `must-know`, so it can be checked before anything is played.
@@ -277,69 +277,78 @@ The run reports lines that do not fit their message type, messages that arrive i
 
 ## Devices
 
-Only if something acts over time. A device belongs to the knowledge that describes it.
+Only if something acts over time. A device belongs to the knowledge that describes it. It is always in one of its states, and does there what the state says: the first one is where it starts.
 
 ```pulse
-knowledge Batteries {
-  device Battery {
-    capacity: MWh;                                       // given per instance
-    state charge: MWh;                                   // `state`: changes during a run
-    on Supply(power, until) => supplyGrid(power, until);  // told a message, it starts an action
-    action supplyGrid(power: MW, until: Time) {
-      move charge to max(0, charge - power * (until - now())) over until - now();   // simulated, interpolated
+knowledge Arms {
+  message Pick { at: id Spot; }
+  message Holding;                                       // said by the arm: a state of it
+  message Aborted { reason: Reason; }
+
+  device RobotArm carries Part at gripper {
+    home: Point; payload: kg; stroke: Duration;          // given per instance
+    state gripper: Point = home;                         // `state`: changes during a run
+    state reason: Reason? = none;
+
+    in Home {
+      on Pick(at) => Picking(at);                        // told a message, it goes into a state
     }
+
+    in Picking(at: Spot) {
+      move gripper to point(at) over stroke;             // simulated, interpolated
+      let part = one(p in Part where p.location == at);
+      if part == none then { reason = nothingThere; Aborted; }
+      part.location = self;
+      move gripper to home over stroke;
+      Holding;                                           // a step that names a state goes into it
+    }
+
+    in Holding { on Place(at) => Placing(at); }
+    in Aborted { on Reset() => GoingHome; }
+    …
   }
-  message Supply { power: MW; until: Time; }
-  message Reading { battery: id Battery; charge: MWh; }
 }
 ```
 
-In a story, `Aggregator -> Supply(4, 20h) -> AnnBattery` tells a device what to do; whoever says it must know `Batteries`. What the battery does or has left, a module learns only when a device says it. Actions have no guards: a device does what it is told, and constraints report what was impossible.
+- **Steps**: `field = v`, `x += e`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `let x = e;`, `if c then { … } else { … }`, `forall x in S [where c]: step`, a state's name (it goes there; what follows it is not done), an action's name.
+- **`on Msg(p) => step`** in a state: what it does when told that there. Written in the device, outside the states, it holds in every state that has none of its own (`on Limits(power) => limits = power;`). Told a message its state does not take, it does nothing, and the run reports `tells Arm1 Pick while it is Picking; nothing happens`. There are no guards: constraints report what was impossible. The names it gives the values (`asked`, `at`), like a state's or an action's, cannot be the device's own fields: `on Limits(power)` in a battery with a `power` is an error.
+- **`until c { … }`**: the steps inside are done every `dt` until `c` holds, then the next step. Change over time is written as what changes in one `dt`: `charge -= power * dt;`. The steps only change values (`x = …`, `let`, `if`, an action that does only these); a calculated `Bool` names a condition (`drained: Bool = charge <= lowest;`, `until drained or filled`), and the run's reason says what it is made of. `until c {}` only waits (a belt waits until something lies on it), and `until false { … }` goes on to the end of the run (a meter counting).
+- **`action name(p) { … }`**: steps with a name, so that several states can do them, or that a story starts unasked (below). Called in an `until`, it is done in each `dt` with what it is given then (`until drained { approach(setpoint); }`); there an action only changes values.
+- **`mode`**: the state it is in, a field of every device: `if became(a.mode == Picking) then …`, `light: Light = if mode == DoorClosed then Off else On;`.
 
-Action steps: `field = v`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `abort` (ends whatever else the device is doing, where it is), `forall x in S [where c]: step`, `emit Message(field: v)`. A device or node can also react by itself: `when condition => step`.
+```pulse
+in Running {
+  until charge <= lowest and power > 0 MW {
+    power += clamp(setpoint - power, -ramp * dt, ramp * dt);
+    charge -= power * dt;
+  }
+  Stopping;                                              // by itself: nobody told it
+}
+```
 
 ### A story waits for what a device says
 
-```pulse
-device Conveyor {
-  path: Path; speed: Length / s;
-  node entry at first(path);                             // the device's own nodes: `belt.entry`
-  node end at last(path);
-  when $m.location == entry do {
-    move $m to end along path over pathLength(path) / speed;
-    emit Arrived(node: end);
-  }
-}
+Going into a state that is a message of its knowledge says it, with its values: from the state's parameters, or else from the device's fields of the same names. In a story, `Warehouse -> Pick(Conveyor1) -> Arm1` tells a device something, and the line `Arm1 -> Holding() -> Warehouse` waits until the arm goes into `Holding`; if it already is, and no story has heard it yet, it goes on at once. Of several stories waiting, the one that began first gets it. If it never comes, the run reports the story as still waiting, since when, and what the device is doing now (`Arm1 is Aborted since 7s`). A message the device sends that is none of its states is a reading, said when the story says it (`AnnBattery -> Reading(AnnBattery, AnnBattery.charge) -> Aggregator`).
 
-story Store at 5s {
-  Part Right01 in mll { article: CAB600R; }
-  mll -> PartIn(Right01) -> Warehouse                    // said by the node where parts enter
-  Warehouse -> Transfer(mll, belt.entry) -> Robot        // the robot's `on Transfer` starts its action
-  belt -> Arrived(belt.end) -> Warehouse                 // goes on when the belt says so
-  Warehouse -> Transfer(belt.end, R1S2) -> Robot2
-}
-```
-
-If a device of that kind emits messages, a line it says is waited for, with its values. One emission is one line of one story; of several waiting, the story that began first gets it. If it never comes, the run reports the story as still waiting, and since when. What no story mentions is heard by nobody. A device that emits nothing just says its lines (`AnnBattery -> Reading(AnnBattery, AnnBattery.charge) -> Aggregator`).
+When a device leaves a state it was told into, by itself, and no story is waiting for it, the run reports it: something changed that nobody hears of.
 
 Let devices say only what they can tell: a belt knows that something arrived, not which part.
 
 ### A device acting unasked
 
-Whoever moves or changes things in the world is a device, a human operator too. Only devices have actions. Nobody tells an operator what to do, and a machine also does things nobody told it to (a gripper fails, a belt stops on an overload): `does` in a story starts one of its actions, with no receiver. Modules learn of it only in a line of their own.
+Whoever moves or changes things in the world is a device, a human operator too. Nobody tells an operator what to do, and a machine also does things nobody told it to (a gripper fails, a belt stops on an overload): `does` in a story does one of its actions, with no receiver, and the story goes on when the action is over. Modules learn of it only in a line of their own.
 
 ```pulse
 device Operator {
   action takeAway(from: Location) {
     forall m in Entity where m.location == from: m.location = none;
-    emit PartLifted(from: from);
   }
 }
 
 Olaf does takeAway(R2S1)                                 // he does it; nobody told him to
 Olaf -> PartLifted(R2S1) -> Warehouse                    // the warehouse notices
 
-WarehouseRobot1 does fail()                              // a machine too: the cause is not named
+WarehouseRobot1 does fail()                              // a machine too: `action fail() { Failed; }`
 Wear -> PartBreaks(1) -> BigBattery                      // the world, where the cause matters
 ```
 
@@ -350,7 +359,6 @@ entity Part located { article: id Article; }             // has a `location`, mo
 entity Stack located carries Part, Shield;               // others can be on it and move with it
 node ShelfSlot;                                          // a kind of place; the instances are in the layout
 node ShieldZone holds many;
-node Source { when $p.location == self do emit PartIn(part: $p); }
 device Arm carries Entity at tool { … }                  // holds what it picked up
 entity StoredPart {
   part: id Part; slot: id ShelfSlot; status: lifecycle;
@@ -374,8 +382,8 @@ Edges are declared, never derived. They are for reading and drawing: nothing che
 
 ## Expressions
 
-Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not`, `if c then e` (a rule: it holds whenever c does not), `in` (a list, or "is inside device"), `is Kind`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `x, i in list` in any of these (`i` is the item's place, from 0: `map(s, i in sold: s + called[i])`), `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`.
+Field paths (`a.order.patient.allergies`), `== != < <= > >= ~=`, `+ - * /`, `and or not`, `if c then e` (a rule: it holds whenever c does not), `in` (a list, or "is inside device"), `is Kind`, `forall/exists x in S [where c]: e`, `count(x in S where c)`, `map(x in S: e)`, `x, i in list` in any of these (`i` is the item's place, from 0: `map(s, i in sold: s + called[i])`), `let x = e in …`, `sum(list)`, `sum(x in S [where c]: e)`, `if c then a else b`, `min(…)`, `max(…)`, `clamp(x, lo, hi)`, `abs(x)`, `floor(x)`, `length(x)`, `first(list)`, `last(list)`, `one(x in S where c)` (the only one, or `none`).
 
 Time literals: `500ms`, `30s`, `15min`, `2h`, `3d`. They are lengths of time; written where a moment is wanted (`at 1d + 4h`, `start: 1d;`), they count from the start of the scenario. In a formula they are never moments. `12:45` and `1d + 17:00` are moments everywhere. Time: `now()`; `became(φ)`, true only at the moment φ becomes true (`if became(o.status == Accepted) then o.payment.status == Held`); `φ for 30d`, true when φ has been true without a break for that long (`if l.status == Closed for 30d then exists b in Benefit: b.leave == l`).
 
-Geometry: `point(x)`, `distance(a, b)`, `pathLength(path)`. There are no functions for what a device does: what a rule needs to know is state of the device (`orders = orders + 1;` in its action, and `d.orders <= 1` in the rule). What lies at a place is an ordinary condition: `forall m in Entity where m.location == from: …`.
+Geometry: `point(x)`, `distance(a, b)`, `pathLength(path)`. There are no functions for what a device does: what a rule needs to know is state of the device (`d.mode == Failed`, `d.charge`). What lies at a place is an ordinary condition: `forall m in Entity where m.location == from: …`.

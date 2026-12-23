@@ -152,7 +152,7 @@ function renderTrace() {
       ...(e.index ? [] : run.model.startsWith).map((x) => `<div class="muted">different at the start: ${esc(startText(x))}</div>`),
       ...(e.index ? [] : run.model.problems).map((f) => `<div class="${f.kind === 'error' ? 'bad">⚠' : 'odd">?'} ${esc(f.subject)}: ${esc(f.detail)}</div>`),
       ...run.violations.filter((v) => v.start.moment === e.index).map((v) => `<div class="bad">⚠ ${esc(v.constraint)} [${esc(v.key)}] until ${v.end ? fmt(v.end.time) : 'the end'}: ${esc(v.detail)}</div>`),
-      ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),
+      ...run.stuck.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.story)} waits to the end for: ${esc(v.line)}${v.now ? `; ${esc(v.now)}` : ''}${v.held.length ? ` (not started: ${esc(v.held.join(', '))})` : ''}</div>`),
       ...run.knowledgeViolations.filter((v) => v.event === e.index).map((v) => (v.kind ? `<div class="bad">⚠ ${esc(v.module)} ${esc(v.problems.join('; '))}</div>` : `<div class="odd">? ${esc(v.module)}: ${esc(v.problems.join('; '))}</div>`)),
       ...badTransitions().filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ status ${esc(transitionText(v))}: ${esc(v.problems.join('; '))}</div>`),
       ...run.driftDecisions.filter((v) => v.event === e.index).map((v) => `<div class="bad">⚠ ${esc(v.module)} used a wrong copy: ${esc(v.drifts.join('; '))}</div>`),
@@ -225,7 +225,7 @@ function findProblems(): Problem[] {
     ...run.violations.map((v): Problem => ({ time: v.start.time, event: v.start.moment, kind: 'broken', label: 'constraint', text: `${v.constraint} [${v.key}] does not hold ${until(v)}`,
       notes: [note(v.detail), ...(docOf(v.constraint) ? [note(docOf(v.constraint)!, declared(`constraint ${v.constraint}`)[0])] : [])], help: [], places: at(v.start.moment, declared(`constraint ${v.constraint}`)), source: v })),
     ...run.stuck.map((v): Problem => ({ time: v.since, event: v.event, kind: 'broken', label: 'stuck', text: `${v.story} waits for \`${v.line}\` until the end`,
-      notes: v.held.length ? [note(`never started: ${v.held.join(', ')}`)] : [], help: [], places: at(v.event), source: v })),
+      notes: [...(v.now ? [note(v.now)] : []), ...(v.held.length ? [note(`never started: ${v.held.join(', ')}`)] : [])], help: [], places: at(v.event), source: v })),
     ...badTransitions().map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'status', text: `invalid status change ${transitionText(v)}`, notes: v.problems.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.driftDecisions.map((v): Problem => ({ time: v.time, event: v.event, kind: 'broken', label: 'stale-copy', text: `${v.module} decides on a stale copy`, notes: v.drifts.map((x) => note(x)), help: [], places: at(v.event), source: v })),
     ...run.knowledgeViolations.map((v): Problem => (v.kind

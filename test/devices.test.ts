@@ -1,4 +1,4 @@
-// Devices that are told: a command is a message with an `on`, `let` and `if` are steps, and nothing runs on a cycle of its own.
+// Devices that are told: a command is a message with an `on`, `let` and `if` are steps, a state says itself, and nothing runs on a cycle of its own.
 import { expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
 import { simulate } from '../src/core/runtime';
@@ -24,11 +24,13 @@ const system = (battery: string, more = '') => `system X {
   ${more}
 }`;
 
-const holds = `on Setpoint(power) => hold(power);
+const holds = `on Setpoint(asked) => hold(asked);
       action hold(p: MW) {
         let next = charge - p * 1min;
-        if next < 0 MWh then { power = 0; emit Empty(); } else { power = p; charge = next; }
-      }`;
+        if next < 0 MWh then { power = 0; Empty; } else { power = p; charge = next; }
+      }
+      in Giving {}
+      in Empty {}`;
 
 const build = (battery: string, stories: string, more = '', until = '10min') => compile({
   scenarioFile: 's.pulse',
@@ -52,18 +54,18 @@ test('`let` and `if` are steps of an action; nothing runs on a cycle of its own'
   const r = play(holds, 'story Call at 2min { Controller -> Setpoint(3) -> Bess }\n      story Again at 3min { Controller -> Setpoint(3) -> Bess }');
   expect(charge(r, 2)).toBe(0.05);
   expect(charge(r, 3)).toBe(0);
-  expect(() => parseSystem(system('every 1min { charge = 0; }'))).toThrow(/nothing runs on a cycle of its own: .* is a mode .* is a story/);
+  expect(() => parseSystem(system('every 1min { charge = 0; }'))).toThrow(/nothing runs on a cycle of its own: .* until something holds .* is a story/);
 });
 
 test('an action that reads what a module made is reported, like anybody', () => {
-  const r = play('on Setpoint(power) => hold(power); action hold(p: MW) { power = last(map(x in Plan: x.power)); }',
+  const r = play('on Setpoint(asked) => hold(asked); action hold(p: MW) { power = last(map(x in Plan: x.power)); }',
     'story Plans at 1min { new Plan Evening by Controller { power: 2; } Controller -> Setpoint(2) -> Bess }');
-  expect(r.knowledgeViolations.map((v) => [v.module, v.rule])).toContainEqual(['Bess', 'Bess.hold']);
+  expect(r.knowledgeViolations.map((v) => [v.module, v.rule])).toContainEqual(['Bess', 'Bess: on Setpoint(asked) => hold(asked)']);
   expect(r.knowledgeViolations.flatMap((v) => v.problems)).toContainEqual(expect.stringContaining("which is Controller's"));
   // What it reads after a wait is judged too.
-  const later = play('on Setpoint(power) => hold(power); action hold(p: MW) { wait 10s; power = last(map(x in Plan: x.power)); }',
+  const later = play('on Setpoint(asked) => hold(asked); action hold(p: MW) { wait 10s; power = last(map(x in Plan: x.power)); }',
     'story Plans at 1min { new Plan Evening by Controller { power: 2; } Controller -> Setpoint(2) -> Bess }');
-  expect(later.knowledgeViolations.find((v) => v.rule === 'Bess.hold')!.time).toBe(70);
+  expect(later.knowledgeViolations.find((v) => v.rule === 'Bess: on Setpoint(asked) => hold(asked)')!.time).toBe(70);
 });
 
 test('behaviour in a module is an error', () => {
@@ -71,7 +73,7 @@ test('behaviour in a module is an error', () => {
   expect(() => parseSystem(system('', 'module Other { on Setpoint(p) => hold(p); }'))).toThrow(/a module has no behaviour \(`on`\)/);
 });
 
-test('an action says what a story waits for', () => {
+test('going into a state says it, and a story that waits for it goes on', () => {
   const r = play(holds, `story Call at 2min { Controller -> Setpoint(7) -> Bess }
       story Told at 0s { Bess -> Empty() -> Controller }`);
   expect(r.stuck).toEqual([]);
@@ -79,8 +81,8 @@ test('an action says what a story waits for', () => {
 });
 
 test('the formatter keeps `on` and the steps of an `if` as they read', () => {
-  const written = 'device B {\n  on Setpoint(power)=>hold( power );\n  action hold(p: MW) {\n    let next = charge-1;\n    if next < 0 then  { power = 0; }\n    else { charge = next; }\n  }\n}\n';
-  expect(formatPulse(written)).toBe('device B {\n  on Setpoint(power) => hold(power);\n  action hold(p: MW) {\n    let next = charge - 1;\n    if next < 0 then { power = 0; } else { charge = next; }\n  }\n}\n');
+  const written = 'device B {\n  on Setpoint(asked)=>hold( asked );\n  action hold(p: MW) {\n    let next = charge-1;\n    if next < 0 then  { power = 0; }\n    else { charge = next; }\n  }\n}\n';
+  expect(formatPulse(written)).toBe('device B {\n  on Setpoint(asked) => hold(asked);\n  action hold(p: MW) {\n    let next = charge - 1;\n    if next < 0 then { power = 0; } else { charge = next; }\n  }\n}\n');
 });
 
 test('run from: the run begins there, and no story starts before it', () => {
@@ -100,11 +102,13 @@ test('run from: the run begins there, and no story starts before it', () => {
   expect(() => run('story Early at 14:00 { Controller -> Setpoint(1) -> Bess }')).toThrow('story Early starts at 14:00, before the run begins at 14:30');
 });
 
-test('a device says only when a line of a story happens: what no story has, or says while nobody waits, is reported once', () => {
-  const call = 'story Call at 2min { Controller -> Setpoint(7) -> Bess }\n      story Again at 3min { Controller -> Setpoint(7) -> Bess }';
-  const said = (r: ReturnType<typeof play>) => r.knowledgeViolations.flatMap((v) => v.problems.map((p) => `${v.module} ${p}`));
-  expect(said(play(holds, call))).toEqual(['Bess says Empty, and no story has that line']);
-  expect(said(play(holds, `${call}\n      story Told at 5min { Bess -> Empty() -> Controller }`))).toEqual(['Bess says Empty, and no story waits for it then']);
+test('a story that gets to the line later, while the device is still in that state, goes on at once', () => {
+  const r = play(holds, 'story Call at 2min { Controller -> Setpoint(7) -> Bess }\n      story Told at 5min { Bess -> Empty() -> Controller }');
+  expect([r.knowledgeViolations, r.stuck]).toEqual([[], []]);
+  expect(r.messages.find((m) => m.type === 'Empty')!.time).toBe(5 * 60);
+  // A reading is said when the story says it: a message that is none of its states.
+  const read = play(holds, 'story Reads at 1min { Bess -> Setpoint(Bess.power) -> Controller }');
+  expect([read.model.problems, read.stuck, read.messages.map((m) => m.time)]).toEqual([[], [], [60]]);
 });
 
 test('a part of a list: from one place until another, either end open, and below zero from the end', () => {

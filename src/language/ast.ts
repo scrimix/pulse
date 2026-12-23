@@ -8,7 +8,6 @@ export type Expr = (
   | { k: 'num'; value: number; time?: boolean; /** Written `12:45`: a moment, not a length of time. */ clock?: boolean; unit?: string }
   | { k: 'str'; value: string }
   | { k: 'name'; name: string }
-  | { k: 'var'; name: string }
   | { k: 'none' }
   | { k: 'bool'; value: boolean }
   | { k: 'member'; target: Expr; field: string }
@@ -61,16 +60,12 @@ export type TypeRef =
 export type Step = (
   | { s: 'move'; target: Expr; to: Expr; along?: Expr; over: Expr }
   | { s: 'wait'; over: Expr }
-  /** Ends everything else the device is doing; what was moving stays where it is. */
-  | { s: 'abort' }
   | { s: 'assign'; target: Expr; value: Expr }
   /** `until c { … }`: the steps are done every dt, together, until the condition holds; then the next step is done. */
   | { s: 'until'; cond: Expr; body: Step[] }
   /** `run(setpoint);`: the device does the steps of one of its actions; what it is given is worked out again each moment. */
   | { s: 'call'; action: string; args: Expr[] }
   | { s: 'forall'; name: string; source: Expr; where?: Expr; body: Step[] }
-  /** `emit Message(field: value, …)`: a device or node says something; a story line that waits for it goes on. */
-  | { s: 'emit'; message: string; args: { name: string; value: Expr }[] }
   /** `let x = e;`: a name for the steps after it. */
   | { s: 'let'; name: string; value: Expr }
   /** `if c then { … } else { … }`. */
@@ -79,22 +74,11 @@ export type Step = (
   | { s: 'go'; state: string; args: Expr[] }
 ) & { at: SourceLocation; src: string };
 
-/** `every 1s { … }`: what a device does on its own cycle, from the start of the run to its horizon. */
-
-/** `mode Running every dt { … }`: a mode the device can be in, and how its values change while it is (`dt`, a moment). The first one is where it starts. */
-export interface Mode { name: string; body?: Step[]; src: string; at: SourceLocation }
-
-/** `transition A, B -> C when condition { … }`: the only way a device changes its mode. A message named in the condition is true in the step it comes. */
-export interface ModeChange { from: string[]; to: string; when: Expr; body: Step[]; src: string; at: SourceLocation }
-
 /**
  * `in Picking(at: Spot) { … }`: a state a device can be in, the steps it does when it goes into it, and what it does
  * with a message told to it there (`on Place(at) => Placing(at);`). The first is where it starts.
  */
 export interface DeviceState { name: string; params: { name: string; type: TypeRef }[]; body: Step[]; handlers: Handler[]; src: string; at: SourceLocation }
-
-/** What a device or node does by itself: `when condition [after d] do body;` */
-export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at: SourceLocation }
 
 /** `key` marks the field that identifies a record type's values (a spec's article number). */
 /**
@@ -102,13 +86,13 @@ export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at:
  * copies `e` with `key` bound to the entry's key (`state at: Dict<Part, Location> replica of key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, worked out by the owner over what its thing holds. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`, from its `mode` declarations. */ modes?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; /** `charge: MWh in lowest..capacity`: where it must stay, both ends in it; the run checks it and never keeps it there. */ bounds?: Expr & { k: 'range' }; at: SourceLocation }
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`: the state it is in, from its `in` declarations. */ states?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; /** `charge: MWh in lowest..capacity`: where it must stay, both ends in it; the run checks it and never keeps it there. */ bounds?: Expr & { k: 'range' }; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
+/** `action run(target: MW) { … }`: steps with a name, that a state or an `on` does (`run(setpoint);`), or a story (`Olaf does takeAway(R2S1)`). */
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
-/** `on Setpoint(power) => run(power);`: the message a device is told starts that action; its fields are bound by position. */
-/** In a state, `body` is the step it does with the message (`=> Picking(at);`, `=> power = min(wanted, rated);`); `action` and `args` are its state when it goes into one. */
-export interface Handler { message: string; params: string[]; action: string; args: Expr[]; body?: Step[]; src: string; at: SourceLocation }
+/** `on Place(at) => Placing(at);`: what a device does with a message told to it; its fields are bound by position. Outside a state it holds in every state that has none for that message. */
+export interface Handler { message: string; params: string[]; body: Step[]; src: string; at: SourceLocation }
 /** Data a module writes or reads: a kind of thing, or one field of it. */
 export interface Fact { kind: string; field?: string; src: string }
 
@@ -124,7 +108,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; rules: Rule[]; modes: Mode[]; transitions: ModeChange[]; states: DeviceState[] }
+  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
   /** `per`: `module Monitor[site: id Site]` is one for each site, `Monitor[North]`. */

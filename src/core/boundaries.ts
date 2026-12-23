@@ -47,10 +47,7 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
   };
   const steps = (body: Step[], where: string) => {
     visit(body, where);
-    for (const step of body) {
-      if (step.s === 'emit') uses(step.message, `${where} emits ${step.message}`);
-      steps(innerSteps(step), where);
-    }
+    for (const step of body) steps(innerSteps(step), where);
   };
   for (const decl of block.body) switch (decl.d) {
     case 'node': case 'device': case 'entity':
@@ -64,19 +61,17 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
       }
       for (const handler of decl.handlers ?? []) {
         uses(handler.message, `${decl.name} is told ${handler.message}`);
-        steps(handler.body ?? [], decl.name);
+        steps(handler.body, decl.name);
       }
       for (const state of decl.states ?? []) {
+        // Going into it says it.
+        uses(state.name, `${decl.name} says ${state.name}`);
         for (const param of state.params) type(param.type, `${decl.name}: ${state.src}.${param.name}`);
         steps(state.body, `${decl.name}: ${state.src}`);
         for (const handler of state.handlers) {
           uses(handler.message, `${decl.name} is told ${handler.message}`);
-          steps(handler.body ?? [], decl.name);
+          steps(handler.body, decl.name);
         }
-      }
-      for (const rule of decl.rules) {
-        visit([rule.cond, rule.delay], decl.name);
-        steps(rule.body, decl.name);
       }
       break;
     case 'type':

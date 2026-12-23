@@ -12,10 +12,8 @@
 `in Picking(at: Spot) { … }` holds the steps a device does in a state, and `on Place(at) => Placing(at);` what it does with a message there. A step that names a state goes into it. `until charge <= lowest { charge -= power * dt; }` goes on until the condition holds; an `action` is a named block of steps that states call. A story waits with `Arm1 does Picking`. A device says the state it is in, and the run checks that. A device that goes into a state by itself, with no story waiting for it, is reported.
 - Why: see the initiative. Tried on an arm (`src/models/arm-cell`) and a battery (`src/models/site-battery`).
 - Open:
-  - a device whose message is none of its states (a light barrier that sees a part);
-  - a person or a machine that does something unasked (`Olaf does takeAway(R2S1)` before, a gripper that fails);
-  - the first state's steps at the start of the run;
   - the floor drawing of such an arm.
+  - answered in 5.2: a message that is none of a device's states is a reading, said when the story says it; `Olaf does takeAway(R2S1)` stays, an action done unasked; the first state's steps run at the start.
 
 <details><summary>Steps</summary>
 
@@ -32,18 +30,20 @@
 
 </details>
 
-### 💤 5.2 Every model on states, and the old forms out
-The energy model, the reserve model and the furniture line move to states, and then `mode`, `transition`, `action`, `emit` and the `on` outside a state are removed.
+### 👀 5.2 Every model on states, and the old forms out
+The energy model, the reserve model and the furniture line move to states, and then `mode`, `transition`, `emit`, `abort`, `when … do` and the old actions are removed. Each old form was checked first: what it said can be said with states (the list is in `docs/design.md`, "The old forms went").
 - Why: two ways of writing a device are one too many, and the old ones are where the flags and the double messages came from.
-- Open: what a device's readings are, now that it says its state (`ChargeReading` in the energy model).
-- Waits for the designer's review of 5.1.
+- Answered: a device's readings (`ChargeReading`) are messages that are none of its states, said when the story says it.
+- Later (the designer, 2026-12-23: it can wait): the battery's power is cut at once at a charge limit, and at once when told lower `Limits`; real ones reduce it before the limit, or at the ramp.
+- For review: `until false` for a meter; `TransferDone`, `Arrived` and `StoppedAt` as state names; the gantry's `Idle`; Olaf's `PartLifted` after the swap; the state field named `mode`; a calculated `target` instead of arguments that stay formulas.
 
 <details><summary>Steps</summary>
 
-- ⬜ the reserve battery, which goes from Running through Stopping to Empty today
-- ⬜ the energy model's battery, meter and panels; its readings as they work: the devices say them, a monitor collects them
-- ⬜ the furniture line: robots, belts, the CNC and Olaf; its sensors wait for 5.4
-- ⬜ the old forms out, with an error that says what to write instead
+- 👀 the reserve battery: Running, Stopping, Empty; the same numbers
+- 👀 the energy model's battery and meter; its readings are said by the story
+- 👀 the furniture line: belts, arms, the CNC, the gantry, the chariot and Olaf; no flags; its sensors wait for 5.4
+- 👀 the old forms out, with an error that says what to write instead
+- 👀 the site battery: each state says what it goes toward and where it ends (`until drained { approach(setpoint); } Empty;`); one `dt` of the inverter is an action (`approach`), called in an `until`; `drained` and `filled` name the charge limits, and block one direction of the power (`canGive`, `canTake`); Balancing holds at a limit; `Limits` is the power limit in every state, and the frequency's band comes with `Balance` (the designer)
 
 </details>
 
@@ -80,6 +80,7 @@ What a modeller needs to know to describe devices and the world well, in the ski
   - a step that lasts until something holds, instead of ticks;
   - a party that acts on what it was told is a module, not the world;
   - a sensor is physical, not a node.
+  - a limit that blocks one direction is a limit, not a state: a full battery still discharges at once (the designer, 2026-12-23: "it will temporarily enter full state and then it would need discharge anyway"); a state is where the device does something else, and leaving it needs something new.
 - Open: it needs a look with the designer before it is written.
 
 <details><summary>Steps</summary>
@@ -90,14 +91,13 @@ What a modeller needs to know to describe devices and the world well, in the ski
 
 </details>
 
-### 💤 5.6 States in the README, the help and the skill
+### 👀 5.6 States in the README, the help and the skill
 The language reference in the skill, the help's language page and the README, with states instead of modes, transitions, actions and `emit`.
 - Why: a modeller using the skill writes the old forms, which will be errors after 5.2.
-- Waits for the designer's review of 5.1.
 
 <details><summary>Steps</summary>
 
-- ⬜ the skill's language reference on devices
-- ⬜ the help's language and runtime pages, and the README
+- 👀 the skill's language reference on devices
+- 👀 the help's language and runtime pages, and the README; the parcel locker example on states
 
 </details>

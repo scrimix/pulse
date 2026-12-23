@@ -43,27 +43,39 @@ system BatteryTrading {
       // Out of the battery; below zero it is charging.
       state power: MW = 0;
 
-      on Setpoint(power) => hold(power);
-      on PartBreaks(left) => breakPart(left);
-      action hold(wanted: MW) { setpoint = wanted; }
-      action breakPart(left: MW) {
+      // Whatever it is doing.
+      on Setpoint(asked) => setpoint = asked;
+      on PartBreaks(left) => {
         canGive = left;
         power = min(power, left);
       }
 
-      // Its power goes toward the setpoint as fast as it can, as far as it can.
-      mode Running every dt {
-        let target = clamp(setpoint, -rated, canGive);
-        power += clamp(target - power, -ramp * dt, ramp * dt);
-        charge -= power * dt;
+      // Its power goes toward the setpoint as fast as it can, as far as it can, until it is empty or full.
+      in Running {
+        until (charge <= 0 MWh and power > 0 MW) or (charge >= capacity and power < 0 MW) {
+          let target = clamp(setpoint, -rated, canGive);
+          power += clamp(target - power, -ramp * dt, ramp * dt);
+          charge -= power * dt;
+        }
+        power = 0 MW;
+        if charge <= 0 MWh then { Empty; } else { Full; }
       }
-      mode Empty;
-      mode Full;
 
-      transition Running -> Empty when charge <= 0 MWh and power > 0 MW { power = 0 MW; }
-      transition Running -> Full when charge >= capacity and power < 0 MW { power = 0 MW; }
-      transition Empty -> Running when Setpoint and setpoint < 0 MW;
-      transition Full -> Running when Setpoint and setpoint > 0 MW;
+      // It only charges.
+      in Empty {
+        on Setpoint(asked) => {
+          setpoint = asked;
+          if asked < 0 MW then { Running; }
+        }
+      }
+
+      // It only gives.
+      in Full {
+        on Setpoint(asked) => {
+          setpoint = asked;
+          if asked > 0 MW then { Running; }
+        }
+      }
     }
     device SolarPark {
       peak: MW;
@@ -87,8 +99,8 @@ system BatteryTrading {
       // The count when it was put up.
       installed: MWh;
       state register: MWh = installed;
-      mode Counting every dt {
-        register += (connection.solar.power + connection.battery.power) * dt;
+      in Counting {
+        until false { register += (connection.solar.power + connection.battery.power) * dt; }
       }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.

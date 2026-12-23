@@ -212,44 +212,54 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
   knowledge Lockers {
     // The box in the courier's hands, and later behind a door.
     entity Parcel;
-    enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
-      on Scan(parcel) =&gt; scan(parcel);
-      action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
-      on EnterCode(code) =&gt; enterCode(code);
-      action enterCode(code: Number) { emit CodeEntered(code: code); }
-      on ShowOnMap(box) =&gt; showOnMap(box);
-      action showOnMap(box: id Box) { map = box; }
-      on SayWrongCode() =&gt; sayWrongCode();
-      action sayWrongCode() { map = none; }
+      in Ready {
+        on Scan(parcel) =&gt; ParcelScanned(parcel);
+        on EnterCode(code) =&gt; CodeEntered(code);
+      }
+      // Until the service says what to show.
+      in ParcelScanned(parcel: id Parcel) {
+        on ShowOnMap(box) =&gt; {
+          map = box;
+          Ready;
+        }
+      }
+      in CodeEntered(code: Number) {
+        on ShowOnMap(box) =&gt; {
+          map = box;
+          Ready;
+        }
+        on SayWrongCode() =&gt; {
+          map = none;
+          Ready;
+        }
+      }
     }
     device Box {
       state inside: id Parcel? = none;
-      state door: DoorState = Locked;
-      state light: Light = Off;
-      // The door opens a little by itself.
-      on PopOpen() =&gt; popOpen();
-      action popOpen() { door = Ajar; light = On; }
-      on PullOpen() =&gt; open();
-      action open() { door = Open; }
-      // The door bounces back and locks.
-      on PullTooHard() =&gt; openTooHard();
-      action openTooHard() {
-        door = Open;
-        wait 1s;
-        door = Locked;
-        light = Off;
-        emit DoorClosed(box: self);
+      // Lit while its door is open.
+      light: Light = if mode == DoorClosed then Off else On;
+      in DoorClosed {
+        // The door opens a little by itself.
+        on PopOpen() =&gt; Ajar;
       }
-      on PutIn(parcel) =&gt; putIn(parcel);
-      action putIn(parcel: id Parcel) { inside = parcel; }
-      on TakeOut() =&gt; takeOut();
-      action takeOut() { inside = none; }
-      on PushShut() =&gt; close();
-      action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
+      in Ajar {
+        on PullOpen() =&gt; Open;
+        on PullTooHard() =&gt; BouncingBack;
+      }
+      in Open {
+        on PutIn(parcel) =&gt; inside = parcel;
+        on TakeOut() =&gt; inside = none;
+        on PushShut() =&gt; DoorClosed;
+      }
+      // The door bounces back and locks.
+      in BouncingBack {
+        wait 1s;
+        DoorClosed;
+      }
     }
     message Scan { parcel: id Parcel; }
     message EnterCode { code: Number; }
@@ -263,7 +273,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     message PushShut;
     message ParcelScanned { parcel: id Parcel; }
     message CodeEntered { code: Number; }
-    message DoorClosed { box: id Box; }
+    message DoorClosed;
   }
   knowledge Deliveries {
     knows: id Parcel, id Box;
@@ -319,7 +329,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     Carl -&gt; PullOpen() -&gt; Box7
     Carl -&gt; PutIn(AnnParcel) -&gt; Box7
     Carl -&gt; PushShut() -&gt; Box7
-    Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
+    Box7 -&gt; DoorClosed() -&gt; LockerService
     LockerService -&gt; ParcelIsHere(AnnDelivery, Box7, 4821) -&gt; Ann
     change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
@@ -329,7 +339,7 @@ Till -&gt; MakeOrder(AnnOrder) -&gt; Barista</pre>
     LockerService -&gt; PopOpen() -&gt; Box7
     LockerService -&gt; ShowOnMap(Box7) -&gt; Screen1
     Ann -&gt; PullTooHard() -&gt; Box7
-    Box7 -&gt; DoorClosed(Box7) -&gt; LockerService
+    Box7 -&gt; DoorClosed() -&gt; LockerService
     LockerService -&gt; ThanksForPickingUp(AnnDelivery) -&gt; Ann
   }
   story TryAgain after PickUp {
@@ -376,7 +386,7 @@ story Mill after Store, PrepareMachine {
 story CheckStock at 8h every 1h {
   Warehouse -&gt; StockCount(Stock1.left) -&gt; Purchasing
 }</pre>
-<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li><i>for</i>: the same story for each item of a list, or for each pair: <i>story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }</i>. Inside a story, <i>for</i> repeats lines, one pass after the other.</li><li>A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.</li></ul>
+<ul><li><i>at</i>: at a moment, and with <i>every</i> again and again.</li><li><i>after</i>: when other stories are finished.</li><li><i>for</i>: the same story for each item of a list, or for each pair: <i>story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }</i>. Inside a story, <i>for</i> repeats lines, one pass after the other.</li><li>A message from a device: a device says the state it goes into, and the story goes on when it does. If it never comes, the run says who is still waiting, and what the device is doing instead.</li></ul>
 <p><b>Some steps are the same every time.</b> Whoever orders, the shop prepares the order in the same way. Written out in every story, the copies drift apart, and nobody sees that they were meant to be the same. A <i>scene</i> says it once, and a story plays it by name:</p>
 <pre>scene PrepareOrder(order, packing) {
   new Order order by Checkout from PlaceOrder { cart; }
@@ -461,7 +471,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <tr><th><i>module</i></th><td>A part of the system that takes care of something: the knowledge it works with (<i>knows</i>; <i>id Order</i> is only which order), the data it is responsible for (<i>writes</i>), and the messages it can receive and send (<i>receives</i>, <i>sends</i>). <em>Who is really responsible? Do they have what they need at that moment?</em><code>module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }</code></td></tr>
 <tr><th><i>constraint</i></th><td>A rule that must hold. It is checked, not enforced. <em>Who loses what when it breaks? Is it a real rule, or one we made up?</em><code>constraint NotOversold { kind: resource; formula { forall s in Stock: s.left &gt;= 0 } }</code></td></tr>
 <tr><th><i>issue</i></th><td>A problem the design is known to have: who reads whose things. What it covers is silenced, and the run lists it under the issue. Its comment says what is wrong. <em>Is it still true? What would fixing it take?</em><code>issue OrderDeskLooksUpOrders { by: OrderDesk; reads: Order; }</code></td></tr>
-<tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. <em>What can it really do and notice, and how long does it take?</em><code>device Battery { capacity: MWh; state charge: MWh; }</code></td></tr>
+<tr><th><i>device</i></th><td>A machine or a person that moves or changes things in the world, and takes time for it. It is always in one of its states (<i>in</i>), and does there what the state says: until something holds, or until it is told something. <em>What can it really do and notice, how long does it take, and what does it do by itself?</em><code>device Battery { state charge: MWh; in Running { until charge &lt;= lowest { charge -= power * dt; } Empty; } … }</code></td></tr>
 <tr><th><i>scenario</i></th><td>One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one that is imported from another file, and can say what is different at the start (<i>start { change Lamp { price: 60; } }</i>). <em>Has this happened, or could it? What happened the last time?</em><code>scenario AnnCancels extends AnnBuysALamp { … }</code></td></tr>
 <tr><th><i>story</i></th><td>One continuous piece of behaviour, as data flow. Stories run side by side and start each other. <em>Who or what really starts this, and what does it wait for?</em><code>story Ship after Pack { … }</code></td></tr>
 <tr><th><i>scene</i></th><td>Lines that several stories have in common, written once. A story plays them by name, with its own things, and they run as if written there. <em>Is it really the same each time?</em><code>play PrepareOrder(AnnOrder, AnnPacking, AnnPayment)</code></td></tr>
@@ -478,7 +488,7 @@ knowledge Warehousing { knows: id Product; }</pre>
 <p><b>What it does</b></p>
 <ul><li>Delivers each message, records its values, and moves the status of the things it is about.</li><li>Simulates devices over time: a belt moves a part, a battery loses charge.</li><li>Runs the stories side by side, and starts the ones that wait for others.</li></ul>
 <p><b>What it checks on the way</b></p>
-<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or is it its own?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Has the original changed since somebody got the copy they use?</li></ul>
+<ul><li>Does every constraint still hold?</li><li>Was the sender told what it says, or is it its own?</li><li>Was the thing in a state in which this message makes sense?</li><li>Is any story waiting for something that never comes?</li><li>Did a device change by itself, with nobody waiting to hear of it?</li><li>Has the original changed since somebody got the copy they use?</li></ul>
 <p><b>What it does not do.</b> It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.</p>
 <p><b>What you get:</b> everything that happened in order, the state at every moment, the broken constraints, and what each module had to know.</p>
 <p><b>Errors and problems.</b> An error means the model is wrong as written: fix it first. A problem is the design doing something wrong, for you to judge. What a known <i>issue</i> covers is silenced and listed under it; an issue that silences nothing is a problem.</p>`,

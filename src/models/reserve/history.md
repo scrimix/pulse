@@ -21,3 +21,7 @@ The project's expected run: the battery stops at about 14:57:30 with about 0.194
 - Could the dispatch have split the call between North (0.7 MWh above its lowest) and South (0.3 MWh)?
 
 **Not modelled yet:** a second scenario, where the grid's frequency dips while the call runs and the battery also has to answer the frequency (task 6.2); a call that comes while a battery charges; telemetry that does not come; a site that fails during a call.
+
+## On states (2026-12-23, for review)
+
+The battery's modes and transitions are states now: `Running` until its lowest charge while giving, `Stopping` until its power is zero, then `Empty`, which takes only a setpoint that charges. The times and numbers did not change. The run now also reports `NorthBattery Running -> Stopping goes there by itself, and no story waits`: the monitor hears of it only in its minute telemetry.

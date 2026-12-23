@@ -189,7 +189,7 @@ export function formatRun(run: Run, options: { brief?: boolean } = {}): string {
   }
   if (run.stuck.length) {
     out.push('', 'Stories still waiting at the end');
-    for (const s of run.stuck) out.push(`  ${s.story} since ${time(s.since)}: ${s.line}${s.held.length ? ` (not started: ${s.held.join(', ')})` : ''}`);
+    for (const s of run.stuck) out.push(`  ${s.story} since ${time(s.since)}: ${s.line}${s.now ? `; ${s.now}` : ''}${s.held.length ? ` (not started: ${s.held.join(', ')})` : ''}`);
   }
   if (run.stopped) out.push('', `The run stopped at ${time(run.stopped.time)}: ${run.stopped.message}`);
   out.push('', 'Constraint violations');

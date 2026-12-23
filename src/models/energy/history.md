@@ -234,3 +234,7 @@ The battery is full 0.4 seconds later than before (its power takes 5/6 of a seco
 - A rate on the charge (`changing by -power`), a `when charge reaches 0 MWh` line, and a `given` field in the battery for the meter to read. The designer: the transitions were not written down, and what the meter counts is the meter's.
 - The designer's own sketch had a `limit` and a `LimitReached` state, and the LLM left them out. They are in the language now; this battery runs to empty and full, and does not use them yet.
 - `Running -> LimitReached when charge <= limit.min or …` without the direction of the power: at the limit, a setpoint that charges took the battery out, and it went straight back in. The run showed it.
+
+## On states (2026-12-23, for review)
+
+The battery's modes are states: `Running` until it is empty or full, then `Empty` or `Full`, which a setpoint the other way takes back to `Running`. A setpoint and a broken part are taken in every state (`on` on the device). The meter counts in a state that never ends (`until false`). The run is the same, and the battery being Full at 1d + 13:00 + 1s is now reported as a change nobody hears of, since no story waits for it.

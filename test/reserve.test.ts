@@ -14,8 +14,10 @@ test('the model is right as written, and nobody reads or is told what is not the
 });
 
 test('North\'s battery passes its lowest charge while it ramps down, and stops with about 0.194 MWh', () => {
-  const stops = run.events.filter((e) => e.kind === 'transition').map((e) => [e.label, Math.round(e.time)]);
-  expect(stops).toEqual([['NorthBattery: Running -> Stopping', at('14:56:30')], ['NorthBattery: Stopping -> Empty', at('14:56:57')]]);
+  const stops = run.events.filter((e) => e.kind === 'transition').map((e) => [e.label.replace(/^.* · /, ''), Math.round(e.time)]);
+  expect(stops).toEqual([['NorthBattery is Stopping', at('14:56:30')], ['NorthBattery is Empty', at('14:56:57')]]);
+  // It stops by itself, and no story hears it: the monitor does not know.
+  expect(run.transitions.map((t) => [t.entity, t.from, t.to])).toEqual([['NorthBattery', 'Running', 'Stopping']]);
   expect(mwh(fieldAt(run, 'NorthBattery', 'charge', at('15:10')))).toBeCloseTo(0.194, 3);
   expect(run.violations.map((v) => [v.constraint, v.key])).toContainEqual(['Battery.charge', 'NorthBattery']);
 });

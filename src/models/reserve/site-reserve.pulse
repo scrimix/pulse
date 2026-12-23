@@ -24,24 +24,35 @@ system SiteReserve {
       state setpoint: MW = 0;
       state power: MW = 0;
 
-      on Setpoint(power) => hold(power);
-      action hold(wanted: MW) { setpoint = wanted; }
+      // Whatever it is doing.
+      on Setpoint(asked) => setpoint = asked;
 
-      mode Running every dt {
-        let target = clamp(setpoint, -rated, rated);
-        power += clamp(target - power, -ramp * dt, ramp * dt);
-        charge -= power * dt;
+      in Running {
+        until charge <= lowest and power > 0 MW {
+          let target = clamp(setpoint, -rated, rated);
+          power += clamp(target - power, -ramp * dt, ramp * dt);
+          charge -= power * dt;
+        }
+        Stopping;
       }
+
       // At its lowest charge its power goes down as fast as it can.
-      mode Stopping every dt {
-        power += clamp(0 MW - power, -ramp * dt, ramp * dt);
-        charge -= power * dt;
+      in Stopping {
+        until power <= 0 MW {
+          power += clamp(0 MW - power, -ramp * dt, ramp * dt);
+          charge -= power * dt;
+        }
+        power = 0 MW;
+        Empty;
       }
-      mode Empty;
 
-      transition Running -> Stopping when charge <= lowest and power > 0 MW;
-      transition Stopping -> Empty when power <= 0 MW { power = 0 MW; }
-      transition Empty -> Running when Setpoint and setpoint < 0 MW;
+      // It only charges.
+      in Empty {
+        on Setpoint(asked) => {
+          setpoint = asked;
+          if asked < 0 MW then { Running; }
+        }
+      }
     }
     entity Site { battery: Battery; }
 

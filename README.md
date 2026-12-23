@@ -381,44 +381,54 @@ system ParcelLocker {
   knowledge Lockers {
     // The box in the courier's hands, and later behind a door.
     entity Parcel;
-    enum DoorState { Locked, Ajar, Open }
     enum Light { Off, On }
     // One for the whole locker.
     device Screen {
       state map: id Box? = none;
-      on Scan(parcel) => scan(parcel);
-      action scan(parcel: id Parcel) { emit ParcelScanned(parcel: parcel); }
-      on EnterCode(code) => enterCode(code);
-      action enterCode(code: Number) { emit CodeEntered(code: code); }
-      on ShowOnMap(box) => showOnMap(box);
-      action showOnMap(box: id Box) { map = box; }
-      on SayWrongCode() => sayWrongCode();
-      action sayWrongCode() { map = none; }
+      in Ready {
+        on Scan(parcel) => ParcelScanned(parcel);
+        on EnterCode(code) => CodeEntered(code);
+      }
+      // Until the service says what to show.
+      in ParcelScanned(parcel: id Parcel) {
+        on ShowOnMap(box) => {
+          map = box;
+          Ready;
+        }
+      }
+      in CodeEntered(code: Number) {
+        on ShowOnMap(box) => {
+          map = box;
+          Ready;
+        }
+        on SayWrongCode() => {
+          map = none;
+          Ready;
+        }
+      }
     }
     device Box {
       state inside: id Parcel? = none;
-      state door: DoorState = Locked;
-      state light: Light = Off;
-      // The door opens a little by itself.
-      on PopOpen() => popOpen();
-      action popOpen() { door = Ajar; light = On; }
-      on PullOpen() => open();
-      action open() { door = Open; }
-      // The door bounces back and locks.
-      on PullTooHard() => openTooHard();
-      action openTooHard() {
-        door = Open;
-        wait 1s;
-        door = Locked;
-        light = Off;
-        emit DoorClosed(box: self);
+      // Lit while its door is open.
+      light: Light = if mode == DoorClosed then Off else On;
+      in DoorClosed {
+        // The door opens a little by itself.
+        on PopOpen() => Ajar;
       }
-      on PutIn(parcel) => putIn(parcel);
-      action putIn(parcel: id Parcel) { inside = parcel; }
-      on TakeOut() => takeOut();
-      action takeOut() { inside = none; }
-      on PushShut() => close();
-      action close() { door = Locked; light = Off; emit DoorClosed(box: self); }
+      in Ajar {
+        on PullOpen() => Open;
+        on PullTooHard() => BouncingBack;
+      }
+      in Open {
+        on PutIn(parcel) => inside = parcel;
+        on TakeOut() => inside = none;
+        on PushShut() => DoorClosed;
+      }
+      // The door bounces back and locks.
+      in BouncingBack {
+        wait 1s;
+        DoorClosed;
+      }
     }
     message Scan { parcel: id Parcel; }
     message EnterCode { code: Number; }
@@ -432,7 +442,7 @@ system ParcelLocker {
     message PushShut;
     message ParcelScanned { parcel: id Parcel; }
     message CodeEntered { code: Number; }
-    message DoorClosed { box: id Box; }
+    message DoorClosed;
   }
   knowledge Deliveries {
     knows: id Parcel, id Box;
@@ -491,7 +501,7 @@ scenario DoorBouncesBack {
     Carl -> PullOpen() -> Box7
     Carl -> PutIn(AnnParcel) -> Box7
     Carl -> PushShut() -> Box7
-    Box7 -> DoorClosed(Box7) -> LockerService
+    Box7 -> DoorClosed() -> LockerService
     LockerService -> ParcelIsHere(AnnDelivery, Box7, 4821) -> Ann
     change AnnDelivery by LockerService from ParcelIsHere { box; code; }
   }
@@ -501,7 +511,7 @@ scenario DoorBouncesBack {
     LockerService -> PopOpen() -> Box7
     LockerService -> ShowOnMap(Box7) -> Screen1
     Ann -> PullTooHard() -> Box7
-    Box7 -> DoorClosed(Box7) -> LockerService
+    Box7 -> DoorClosed() -> LockerService
     LockerService -> ThanksForPickingUp(AnnDelivery) -> Ann
   }
   story TryAgain after PickUp {
@@ -583,7 +593,7 @@ story CheckStock at 8h every 1h {
 - `at`: at a moment, and with `every` again and again.
 - `after`: when other stories are finished.
 - `for`: the same story for each item of a list, or for each pair: `story Store for (part, start) in [(Part1, 5s), (Part2, 35s)] at start { … }`. The run calls them `Store[Part1]` and `Store[Part2]`, and `after Store` waits for both. Inside a story, `for part in [Part1, Part2] { … }` repeats lines, one pass after the other. `for q: Quarter in 12:00..13:00` goes through the quarters of an hour.
-- A message from a device: the story goes on when it comes. If it never comes, the run says who is still waiting.
+- A message from a device: a device says the state it goes into, and the story goes on when it does. If it never comes, the run says who is still waiting, and what the device is doing instead.
 
 **Some steps are the same every time.** Whoever orders, the shop prepares the order in the same way. Written out in every story, the copies drift apart, and nobody sees that they were meant to be the same. A `scene` says it once, and a story plays it by name:
 
@@ -721,7 +731,7 @@ Each element makes you answer a question about the real system. An answer you do
 | `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `issue` | A problem the design is known to have: who reads whose things. What it covers is silenced, and the run lists it under the issue. Its comment says what is wrong. | Is it still true? What would fixing it take? | `issue OrderDeskLooksUpOrders { by: OrderDesk; reads: Order; }` |
-| `device` | A machine or a person that moves or changes things in the world, and takes time for it. | What can it really do and notice, and how long does it take? | `device Battery { capacity: MWh; state charge: MWh; }` |
+| `device` | A machine or a person that moves or changes things in the world, and takes time for it. It is always in one of its states (`in`), and does there what the state says: until something holds, or until it is told something. | What can it really do and notice, how long does it take, and what does it do by itself? | `device Battery { state charge: MWh; in Running { until charge <= lowest { charge -= power * dt; } Empty; } … }` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one that is imported from another file, and can say what is different at the start (`start { change Lamp { price: 60; } }`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
 | `scene` | Lines that several stories have in common, written once. A story plays them by name, with its own things, and they run as if written there. | Is it really the same each time? | `play PrepareOrder(AnnOrder, AnnPacking, AnnPayment)` |
@@ -756,6 +766,7 @@ The runtime plays a scenario on its own clock, event by event. Nothing is random
 - Was the sender told what it says, or is it its own?
 - Was the thing in a state in which this message makes sense?
 - Is any story waiting for something that never comes?
+- Did a device change by itself, with nobody waiting to hear of it?
 - Has the original changed since somebody got the copy they use?
 
 **What it does not do.** It never decides for a module: the decisions are yours, and you write them in the stories. It never repairs anything either. If the design allows a mistake, the mistake happens and you see it.

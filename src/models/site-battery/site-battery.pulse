@@ -12,10 +12,10 @@ system SiteBattery {
   knowledge Batteries {
     // Told to the battery: what to give; below zero it charges.
     message Setpoint { power: MW; }
-    // Told to the battery: the least and the most it may give from now on; below zero it takes.
-    message Limits { least: MW; most: MW; }
-    // Told to the battery: give and take with the frequency.
-    message Balance;
+    // Told to the battery: from the least to the most it may give from now on; below zero it takes.
+    message Limits { power: Range<MW>; }
+    // Told to the battery: give and take with the frequency, within this band; below zero it takes.
+    message Balance { band: Range<MW>; }
 
     // Said by the battery: the state it is in.
     message Standby;
@@ -35,22 +35,27 @@ system SiteBattery {
       // Out of the battery; below zero it is charging.
       state power: MW = 0;
       // What it may give and take, as it was last told.
-      state least: MW = -rated;
-      state most: MW = rated;
-      // What the frequency asks of it: all of most at 0.2 Hz below 50 Hz, all of least at 0.2 Hz above.
+      state limits: Range<MW> = -rated..rated;
+      // What it gives and takes for the frequency, as it was asked to balance.
+      state band: Range<MW> = 0 MW..0 MW;
+
+      // Charge limits: it stops giving at its lowest and taking at its capacity.
+      drained: Bool = charge <= lowest;
+      filled: Bool = charge >= capacity;
+      // What it may give and take now: nothing out when drained, nothing in when filled.
+      canGive: MW = if drained then 0 MW else min(limits.max, rated);
+      canTake: MW = if filled then 0 MW else max(limits.min, -rated);
+
+      // What the frequency asks of it: all of the band's most at 0.2 Hz below 50 Hz, all of its least at 0.2 Hz above.
       balancing: MW =
         let share = clamp((50 Hz - Grid.frequency) / 0.2 Hz, -1, 1) in
-        if share > 0 then share * most else -share * least;
+        if share > 0 then share * band.max else -share * band.min;
 
-      // Its power goes toward the target as fast as it can change, until it is empty or full.
-      action run(target: MW) {
-        until (charge <= lowest and power > 0 MW) or (charge >= capacity and power < 0 MW) {
-          let wanted = clamp(target, max(least, -rated), min(most, rated));
-          power += clamp(wanted - power, -ramp * dt, ramp * dt);
-          charge -= power * dt;
-        }
-        power = 0 MW;
-        if charge <= lowest then { Empty; } else { Full; }
+      // In one dt its power goes toward the goal as fast as it can change; past what it may give or take, it is cut at once.
+      action approach(goal: MW) {
+        let allowed = clamp(goal, canTake, canGive);
+        power = clamp(power + clamp(allowed - power, -ramp * dt, ramp * dt), canTake, canGive);
+        charge -= power * dt;
       }
 
       // Told a setpoint, it gives or takes it.
@@ -65,41 +70,45 @@ system SiteBattery {
         }
       }
 
-      // Whatever it is doing.
-      on Limits(low, high) => {
-        least = low;
-        most = high;
-      }
+      // In every state: it keeps its power within what it is told.
+      on Limits(allowed) => limits = allowed;
 
       in Standby {
         on Setpoint(asked) => follow(asked);
-        on Balance() => Balancing;
-        run(0 MW);
+        on Balance(asked) => {
+          band = asked;
+          Balancing;
+        }
+        until power == 0 MW { approach(0 MW); }
       }
 
       in Discharging {
         on Setpoint(asked) => follow(asked);
-        run(setpoint);
+        until drained { approach(setpoint); }
+        Empty;
       }
 
       in Charging {
         on Setpoint(asked) => follow(asked);
-        run(setpoint);
+        until filled { approach(setpoint); }
+        Full;
       }
 
-      // It gives and takes with the frequency, by itself, until it is told a setpoint.
+      // It gives and takes with the frequency, by itself, until it is told a setpoint; at a charge limit it holds there.
       in Balancing {
         on Setpoint(asked) => follow(asked);
-        run(balancing);
+        until false { approach(balancing); }
       }
 
-      // At its lowest charge: it only charges.
+      // At its lowest charge it gives nothing, and only charges.
       in Empty {
+        power = 0 MW;
         on Setpoint(asked) => if asked < 0 MW then { follow(asked); }
       }
 
-      // Full: it only gives.
+      // Full: it takes nothing, and only gives.
       in Full {
+        power = 0 MW;
         on Setpoint(asked) => if asked > 0 MW then { follow(asked); }
       }
     }

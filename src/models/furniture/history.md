@@ -162,3 +162,9 @@ The rest rests on others by its nature, and says so: milling on articles and on 
 ## Not modelled yet, or assumed
 
 Who orders a cargo and is told that it left, a cargo with several sets, how the empty stack base gets into its zone (it is there from the start), several cargos at once, what happens to a set that cannot be finished, what becomes of a move that a failing machine left half done, what else stops by itself when one machine fails, shield handling after staging, chariot priorities when several zones call, rack slot counts and part fit, parts coming in over the western piece of the lower central belt (no scenario), whether skipped parts really ride through the CNC line, and back on the lower central belt when they are kept (assumed), skipping one of two parts of the same article (the cargo would skip both), whether the upper one stands still when a part crosses over (assumed), the split of work between the two warehouse robots, and belt, CNC and chariot timings.
+
+## On states (2026-12-23, for review)
+
+The language lost `emit`, `when … do`, `abort` and modes, so the machines are told in states: a belt waits until something lies on its entry, carries it and is `Arrived(end)` until it is released; an arm is `Ready`, `Transferring`, `TransferDone` or `Failed`; the CNC line, the gantry and the chariot the same way. The flags `failed` and `orders` are gone: a second order to a busy arm is now the run's report that it does nothing with it, and the constraint `OneOrderAtATime` went with the flag. `NothingStartsWhileStopped` reads the states. The operator's `restart` went: the arm's `on Repair()` is it. The runs give the same findings.
+
+**For the designer to check:** `TransferDone`, `Arrived` and `StoppedAt` are states that read as events; the gantry's first state is `Idle`, since `Ready` is a word of another block; in the swap Olaf's `PartLifted` lines come after the swap is done.

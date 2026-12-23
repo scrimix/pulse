@@ -20,7 +20,8 @@ const told = (file: string, scenario: string, patch?: (text: string) => string) 
   const r = runFile(file, scenario, patch);
   expect(staticProblems(r)).toEqual([]);
   expect(knowledge(r)).toEqual([]);
-  expect(r.transitions.filter((t) => t.problems.length)).toEqual([]);
+  // The battery fills up with the sun by itself (its own test below).
+  expect(r.transitions.filter((t) => t.problems.length && t.lifecycle !== 'Battery.mode')).toEqual([]);
   return r;
 };
 
@@ -61,6 +62,11 @@ describe('battery trading: sun and battery behind one cable', () => {
     }
 $&`);
   const goesRight = (text: string) => calledToTheEnd(keepsExtraSun(nothingBreaks(text)));
+
+  test('the battery fills up with the sun by itself, and the dispatcher hears of it only by its readings', () => {
+    const full = evening().transitions.filter((t) => t.problems.length);
+    expect(full.map((t) => [t.entity, t.from, t.to, Math.round(t.time) - h(13)])).toEqual([['BigBattery', 'Running', 'Full', 1]]);
+  });
 
   test('every delivery period is metered; sold past the cable, both called ones fall short', () => {
     expect(each(evening(), 'metered')).toEqual([1, 1, 1.25, 1.25, 1, 1, 1, 1]);
@@ -167,7 +173,7 @@ $&`);
   test('what is available can be old: a part breaks while the trader is selling', () => {
     const r = evening((text) => nothingBreaks(text).replace(/( *)story Day2EveningSun/, `
     story APartBreaksEarly at 1d + 15h + 1s {
-      BigBattery does breakPart(2)
+      Wear -> PartBreaks(2) -> BigBattery
       BigBattery -> PowerIsLimited(BigBattery, BigBattery.canGive) -> Dispatcher
       change EveningPlan by Dispatcher from PowerIsLimited { canGive; }
       new Availability TooLate by Dispatcher { power: EveningPlan.available; energy: last(EveningPlan.chargeLeft); }
@@ -239,7 +245,7 @@ $&`));
 }`) : text));
     // Full after an hour, an hour before it was told to stop; its power comes up to 2.5 MW in 5/6 of a second.
     expect(staticProblems(r)).toEqual([]);
-    const full = r.events.find((e) => e.label === 'BigBattery: Running -> Full')!;
+    const full = r.events.find((e) => e.label.endsWith('BigBattery is Full'))!;
     expect(full.time).toBeCloseTo(h(12) + 1 + 5 / 12, 3);
   });
 });

@@ -3,9 +3,9 @@
 How they are written: [README.md](README.md).
 
 ### 🔨 1 Release 0.5.8
-After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1. The skill's language reference has bounds, a module for each, paths and lookups, and the plugin is at 0.5.8, to be tried on a real project (2026-12-23).
+After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1. The skill's language reference has bounds, a module for each, paths, lookups and a device's states (5.6), and the plugin is at 0.5.8, to be tried on a real project (2026-12-23).
 - Why: each step is reviewed before the next; the plugin is still at 0.5.7.
-- Open: the parcel-locker example in help and README got the door commands `PullOpen`, `PullTooHard`, `PushShut`, converted mechanically, wording not agreed.
+- Open: the parcel-locker example in help and README got the door commands `PullOpen`, `PullTooHard`, `PushShut`, converted mechanically, wording not agreed; it is on states now (`DoorClosed`, `Ajar`, `Open`, `BouncingBack`), also for review.
 
 <details><summary>Steps</summary>
 
@@ -42,3 +42,7 @@ The decisions in `docs/design.md` marked "for review" or "on trial" (2026-12-14 
 ### ⬜ 9 One way to say each thing: find what can be folded together
 Count which constructs each model uses, and find the ones that say the same idea twice: an entity's `lifecycle` (`Placed -> Accepted on OrderConfirmed`) and a device's modes and transitions; actions, modes and `emit` against the story line (all three go with states, initiative 05, 5.1 and 5.2); a node's `when` and a transition; scenes and stories. Keep what real systems need (the world and the model of it was a design problem from the start); fold the duplicates.
 - Why: the designer (2026-12-22) worries about Pulse's size. The additions came from real cases, but some are a second notation for one idea, and a sketch needs a language small enough to keep in one's head.
+
+### ⬜ 10 `self.` for a device's own fields
+Whether a device's steps must write `self.power` for its own fields, so that a bare name is always a value it was given. `self.x` works today and is optional; a value given a field's name is an error since 2026-12-23 (`on Limits(power)` in a battery with a `power`).
+- Why: the designer found `on Limits(power) => limits = power;` unreadable. The check removes the mix-up, but a reader still has to know which names are fields. Against it: an entity's formulas name their fields bare, and the physics lines get long (`self.charge -= self.power * dt`).

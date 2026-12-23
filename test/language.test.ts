@@ -33,9 +33,9 @@ describe('Pulse language', () => {
     expect(parseExpression('450ms + 1.2s')).toMatchObject({ left: { value: 0.45 }, right: { value: 1.2 } });
   });
 
-  test('a device reacts by itself: the arrow is not swallowed by the condition', () => {
-    const { decls: [device] } = parseSystem('system S { device D { when a == b after 5ms do x = 1; } }');
-    expect(device).toMatchObject({ rules: [{ cond: { op: '==' }, delay: { value: 0.005 }, body: [{ s: 'assign' }] }] });
+  test('a state that waits for something to hold: the braces are not swallowed by the condition', () => {
+    const { decls: [device] } = parseSystem('system S { device D { in Waiting { until a == b {} Going; } in Going {} } }');
+    expect(device).toMatchObject({ states: [{ name: 'Waiting', body: [{ s: 'until', cond: { op: '==' }, body: [] }, { s: 'go', state: 'Going' }] }, { name: 'Going' }] });
   });
 
   test('stories start at a time, again after a while, or after other stories; time units up to days', () => {
@@ -119,8 +119,8 @@ describe('Pulse language', () => {
     expect(staticProblems('message Deliver { part: id Part;', 'message Deliver { cargo: Cargo; part: id Part;')).toContainEqual(expect.stringMatching(/^must know Packing: .*Deliver carries Cargo/));
   });
 
-  test('what a device says is a message like any other', () => {
-    expect(staticProblems('emit StoppedAt(stop: to);', 'emit Stopped(stop: to);')).toContain('emits Stopped, which is not defined');
+  test('what a device says is a message like any other, with the values of its state and its own', () => {
+    expect(staticProblems('message StoppedAt { stop: id RailStop; }', 'message StoppedAt { at: id RailStop; }')).toContain('going into StoppedAt says it, and StoppedAt carries at: give the state or Chariot a value named at');
   });
 });
 
