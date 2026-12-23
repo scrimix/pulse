@@ -35,7 +35,7 @@ system BatteryTrading {
       // How fast its power can change.
       ramp: MW / s;
       // What is left in it.
-      state charge: MWh;
+      state charge: MWh in 0 MWh..capacity;
       // The most it can give now; less when a part is broken.
       state canGive: MW;
       // What it was last told to give; below zero it charges.

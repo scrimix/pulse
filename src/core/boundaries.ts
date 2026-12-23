@@ -86,7 +86,7 @@ function unsaid(model: Model, block: Block): Map<string, Set<string>> {
     for (const field of list) {
       const where = `${owner}.${field.name}`;
       type(field.type, where);
-      visit([field.init, field.replicaOf], where);
+      visit([field.init, field.replicaOf, field.bounds], where);
     }
   }
   // Who has to know all of Orders has no use for being told of `id Order` too.

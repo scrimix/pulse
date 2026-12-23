@@ -2495,7 +2495,9 @@ class Runtime {
           const src = `${left.src} in ${right.src}`;
           const [x, lo] = this.amounts.compare(a, b.span[0], src);
           const [, hi] = this.amounts.compare(a, b.span[1], src);
-          return x >= lo && x <= hi;
+          // The run finds the moment a value reaches an end to a millionth of a second, and it can be that much past it.
+          const room = 1e-9 * Math.max(Math.abs(lo), Math.abs(hi));
+          return x >= lo - room && x <= hi + room;
         }
         if (isInterval(b)) {
           const [from, to] = isInterval(a) ? a.interval : [baseOf(a), baseOf(a)];

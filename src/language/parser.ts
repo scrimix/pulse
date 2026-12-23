@@ -476,12 +476,14 @@ class Parser {
       return { name, type: { t: 'word' }, state: true, lifecycle: true, at };
     }
     const type = this.type();
+    const bounds = this.optW('in') ? this.expr() : undefined;
+    if (bounds && bounds.k !== 'range') this.fail(`a field's bounds are written from one value to another: \`${name}: … in low..high\``);
     const init = this.optP('=') ? this.expr() : undefined;
     if (this.isW('until')) this.fail(`a calculated value is not fixed with until: whoever needs it as it was holds a copy`);
     if (this.isW('from')) this.fail(`a field does not say where its value comes from: the new or change line says it (\`new … from ${this.peek()?.text ?? 'Message'} { field; }\`)`);
     const replicaOf = this.optW('replica') ? (this.word('of'), this.expr()) : undefined;
     this.punct(';');
-    return { name, type, state, key, init, replicaOf, at };
+    return { name, type, state, key, init, replicaOf, bounds: bounds as FieldDecl['bounds'], at };
   }
 
   private type(): TypeRef {

@@ -174,3 +174,32 @@ test('modes and transitions keep their form', () => {
 `;
   expect(formatPulse(text)).toBe(text);
 });
+
+const bounded = `lowest: MWh;
+      capacity: MWh;
+      state charge: MWh in lowest..capacity;
+      action hold(p: MW) { power = p; }
+      mode Running every dt { charge -= power * dt; }`;
+
+test('a field\'s bounds are a constraint: broken at the moment the value leaves them', () => {
+  const r = play(bounded, 'story Call at 2min { Controller -> Setpoint(3) -> Bess }', '', 'charge: 0.15; lowest: 0.05; capacity: 1;');
+  expect(r.model.problems).toEqual([]);
+  // 3 MW takes 0.1 MWh in 2 minutes: below the lowest charge just after 4min.
+  expect(r.violations.map((v) => [v.constraint, v.kind, v.key, Math.round(r.events[v.start.moment].time)])).toEqual([['Battery.charge', 'physical', 'Bess', 240]]);
+  expect(r.violations[0].detail).toContain('charge in lowest..capacity');
+});
+
+test('a device that stops at its bound keeps it, and nothing is broken', () => {
+  const r = play(`${bounded}
+      mode Empty;
+      transition Running -> Empty when charge <= lowest and power > 0 MW { power = 0 MW; }`, 'story Call at 2min { Controller -> Setpoint(3) -> Bess }', '', 'charge: 0.15; lowest: 0.05; capacity: 1;');
+  expect(transitions(r)).toEqual([[240, 'Bess: Running -> Empty']]);
+  expect(at(r, 300)).toBe(0.05);
+  expect(r.violations).toEqual([]);
+});
+
+test('bounds are written from one value to another, and the formatter keeps them', () => {
+  expect(() => play('state charge: MWh in 5;', '')).toThrow(/from one value to another/);
+  const text = system(bounded);
+  expect(formatPulse(text)).toContain('state charge: MWh in lowest..capacity;');
+});

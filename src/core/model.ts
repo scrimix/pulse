@@ -68,7 +68,7 @@ export interface LifecycleDef { kind: string; field: string; states: string[]; t
 export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] }
 /** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; file?: string; story: string }
-export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string }
+export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string; /** Made from a field's bounds (`charge: MWh in lowest..capacity`). */ bounds?: true }
 /** `issue Name { by: …; reads: …; }`: a known problem. What `by` reads of somebody else's (`Bid`, `Bid.amount`) is silenced, and reported as silenced. */
 export interface IssueDef { name: string; doc: string; by: string[]; reads: string[] }
 
@@ -183,6 +183,24 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
       case 'issue': model.issues.push({ name: decl.name, doc: decl.doc, by: decl.by, reads: decl.reads }); break;
     }
+  }
+  // `charge: MWh in lowest..capacity` is a constraint on each such thing: the run checks it, and nothing keeps the value there.
+  for (const kind of model.kinds.values()) for (const field of kind.fields) if (field.bounds) {
+    const it = kind.name[0].toLowerCase() + kind.name.slice(1);
+    const own = new Set(kind.fields.map((f) => f.name));
+    const ofIt = (e: Expr): Expr => {
+      if (e.k === 'name' && own.has(e.name)) return { k: 'member', target: { k: 'name', name: it, src: it }, field: e.name, src: e.src };
+      const copy: Record<string, unknown> = { ...e };
+      for (const [key, value] of Object.entries(e)) {
+        if (Array.isArray(value)) copy[key] = value.map((x) => (x && typeof x === 'object' && 'k' in x ? ofIt(x as Expr) : x));
+        else if (value && typeof value === 'object' && 'k' in value) copy[key] = ofIt(value as Expr);
+      }
+      return copy as Expr;
+    };
+    const src = `${field.name} in ${field.bounds.src}`;
+    const body: Expr = { k: 'binary', op: 'in', left: ofIt({ k: 'name', name: field.name, src: field.name }), right: ofIt(field.bounds), src };
+    const formula: Expr = { k: 'quant', q: 'forall', name: it, source: { k: 'name', name: kind.name, src: kind.name }, body, src: `forall ${it} in ${kind.name}: ${src}` };
+    model.constraints.push({ name: `${kind.name}.${field.name}`, kind: kind.tag === 'entity' ? 'quality' : 'physical', formula, doc: `Where ${kind.name}.${field.name} must stay.`, bounds: true });
   }
   // What a device does unasked (an operator taking a part away) is played by its action's name; it is told the rest in messages.
   for (const decl of system.decls) if (decl.d === 'domain') for (const device of decl.body) if (device.d === 'device') for (const action of device.actions) {

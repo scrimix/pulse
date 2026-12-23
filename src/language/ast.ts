@@ -83,7 +83,7 @@ export interface Rule { cond: Expr; delay?: Expr; body: Step[]; src: string; at:
  * copies `e` with `key` bound to the entry's key (`state at: Dict<Part, Location> replica of key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, worked out by the owner over what its thing holds. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`, from its `mode` declarations. */ modes?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; at: SourceLocation }
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`, from its `mode` declarations. */ modes?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; /** `charge: MWh in lowest..capacity`: where it must stay, both ends in it; the run checks it and never keeps it there. */ bounds?: Expr & { k: 'range' }; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
