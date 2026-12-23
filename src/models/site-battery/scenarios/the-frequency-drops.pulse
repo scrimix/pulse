@@ -3,7 +3,13 @@ scenarios for "../site-battery.pulse" {
   // The frequency falls to 49.8 Hz in seconds, and comes back as the other reserves start; at 10:00 the controller takes the battery back.
   scenario ThePlantTrips {
     run from 9:00 until 10:05;
-    Battery Battery1 { capacity: 6; lowest: 0.6; rated: 3; ramp: 0.2; charge: 3; }
+    Battery Battery1 {
+      capacity: 6;
+      chargeLimits: 0.6 MWh..6 MWh;
+      rating: -3 MW..3 MW;
+      ramp: 0.2;
+      charge: 3;
+    }
 
     story Offered at 9:00 {
       SiteController -> Balance(-2 MW..2 MW) -> Battery1

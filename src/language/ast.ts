@@ -62,7 +62,7 @@ export type Step = (
   | { s: 'wait'; over: Expr }
   | { s: 'assign'; target: Expr; value: Expr }
   /** `until c { … }`: the steps are done every dt, together, until the condition holds; then the next step is done. */
-  | { s: 'until'; cond: Expr; body: Step[] }
+  | { s: 'until'; cond: Expr; body: Step[]; /** `loop { … }`: it never ends by itself. */ loop?: boolean }
   /** `run(setpoint);`: the device does the steps of one of its actions; what it is given is worked out again each moment. */
   | { s: 'call'; action: string; args: Expr[] }
   | { s: 'forall'; name: string; source: Expr; where?: Expr; body: Step[] }

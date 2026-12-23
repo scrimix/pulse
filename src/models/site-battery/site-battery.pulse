@@ -12,8 +12,6 @@ system SiteBattery {
   knowledge Batteries {
     // Told to the battery: what to give; below zero it charges.
     message Setpoint { power: MW; }
-    // Told to the battery: from the least to the most it may give from now on; below zero it takes.
-    message Limits { power: Range<MW>; }
     // Told to the battery: give and take with the frequency, within this band; below zero it takes.
     message Balance { band: Range<MW>; }
 
@@ -23,28 +21,26 @@ system SiteBattery {
     message Full;
 
     device Battery {
+      // How much it holds.
       capacity: MWh;
-      // It stops giving here, to keep the cells healthy.
-      lowest: MWh;
-      // The most it gives or takes.
-      rated: MW;
+      // It stops giving at the least and taking at the most, to keep the cells healthy.
+      chargeLimits: Range<MWh>;
+      // What its inverter can take and give, at most.
+      rating: Range<MW>;
       // How fast its power can change.
       ramp: MW / s;
       state charge: MWh in 0 MWh..capacity;
       state setpoint: MW = 0;
       // Out of the battery; below zero it is charging.
       state power: MW = 0;
-      // What it may give and take, as it was last told.
-      state limits: Range<MW> = -rated..rated;
       // What it gives and takes for the frequency, as it was asked to balance.
       state band: Range<MW> = 0 MW..0 MW;
 
-      // Charge limits: it stops giving at its lowest and taking at its capacity.
-      drained: Bool = charge <= lowest;
-      filled: Bool = charge >= capacity;
-      // What it may give and take now: nothing out when drained, nothing in when filled.
-      canGive: MW = if drained then 0 MW else min(limits.max, rated);
-      canTake: MW = if filled then 0 MW else max(limits.min, -rated);
+      drained: Bool = charge <= chargeLimits.min;
+      filled: Bool = charge >= chargeLimits.max;
+      // What it may give and take now: its rating, but nothing out when drained, nothing in when filled.
+      canGive: MW = if drained then 0 MW else rating.max;
+      canTake: MW = if filled then 0 MW else rating.min;
 
       // What the frequency asks of it: all of the band's most at 0.2 Hz below 50 Hz, all of its least at 0.2 Hz above.
       balancing: MW =
@@ -70,34 +66,30 @@ system SiteBattery {
         }
       }
 
-      // In every state: it keeps its power within what it is told.
-      on Limits(allowed) => limits = allowed;
+      // In every state: it follows a setpoint, and balances when asked.
+      on Setpoint(asked) => follow(asked);
+      on Balance(asked) => {
+        band = asked;
+        Balancing;
+      }
 
       in Standby {
-        on Setpoint(asked) => follow(asked);
-        on Balance(asked) => {
-          band = asked;
-          Balancing;
-        }
         until power == 0 MW { approach(0 MW); }
       }
 
       in Discharging {
-        on Setpoint(asked) => follow(asked);
         until drained { approach(setpoint); }
         Empty;
       }
 
       in Charging {
-        on Setpoint(asked) => follow(asked);
         until filled { approach(setpoint); }
         Full;
       }
 
       // It gives and takes with the frequency, by itself, until it is told a setpoint; at a charge limit it holds there.
       in Balancing {
-        on Setpoint(asked) => follow(asked);
-        until false { approach(balancing); }
+        loop { approach(balancing); }
       }
 
       // At its lowest charge it gives nothing, and only charges.

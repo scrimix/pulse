@@ -34,8 +34,9 @@
 The energy model, the reserve model and the furniture line move to states, and then `mode`, `transition`, `emit`, `abort`, `when … do` and the old actions are removed. Each old form was checked first: what it said can be said with states (the list is in `docs/design.md`, "The old forms went").
 - Why: two ways of writing a device are one too many, and the old ones are where the flags and the double messages came from.
 - Answered: a device's readings (`ChargeReading`) are messages that are none of its states, said when the story says it.
-- Later (the designer, 2026-12-23: it can wait): the battery's power is cut at once at a charge limit, and at once when told lower `Limits`; real ones reduce it before the limit, or at the ramp.
-- For review: `until false` for a meter; `TransferDone`, `Arrived` and `StoppedAt` as state names; the gantry's `Idle`; Olaf's `PartLifted` after the swap; the state field named `mode`; a calculated `target` instead of arguments that stay formulas.
+- Later (the designer, 2026-12-23: it can wait): the battery's power is cut at once at a charge limit; real ones reduce it before the limit, or at the ramp.
+- Open (the designer questions it, no clear answer): whether a controller limits the site battery's power below its rating, and why; `PowerLimits` was removed until a scenario needs it.
+- For review: `TransferDone`, `Arrived` and `StoppedAt` as state names; the gantry's `Idle`; Olaf's `PartLifted` after the swap; the state field named `mode`; the battery's states that say what they go toward (`approach`), `loop`, and `Setpoint` and `Balance` taken in every state.
 
 <details><summary>Steps</summary>
 
@@ -43,7 +44,7 @@ The energy model, the reserve model and the furniture line move to states, and t
 - 👀 the energy model's battery and meter; its readings are said by the story
 - 👀 the furniture line: belts, arms, the CNC, the gantry, the chariot and Olaf; no flags; its sensors wait for 5.4
 - 👀 the old forms out, with an error that says what to write instead
-- 👀 the site battery: each state says what it goes toward and where it ends (`until drained { approach(setpoint); } Empty;`); one `dt` of the inverter is an action (`approach`), called in an `until`; `drained` and `filled` name the charge limits, and block one direction of the power (`canGive`, `canTake`); Balancing holds at a limit; `Limits` is the power limit in every state, and the frequency's band comes with `Balance` (the designer)
+- 👀 the site battery: each state says what it goes toward and where it ends (`until drained { approach(setpoint); } Empty;`); one `dt` of the inverter is an action (`approach`), called in an `until`; `drained` and `filled` name the charge limits, and block one direction of the power (`canGive`, `canTake`); Balancing holds at a limit; `rating` is its power limit, `chargeLimits` inside the `capacity`; a told power limit was removed, its existence questioned (the designer), and the frequency's band comes with `Balance` (the designer)
 
 </details>
 

@@ -237,4 +237,4 @@ The battery is full 0.4 seconds later than before (its power takes 5/6 of a seco
 
 ## On states (2026-12-23, for review)
 
-The battery's modes are states: `Running` until it is empty or full, then `Empty` or `Full`, which a setpoint the other way takes back to `Running`. A setpoint and a broken part are taken in every state (`on` on the device). The meter counts in a state that never ends (`until false`). The run is the same, and the battery being Full at 1d + 13:00 + 1s is now reported as a change nobody hears of, since no story waits for it.
+The battery's modes are states: `Running` until it is empty or full, then `Empty` or `Full`, which a setpoint the other way takes back to `Running`. A setpoint and a broken part are taken in every state (`on` on the device). The meter counts in a state that never ends (`loop`). The run is the same, and the battery being Full at 1d + 13:00 + 1s is now reported as a change nobody hears of, since no story waits for it.

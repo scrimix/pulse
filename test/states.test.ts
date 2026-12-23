@@ -91,7 +91,7 @@ test('at its lowest charge the battery is Empty by itself, at the moment it gets
   expect(r.transitions).toEqual([]);
   // (5.4 MWh - 0.6 MWh) / 2 MW = 2.4 h, and 5 s for the ramp.
   expect(r.messages.map((m) => [m.type, m.time - h(17)])).toEqual([['Setpoint', 0], ['Empty', h(2.4) + 5], ['Setpoint', h(3)]]);
-  expect(r.events.find((e) => e.kind === 'transition')?.label).toBe('Battery1: drained: charge <= lowest (0.6 MWh <= 0.6 MWh) · Battery1 is Empty');
+  expect(r.events.find((e) => e.kind === 'transition')?.label).toBe('Battery1: drained: charge <= chargeLimits.min (0.6 MWh <= 0.6 MWh) · Battery1 is Empty');
   expect([18, 19.5, 20.4].map((t) => level(r, t))).toEqual([[3.40278, 2], [0.6, 0], [0.6, 0]]);
 });
 
@@ -106,7 +106,7 @@ test('an empty battery told to charge charges, and does not stop at once at its 
 test('a story that expects the battery to last is told when it ran out, and why', () => {
   const r = battery('TheBatteryLastsTheEvening', (s) => s.replace('Setpoint(1)', 'Setpoint(2)'));
   expect(said(r)).toEqual([]);
-  expect(r.stuck.map((s) => [s.line, s.now])).toEqual([['Battery1 -> Standby -> SiteController', 'Battery1 is Empty since 19:24 + 5s: drained: charge <= lowest (0.6 MWh <= 0.6 MWh)']]);
+  expect(r.stuck.map((s) => [s.line, s.now])).toEqual([['Battery1 -> Standby -> SiteController', 'Battery1 is Empty since 19:24 + 5s: drained: charge <= chargeLimits.min (0.6 MWh <= 0.6 MWh)']]);
   // A story waits for it: it is not reported as unexpected.
   expect(r.transitions).toEqual([]);
 });
@@ -114,16 +114,8 @@ test('a story that expects the battery to last is told when it ran out, and why'
 test('a device that goes into a state by itself, with no story waiting for it, is reported', () => {
   const r = battery('TheBatteryRunsOut', (s) => s.replace('      Battery1 does Discharging\n      Battery1 -> Empty -> SiteController\n', ''));
   expect(r.transitions.map((t) => [t.entity, show(t.from), show(t.to), t.time - h(17), t.problems])).toEqual([
-    ['Battery1', 'Discharging', 'Empty', h(2.4) + 5, ['goes there by itself (drained: charge <= lowest (0.6 MWh <= 0.6 MWh)), and no story waits for it (Battery1 does Discharging, or Battery1 -> Empty -> …)']],
+    ['Battery1', 'Discharging', 'Empty', h(2.4) + 5, ['goes there by itself (drained: charge <= chargeLimits.min (0.6 MWh <= 0.6 MWh)), and no story waits for it (Battery1 does Discharging, or Battery1 -> Empty -> …)']],
   ]);
-});
-
-test('limits told to the battery hold in whatever state it is in', () => {
-  const r = battery('TheBatteryLastsTheEvening', (s) => s.replace('SiteController -> Setpoint(1) -> Battery1', 'SiteController -> Limits(-3 MW..1 MW) -> Battery1'));
-  expect(said(r)).toEqual([]);
-  expect(at(r, 'Battery1', 'mode', h(19))).toBe('Discharging');
-  expect(at(r, 'Battery1', 'setpoint', h(19))).toBe('2 MW');
-  expect(level(r, 19)[1]).toBe(1);
 });
 
 test('balancing, the battery gives and takes with the frequency by itself, within the band it was asked for', () => {
@@ -140,7 +132,7 @@ test('balancing, the battery gives and takes with the frequency by itself, withi
 
 test('told to discharge while it still charges, near full, it is cut at its capacity and goes on to discharge', () => {
   // 5.99 MWh: by 17:00 + 21s it has taken 0.00889 MWh, and the 0.00111 MWh left it takes while its power comes up from -2 MW.
-  const r = battery('TheBatteryRunsOut', (s) => s.replaceAll('charge: 5.4; }\n\n    story Evening at 17:00 {\n      SiteController -> Setpoint(2) -> Battery1\n      Battery1 does Discharging', 'charge: 5.99; }\n\n    story Evening at 17:00 {\n      SiteController -> Setpoint(-2) -> Battery1\n      wait 20s;\n      SiteController -> Setpoint(2) -> Battery1\n      Battery1 does Discharging'));
+  const r = battery('TheBatteryRunsOut', (s) => s.replaceAll('charge: 5.4;\n    }\n\n    story Evening at 17:00 {\n      SiteController -> Setpoint(2) -> Battery1\n      Battery1 does Discharging', 'charge: 5.99;\n    }\n\n    story Evening at 17:00 {\n      SiteController -> Setpoint(-2) -> Battery1\n      wait 20s;\n      SiteController -> Setpoint(2) -> Battery1\n      Battery1 does Discharging'));
   expect(r.violations).toEqual([]);
   expect(r.actions.map((a) => a.action)).toEqual(['Charging', 'Discharging', 'Empty']);
   // It touches its capacity, its power is cut to zero there, and comes up from zero.
@@ -151,12 +143,20 @@ test('told to discharge while it still charges, near full, it is cut at its capa
 });
 
 test('balancing at its lowest charge it holds there, and still takes when the frequency is high', () => {
-  const r = runModel('site-battery/scenarios/the-frequency-drops.pulse', 'ThePlantTrips', (s) => s.replace('charge: 3; }', 'charge: 0.65; }').replace('frequency: 49.9;', 'frequency: 50.2;'));
+  const r = runModel('site-battery/scenarios/the-frequency-drops.pulse', 'ThePlantTrips', (s) => s.replace('charge: 3;', 'charge: 0.65;').replace('frequency: 49.9;', 'frequency: 50.2;'));
   expect(r.violations).toEqual([]);
   // 0.05 MWh at 2 MW lasts 90 s: it is drained before 9:22, and the frequency goes up then.
   expect(at(r, 'Battery1', 'mode', h(9 + 21 / 60 + 50 / 3600))).toBe('Balancing');
   expect(level(r, 9 + 21 / 60 + 50 / 3600)).toEqual([0.6, 0]);
   expect(level(r, 9 + 25 / 60)[1]).toBe(-2);
+});
+
+test('asked to balance, it balances whatever it was doing: while it discharges, and when it is empty', () => {
+  const r = battery('TheBatteryRunsOut', (s) => s.replaceAll('    story PeakEnds at 20:00 {\n      SiteController -> Setpoint(0) -> Battery1', '    story PeakEnds at 20:00 {\n      SiteController -> Balance(-2 MW..2 MW) -> Battery1'));
+  expect(errors(r)).toEqual([]);
+  expect(r.actions.map((a) => a.action)).toEqual(['Discharging', 'Empty', 'Balancing']);
+  const busy = battery('TheBatteryLastsTheEvening', (s) => s.replace('SiteController -> Setpoint(1) -> Battery1', 'SiteController -> Balance(-2 MW..2 MW) -> Battery1'));
+  expect(at(busy, 'Battery1', 'mode', h(19))).toBe('Balancing');
 });
 
 test('the band is for balancing only: a setpoint after it goes up to what the battery can give', () => {
@@ -171,6 +171,6 @@ test('the actions a state calls, and the states they go into, are checked before
     .problems.filter((p) => p.kind === 'error').map((p) => p.detail);
   expect(broken('until filled { approach(setpoint); }', 'until filled { approaches(setpoint); }')).toContainEqual('Battery has no action approaches; it has approach, follow');
   expect(broken('until filled { approach(setpoint); }', 'until filled { approach(setpoint); wait 1s; }')).toContainEqual("wait 1s: an until's steps are done in each dt, and only change values (x = …, let, if, or an action that does only these)");
-  expect(broken('follow(asked);\n        on Balance', 'follow();\n        on Balance')).toContainEqual('follow takes asked; given 0');
+  expect(broken('follow(asked);\n      on Balance', 'follow();\n      on Balance')).toContainEqual('follow takes asked; given 0');
   expect(broken('          Discharging;\n        } else if', '          Discharge;\n        } else if')).toContainEqual('Battery has no state Discharge; it has Standby, Discharging, Charging, Balancing, Empty, Full');
 });

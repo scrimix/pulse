@@ -9,7 +9,7 @@ export const COLOURS = {
 export type Colour = keyof typeof COLOURS;
 
 const DECLARE = new Set('system layout module device node entity type enum unit message knowledge constraint issue lifecycle scenarios scenario scene import action state none true false formula kind knows writes reads receives sends forall exists let in where is and or not if then else'.split(' '));
-const CONTROL = new Set('for does of story play new change on at after run until from every move to along over wait extends id replica holds many by located carries map diagram'.split(' '));
+const CONTROL = new Set('for does of story play new change on at after run until loop from every move to along over wait extends id replica holds many by located carries map diagram'.split(' '));
 
 /** `things`: the names of things in the world, as far as they are known. */
 export function coloured(code: string, things: Set<string> = thingsIn(code)): { at: number; text: string; colour: Colour }[] {

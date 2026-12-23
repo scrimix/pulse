@@ -100,7 +100,7 @@ system BatteryTrading {
       installed: MWh;
       state register: MWh = installed;
       in Counting {
-        until false { register += (connection.solar.power + connection.battery.power) * dt; }
+        loop { register += (connection.solar.power + connection.battery.power) * dt; }
       }
     }
     // What should go out through the connection, as it was planned when it was made. The last one counts.

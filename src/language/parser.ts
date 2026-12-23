@@ -610,8 +610,15 @@ class Parser {
     }
     // `until charge <= lowest { … }`: done every dt until it holds.
     if (this.optW('until')) {
+      if (this.isW('false')) this.fail('steps done every dt for as long as the device is in the state are a loop: loop { register += power * dt; }');
       const cond = this.expr();
       return [{ s: 'until', cond, body: this.block(), at, src: this.src(start).split('\n')[0].replace(/\s*\{.*$/, '') }];
+    }
+    // `loop { … }`: done every dt for as long as the device is in the state; it ends only when the device goes into another.
+    if (this.isW('loop') && this.isP('{', 1)) {
+      this.i++;
+      const cond = this.node(start, { k: 'bool', value: false }) as Expr;
+      return [{ s: 'until', cond, loop: true, body: this.block(), at, src: 'loop' }];
     }
     // `run(setpoint);`: the steps of one of its actions.
     if (this.current?.kind === 'name' && this.isP('(', 1) && /^[a-z]/.test(this.current.text)) {

@@ -80,7 +80,7 @@ test('power goes toward the setpoint as fast as the battery can, and no further 
       ramp: MW / s;
       action hold(p: MW) { setpoint = p; }
       in Running {
-        until false {
+        loop {
           power += clamp(clamp(setpoint, -rated, rated) - power, -ramp * dt, ramp * dt);
           charge -= power * dt;
         }
@@ -127,7 +127,7 @@ test('a constraint that breaks between steps is judged at that moment', () => {
   const r = play(`state charge: MWh;
       action hold(p: MW) { power = p; }
       in Running {
-        until false { charge -= power * dt; }
+        loop { charge -= power * dt; }
       }`, 'story Call at 2min { Controller -> Setpoint(3) -> Bess }',
     'constraint NotBelowEmpty { kind: physical; formula { forall b in Battery: b.charge >= 0 MWh } }');
   // At 4min it is exactly empty, which holds; a microsecond later it does not.
@@ -149,7 +149,7 @@ test('what reads time is worked out in small steps the trace does not show', () 
             power: MW = min(peak, Sky.sun);
             state produced: MWh = 0;
             in Producing {
-              until false { produced += power * dt; }
+              loop { produced += power * dt; }
             }
           }
         }
@@ -190,7 +190,7 @@ const bounded = `lowest: MWh;
       state charge: MWh in lowest..capacity;
       action hold(p: MW) { power = p; }
       in Running {
-        until false { charge -= power * dt; }
+        loop { charge -= power * dt; }
       }`;
 
 test('a field\'s bounds are a constraint: broken at the moment the value leaves them', () => {
@@ -221,4 +221,12 @@ test('bounds are written from one value to another, and the formatter keeps them
   expect(() => play('state charge: MWh in 5;', '')).toThrow(/from one value to another/);
   const text = system(bounded);
   expect(formatPulse(text)).toContain('state charge: MWh in lowest..capacity;');
+});
+
+test('a loop goes on for as long as the device is in the state; until false is written as a loop, and nothing comes after one', () => {
+  expect(() => play('state charge: MWh;\nin Running { until false { charge -= power * dt; } }', '')).toThrow(/are a loop: loop \{/);
+  const after = play('state charge: MWh;\naction hold(p: MW) { power = p; }\nin Running { loop { charge -= power * dt; } power = 0 MW; }', '');
+  expect(after.model.problems.filter((p) => p.kind === 'error').map((p) => p.detail)).toEqual(['power = 0 MW: comes after a loop, which ends only when the device goes into another state']);
+  const looped = 'device B {\n  in Running {\n    loop { charge -= power * dt; }\n  }\n}\n';
+  expect(formatPulse(looped)).toBe(looped);
 });

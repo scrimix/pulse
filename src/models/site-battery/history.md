@@ -38,7 +38,7 @@ Made to try a device's states (initiative 05, task 5.1) on the second case the d
 
 **Wrong:** Standby, Discharging, Charging and Balancing each only called `run();`. What made them differ was hidden in two `if`s: one in `target` (`if mode == Balancing`), and one at the end of `run` (Empty or Full). The told `Limits` were the power limit and the frequency's band at once, so a setpoint could never go past the band.
 
-**Fix:** each state says what its power goes toward and when it ends: Discharging `until drained { approach(setpoint); } Empty;`, Charging until `filled`, then Full; Balancing `until drained or filled { approach(balancing); }`; Standby until its power is zero. `approach(goal)` is one `dt` of the inverter: toward the goal, at most at its ramp, inside `rated` and the told `Limits`. `drained` and `filled` name the charge limits. The band comes with the request: `Balance(-2 MW..2 MW)`. Empty and Full set the power to zero. `target` and `run` are gone. The runs give the same times.
+**Fix:** each state says what its power goes toward and when it ends: Discharging `until drained { approach(setpoint); } Empty;`, Charging until `filled`, then Full; Balancing `until drained or filled { approach(balancing); }`; Standby until its power is zero. `approach(goal)` is one `dt` of the inverter: toward the goal, at most at its ramp, inside its `rating`. `drained` and `filled` name the charge limits. The band comes with the request: `Balance(-2 MW..2 MW)`. Empty and Full set the power to zero. `target` and `run` are gone. The runs give the same times.
 
 ## Corrected: a charge limit is a limit, not a state (2026-12-23)
 
@@ -46,6 +46,14 @@ Made to try a device's states (initiative 05, task 5.1) on the second case the d
 
 **Wrong:** the LLM said Discharging would run past capacity, and offered that as a finding for the constraint to report. Balancing ended in Empty or Full, from which only a new setpoint brought it back, though a balancing battery at full still gives when the frequency drops.
 
-**Fix:** as a battery management system's charge and discharge limits do, the charge limits block one direction of the power: `canGive` is zero when it is drained, `canTake` when it is filled, and `approach` cuts the power to them at once. Empty and Full stay for a setpoint that drains or fills it, and the controller hears them. Balancing holds at a limit (`until false`). The run finds the moment the cut comes, to a microsecond.
+**Fix:** as a battery management system's charge and discharge limits do, the charge limits block one direction of the power: `canGive` is zero when it is drained, `canTake` when it is filled, and `approach` cuts the power to them at once. Empty and Full stay for a setpoint that drains or fills it, and the controller hears them. Balancing holds at a limit (`loop`, first written `until false`; the designer had it renamed). The run finds the moment the cut comes, to a microsecond.
 
-**Assumed, for the designer to check:** the cut comes at once at the limit, without a taper before it; a lower told `Limits` cuts the power at once too, instead of at the ramp.
+**Assumed, for the designer to check:** the cut comes at once at the limit, without a taper before it; 
+
+**Designer**, the same day: "you allow to go from balancing to setpoint, but dont allow to go from setpoint to balance? I don't see this as a consistent rule." Only Standby took `Balance`. Now `Setpoint` and `Balance` are taken in every state (`on` on the device); Empty and Full keep their own `on Setpoint`, which takes only the way back. The four `on Setpoint` lines that were the same are one.
+
+## Questioned: a told power limit (2026-12-23)
+
+The names now say which limit is which: `capacity` and `chargeLimits` for the charge, `rating` for the power, `band` for the frequency. A fourth, `powerLimits`, told by `PowerLimits`, started at the rating and was told in no scenario, so every run had it equal to the rating. **Designer:** "band can be used to control limits", and "I question its existence and there isnt clear answer". It is removed.
+
+**Open:** whether a real controller limits the battery's power below its rating, and why: the factory's connection during the peak, heat, or the grid operator's curtailment. If one does, a scenario should show it, and the limit comes back.

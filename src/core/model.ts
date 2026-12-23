@@ -751,7 +751,15 @@ function checkStates(model: Model, report: (kind: Problem['kind'], subject: stri
         } else if (step.s !== 'let' && step.s !== 'assign') report('error', subject, `${step.src}: an until's steps are done in each dt, and only change values (x = …, let, if, or an action that does only these)`);
       }
     };
+    // A loop never ends by itself: a step after it in the same block is never done.
+    const afterLoop = (subject: (step: Step) => string, body: Step[]) => {
+      body.forEach((step, k) => {
+        if (step.s === 'until' && step.loop && k < body.length - 1) report('error', subject(body[k + 1]), `${body[k + 1].src}: comes after a loop, which ends only when the device goes into another state`);
+        if (step.s === 'if') { afterLoop(subject, step.then); afterLoop(subject, step.else); }
+      });
+    };
     const check = (subject: (step: Step) => string, body: Step[]) => {
+      afterLoop(subject, body);
       for (const step of steps(body)) {
         if (step.s === 'go') goesTo(subject(step), step.state, step.args.length);
         if (step.s === 'call') calls(subject(step), step.action, step.args.length);
