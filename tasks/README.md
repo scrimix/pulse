@@ -13,7 +13,7 @@ The plan of work: how it is written down, and the initiatives. Tasks outside an 
 - **A release** is a task of its own, and ends with the designer's review.
 - When an initiative is done, it gets a short **Outcome** (what ran and passed, what was learned) and moves to `archive/`. Sprints 1 to 5 are there, as they were written.
 
-**Status:** ⬜ todo · 🔨 doing · 👀 done, waiting for the designer's review · ✅ done (tests, type check and format pass, views looked at with `pnpm shot`) · ❓ a decision for the designer: no further without an answer · 💤 waits for something · ❌ dropped, with the reason.
+**Status:** ⬜ todo · 🔨 doing · 👀 done, waiting for the designer's review · ✅ done (tests, type check and format pass, views looked at with `pnpm shot`) · ❓ a decision for the designer: no further without an answer · 💤 waits for something · ❌ dropped, with the reason · ➡️ moved, with where to.
 
 ## Initiatives
 
@@ -21,6 +21,7 @@ The plan of work: how it is written down, and the initiatives. Tasks outside an 
 |---|---|---|
 | [05](initiatives/05-the-real-world-and-the-system.md) | The real world and the system: devices, the world, the furniture line | 🔨 |
 | [06](initiatives/06-language-expressivity.md) | Language expressivity: units and types, a module per key, `new or change` | 🔨 |
+| [07](initiatives/07-organising-a-model.md) | Organising a model: where knowledge, modules, devices, people and entities go, and a guideline | ⬜ |
 
 [Tasks outside an initiative](tasks.md): the release 0.5.8, two stories at one moment, the example models, the views, the skill, reviewing the old decisions.
 

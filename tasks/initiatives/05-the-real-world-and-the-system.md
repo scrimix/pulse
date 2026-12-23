@@ -73,24 +73,8 @@ A sensor sits at a position and sees what physically happens there. It is not a 
 
 </details>
 
-### ⬜ 5.5 A guideline: how to design devices and the real world
-What a modeller needs to know to describe devices and the world well, in the skill's guidelines (`references/design.md`) and the help's design guidelines.
-- Why: the skill says only "classify by function" and "what can it really do and notice, and how long does it take?". The sessions on the battery and the arm taught more, and none of it is written down for a modeller:
-  - what is given and what is designed;
-  - a device's states, named by what it is doing, and the one it says;
-  - a step that lasts until something holds, instead of ticks;
-  - a party that acts on what it was told is a module, not the world;
-  - a sensor is physical, not a node.
-  - a limit that blocks one direction is a limit, not a state: a full battery still discharges at once (the designer, 2026-12-23: "it will temporarily enter full state and then it would need discharge anyway"); a state is where the device does something else, and leaving it needs something new.
-- Open: it needs a look with the designer before it is written.
-
-<details><summary>Steps</summary>
-
-- ⬜ gather the lessons from the models' `history.md`, `docs/design.md` and the sessions, with the mistakes that taught them
-- ⬜ go through them with the designer: which are general, which are only the battery's
-- ⬜ write them in the skill and the help, short, in the designer's points (wording agreed first)
-
-</details>
+### ➡️ 5.5 A guideline: how to design devices and the real world
+Moved to [initiative 07](07-organising-a-model.md) (7.3), widened to the whole model.
 
 ### 👀 5.6 States in the README, the help and the skill
 The language reference in the skill, the help's language page and the README, with states instead of modes, transitions, actions and `emit`.
@@ -100,5 +84,25 @@ The language reference in the skill, the help's language page and the README, wi
 
 - 👀 the skill's language reference on devices
 - 👀 the help's language and runtime pages, and the README; the parcel locker example on states
+
+</details>
+
+### ⬜ 5.7 Physical things and the records of them
+A located thing is physical, and where it is is a fact of the world. A device moves it without knowing what it is: the arm puts whatever is in its gripper on the spot it was told. A module does not see the world; it keeps its own record of the thing, changed by what it hears (`Arm1 -> Placed(S1) -> Warehouse`) or by the target it sent itself, and the run measures where the record and the world disagree (`replica of`). What a device needs to know of a thing is sent in the message, as the spot is (`Pick(at: S1, weight: 18 kg)`); the arm knows its own `maxLoad`.
+```
+in Picking(at: Spot, weight: kg) {
+  move gripper to point(at) over stroke;
+  if weight > maxLoad then { … Aborted; }
+  take from at;
+}
+```
+- Why: the designer (2026-12-23): the arm has no idea it holds a `Part`, and knows nothing of its size or weight. Its steps look the part up as a `Part` today (`one(p in Part where p.location == at)`, `part.weight`), so with a device's `knows` (7.1, [initiative 07](07-organising-a-model.md)) it would have to know the warehouse's entities. And `entity Part located { weight }` is two things in one: the object in the world, and the warehouse's record of it.
+- Open: how a step says "take what is there" and "put it down" (`take from at` is a placeholder); whether the record becomes the module's own entity (7.1) and the object stays in the world; a too heavy part whose weight on record is wrong (the arm lifts more than it was told: a physical constraint?); whether a device ever senses something of a thing by itself (a scale), or that is always another device.
+
+<details><summary>Steps</summary>
+
+- ⬜ sketch it on the arm cell with the designer
+- ⬜ the language and the run
+- ⬜ the furniture line, whose devices move located things too
 
 </details>
