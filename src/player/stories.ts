@@ -193,7 +193,8 @@ function layout(run: Run, paneW: number, paneH: number): Layout {
     const [x, y] = model.places.get(name) ?? [58 - 32 * Math.cos(angle), 50 - 40 * Math.sin(angle)];
     // One for each: side by side around the module's place.
     const cards = moduleCards(model).filter((card) => partyOf(model, card) === name);
-    cards.forEach((card, c) => put(card, [x + (c - (cards.length - 1) / 2) * 22, y], cardOf(model, card)));
+    const apart = (100 * (Math.max(...cards.map((card) => cardOf(model, card).w)) + 24)) / W;
+    cards.forEach((card, c) => put(card, [x + (c - (cards.length - 1) / 2) * apart, y], cardOf(model, card)));
   });
   return { boxes, width: W, height: H, links: linksOf(run) };
 }

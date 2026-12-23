@@ -922,8 +922,9 @@ function makes(model: Model, module: string): [string, string][] {
 function checkMakers(model: Model, report: (kind: Problem['kind'], subject: string, detail: string) => void): void {
   const makers = new Map<string, string>();
   // Whoever comes first makes it and owns it. Two parties of one kind may meet on one thing in another scenario, if not in these.
+  // A module for each counts as one: whose site a thing is, is checked with its key.
   const either = new Map<string, Set<string>>();
-  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.orChange && line.instance.by) either.set(line.instance.kind, new Set([...(either.get(line.instance.kind) ?? []), line.instance.by]));
+  for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.orChange && line.instance.by) either.set(line.instance.kind, new Set([...(either.get(line.instance.kind) ?? []), partyOf(model, line.instance.by)]));
   for (const [kind, parties] of either) if (parties.size > 1) report('owner', kind, `is made or changed by ${[...parties].join(' and by ')}: whoever comes first owns the one they meet on, and the other changes somebody else's`);
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && line.instance.by) makers.set(line.instance.name, line.instance.by);
   for (const story of model.scenario.stories) for (const line of story.lines) {
@@ -965,6 +966,10 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       for (const source of from) {
         const message = model.messages.get(source);
         if (!message || isAbout(model, message, kind)) continue;
+        // One of a module for each knows its own site: what the message leaves out of the key, the site, it knows.
+        const own = moduleOf(model, by)?.per;
+        const ownKey = (key: string) => Boolean(own && fieldType(model, kind, key) && isSubtype(model, refersTo(fieldType(model, kind, key)!), refersTo(own.type)));
+        if (own && model.kinds.get(kind)!.per && missingKeys(model, message, kind).every(ownKey)) continue;
         const missing = model.kinds.get(kind)!.per && missingKeys(model, message, kind).map((key) => `${key} (${plainType(model, fieldType(model, kind, key)!)})`);
         report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: ${missing ? `it has no ${missing.join(', ')}` : 'it can only make a new one'}`);
       }

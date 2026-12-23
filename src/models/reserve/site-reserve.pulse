@@ -1,0 +1,110 @@
+// Batteries at several sites, kept ready as reserve for the grid balancer by one company that runs them all.
+// The balancer calls for power for a time; the company's dispatch picks a site, and the site's monitor runs its battery.
+// Left out: the market where reserve is offered, the payment, and the meter the balancer reads for itself.
+
+system SiteReserve {
+  unit MW;
+  unit MWh = MW * h;
+  // Telemetry comes once a minute.
+  type Minute = Interval every 1min;
+
+  // ------------------------------------------------------------------ what there is to know
+
+  // What stands at a site.
+  knowledge Sites {
+    device Battery {
+      capacity: MWh;
+      // Below it the cells wear out; it stops there by itself.
+      lowest: MWh;
+      rated: MW;
+      // How fast its power can change.
+      ramp: MW / s;
+      state charge: MWh in lowest..capacity;
+      // What it was last told to give.
+      state setpoint: MW = 0;
+      state power: MW = 0;
+
+      on Setpoint(power) => hold(power);
+      action hold(wanted: MW) { setpoint = wanted; }
+
+      mode Running every dt {
+        let target = clamp(setpoint, -rated, rated);
+        power += clamp(target - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      // At its lowest charge its power goes down as fast as it can.
+      mode Stopping every dt {
+        power += clamp(0 MW - power, -ramp * dt, ramp * dt);
+        charge -= power * dt;
+      }
+      mode Empty;
+
+      transition Running -> Stopping when charge <= lowest and power > 0 MW;
+      transition Stopping -> Empty when power <= 0 MW { power = 0 MW; }
+      transition Empty -> Running when Setpoint and setpoint < 0 MW;
+    }
+    entity Site { battery: Battery; }
+
+    message Reading { charge: MWh; power: MW; }
+    // What the battery is to give until it is told otherwise.
+    message Setpoint { power: MW; }
+  }
+
+  // What the balancer calls for, and what it is told came.
+  knowledge Reserve {
+    // One call: so much power for so long.
+    entity Activation { power: MW; period: Interval; }
+    entity DeliveryReport { called: MWh; delivered: MWh; }
+
+    message CallReserve { activation: Activation; }
+    message ReserveDelivered { report: DeliveryReport; }
+  }
+
+  // What a site's monitor records of its battery, and tells the dispatch.
+  knowledge Monitoring {
+    knows: id Site;
+
+    entity Telemetry[site: id Site, minute: Minute] { charge: MWh; power: MW; }
+    // What the site can give now; rebuilt each minute.
+    entity Availability[site: id Site] { energy: MWh; }
+
+    message SiteAvailable { availability: Availability; }
+  }
+
+  // What one site is to give of a call.
+  knowledge Dispatching {
+    knows: id Site;
+
+    entity SiteOrder { site: id Site; power: MW; period: Interval; }
+
+    message Activate { order: SiteOrder; }
+  }
+
+  // ------------------------------------------------------------------ who knows it, and whose data it is
+
+  // Keeps production and use in the country equal; calls the reserve it has ordered.
+  module GridBalancer {
+    knows: Reserve;
+    writes: Activation;
+  }
+
+  // The company's dispatch: hears the call, and decides which sites give it.
+  module Dispatch {
+    knows: Reserve, Monitoring, Dispatching, id Site;
+    writes: SiteOrder;
+  }
+
+  // The computer at one site: reads its battery each minute and tells it what to give.
+  module Monitor[site: id Site] {
+    knows: Sites, Monitoring, Dispatching, Reserve;
+    writes: Telemetry, Availability, DeliveryReport;
+  }
+
+  // ------------------------------------------------------------------ what must hold
+
+  // What is called comes.
+  constraint CallIsDelivered {
+    kind: obligation;
+    formula { forall r in DeliveryReport: r.delivered >= r.called - 0.01 MWh }
+  }
+}

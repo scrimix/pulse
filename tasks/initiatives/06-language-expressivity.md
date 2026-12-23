@@ -33,7 +33,7 @@ A value keeps its unit through the run, and a type says what a value can be: `Li
 - 👀 instances, what one knows and owns (S5.11): `Monitor[North]`; another's thing read, made or told is reported
 - 👀 paths as sender and receiver (S5.12): worked out before the run; one through a field that changes is an error
 - 👀 lookups by key: leading fields, by name, ranges (S5.13); a missing minute in a range is said
-- ⬜ the model: batteries at sites kept ready for the grid balancer, `TheCallOutlastsTheCharge`, against the expected run (stops at about 14:57:30 with about 0.194 MWh; about 0.706 MWh delivered against 0.8) (S5.14)
+- 👀 the model: batteries at sites kept ready for the grid balancer, `TheCallOutlastsTheCharge`, against the expected run (stops at about 14:57:30 with about 0.194 MWh; about 0.706 MWh delivered against 0.8) (S5.14): `src/models/reserve`; stops at 14:56:57 with 0.194 MWh, 0.706 MWh delivered. What the LLM assumed to get there is in its `history.md`
 - ⬜ its second scenario: the frequency dips while a call runs (S5.18)
 
 </details>
@@ -52,6 +52,6 @@ One line that makes a thing if it is not there and changes it if it is (`new or 
 - ⬜ a hint when one is always new, or always a change, across a scenario file
 - ⬜ it counts as a write in the same-moment check ([tasks](../tasks.md), 2), once that check is built
 - 👀 tests, formatter, highlighting, going to a definition, the language reference, the README and the help, `docs/design.md`
-- ⬜ used in a model: the case came from a model that is not in this repo; the energy model has no thing rebuilt like that yet (`BatteryForecast[mtu]`, `Baseline[day]` are in that model too)
+- 👀 used in a model: `Availability[site]` in the reserve model, rebuilt each minute by the site's monitor
 
 </details>

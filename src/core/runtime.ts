@@ -2066,11 +2066,26 @@ class Runtime {
   }
 
   /** What an expression gives, in its unit; a plain 0 or nothing known about it takes that of `beside`. */
-  private showValue(e: Expr, env: Env, beside?: Expr): string {
+  private showValue(e: Expr, env: Env, beside?: Expr, places = 3): string {
     const { measures } = this.model;
     const own = measures.get(e);
     const other = beside && measures.get(beside);
-    return showAs(this.model, this.eval(e, env), !own || ('quantity' in own && own.quantity.zero) ? other ?? own : own);
+    return showAs(this.model, this.eval(e, env), !own || ('quantity' in own && own.quantity.zero) ? other ?? own : own, places);
+  }
+
+  /** Both sides of a comparison, to as many places as it takes for values that differ not to show the same. */
+  private showBoth(left: Expr, right: Expr, env: Env): [string, string] {
+    const shown = (places: number): [string, string] => [this.showValue(left, env, right, places), this.showValue(right, env, left, places)];
+    const numbers = (v: Value) => (isSpan(v) ? v.span : [v]).map((x) => baseOf(x) ?? (typeof x === 'number' ? x : undefined));
+    const [a, b] = [numbers(this.eval(left, env)), numbers(this.eval(right, env))];
+    const words = (text: string) => text.split(/ \.\. /);
+    for (let places = 3; places < 9; places++) {
+      const [x, y] = shown(places);
+      const [xs, ys] = [words(x), words(y)];
+      const alike = xs.some((one, i) => ys.some((other, j) => one === other && a[i] !== undefined && b[j] !== undefined && a[i] !== b[j]));
+      if (!alike) return [x, y];
+    }
+    return shown(9);
   }
 
   private explain(e: Expr, env: Env): string {
@@ -2083,7 +2098,8 @@ class Runtime {
           }
           if (e.op === '=>') return this.explain(e.right, env);
           if (e.op === 'or') return `${this.explain(e.left, env)}; ${this.explain(e.right, env)}`;
-          return `${e.src}: ${this.showValue(e.left, env, e.right)} ${e.op} ${this.showValue(e.right, env, e.left)} is false`;
+          const [left, right] = this.showBoth(e.left, e.right, env);
+          return `${e.src}: ${left} ${e.op} ${right} is false`;
         }
         case 'quant': {
           if (e.q === 'exists') return `no ${e.name} in ${e.source.src} satisfies ${e.body.src}`;

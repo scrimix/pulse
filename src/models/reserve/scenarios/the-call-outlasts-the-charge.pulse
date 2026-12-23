@@ -1,0 +1,50 @@
+// Half an hour of an afternoon. Two sites; North's battery has more in it.
+scenarios for "../site-reserve.pulse" {
+  // The balancer calls 1.6 MW for half an hour, 0.8 MWh. North says it has 0.9 MWh, but 0.2 MWh of it the battery keeps.
+  scenario TheCallOutlastsTheCharge {
+    run from 14:30 until 15:15;
+
+    Battery NorthBattery { capacity: 1; lowest: 0.2; rated: 2; ramp: 0.06; charge: 0.9; }
+    Battery SouthBattery { capacity: 1; lowest: 0.2; rated: 2; ramp: 0.06; charge: 0.5; }
+    Site North { battery: NorthBattery; }
+    Site South { battery: SouthBattery; }
+
+    // Each minute, each monitor reads its battery and says what its site can give.
+    story Readings for m: Minute in 14:30..15:15 at m.start {
+      for s in [North, South] {
+        s.battery -> Reading(s.battery.charge, s.battery.power) -> Monitor[s] new Telemetry[
+          s, m
+        ] by Monitor[s] from Reading { charge; power; }
+        // All that is in the battery, its lowest charge too.
+        new or change Availability[s] by Monitor[s] from Reading { energy: Reading.charge; }
+        Monitor[s] -> SiteAvailable(Availability[s]) -> Dispatch
+      }
+    }
+
+    story Call at 14:30 {
+      new Activation AfternoonCall by GridBalancer { power: 1.6; period: 14:30..15:00; }
+      GridBalancer -> CallReserve(AfternoonCall) -> Dispatch
+      // North says it has more than is called; it gives it all.
+      new SiteOrder NorthOrder by Dispatch from CallReserve {
+        site: North;
+        power: CallReserve.activation.power;
+        period: CallReserve.activation.period;
+      }
+      Dispatch -> Activate(NorthOrder) -> Monitor
+      [NorthOrder.site] Monitor[North] -> Setpoint(Activate.order.power) -> NorthOrder.site.battery
+    }
+
+    // At the end of the call the monitor stops the battery and says what came, from its telemetry.
+    story CallEnds at 15:00 {
+      Monitor[North] -> Setpoint(0) -> North.battery new DeliveryReport NorthDelivered by Monitor[
+        North
+      ] {
+        called: NorthOrder.power * NorthOrder.period.length;
+        delivered: let c = map(t in Telemetry[North, 14:30..15:01]: t.charge) in first(c) - last(c);
+      }
+      Monitor[North] -> ReserveDelivered(NorthDelivered) -> Dispatch Dispatch -> ReserveDelivered(
+        NorthDelivered
+      ) -> GridBalancer
+    }
+  }
+}

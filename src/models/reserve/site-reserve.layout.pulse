@@ -1,0 +1,9 @@
+layout SiteReserve {
+  // Where each module and device stands in the player: percent across, percent down.
+  diagram {
+    GridBalancer at (14, 16);
+    Dispatch at (50, 16);
+    Monitor at (50, 54);
+    Battery at (50, 88);
+  }
+}
