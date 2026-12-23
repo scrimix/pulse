@@ -46,6 +46,15 @@ describe('units', () => {
     expect(at('left: 4 MW * 30min;')).toMatchObject({ left: 7200 });
   });
 
+  test('a 0 has the unit of what it is a 0 of: a sum of nothing, times a while, is an energy', () => {
+    const none = 'sum(b in Battery where b.worn > 5: b.power)';
+    for (const zero of [none, `(let s = ${none} in s)`, `max(0, ${none})`, '(if worn > 5 then power else 0)']) {
+      expect(worksOut('MWh', `capacity - ${zero} * 15min`)).toBe('6 MWh');
+      expect(worksOut('MWh', `capacity - 15min * ${zero}`)).toBe('6 MWh');
+    }
+    expect(worksOut('MWh', 'capacity - sum(b in Battery: b.power) * 15min')).toBe('5.25 MWh');
+  });
+
   test('units convert by themselves, and values are shown in theirs', () => {
     expect(worksOut('MWh', 'power * 15min')).toBe('0.75 MWh');
     expect(worksOut('Duration', 'capacity / power')).toBe('2h');

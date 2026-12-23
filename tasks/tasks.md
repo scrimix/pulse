@@ -12,8 +12,9 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - ✅ 0.5.8: the version, and the four constructs of 6.2 and 6.1 in the language reference
 - ✅ the skill, README, help and `AGENTS.md` on objects, elements, faults and `wait until` (2026-12-23, wording for review)
 - ✅ VS Code rebuilt, in the skill too
-- ⬜ pushed to `main`, so that `claude plugin marketplace update pulse` finds it
-- ⬜ tried in another project; what it asks for goes on the board
+- ✅ 0.6.0 on `main`, so that `claude plugin marketplace update pulse` finds it
+- 🔨 tried in another project; what it asks for goes on the board
+- ✅ 0.6.1, its first two bug reports: a 0 that is multiplied keeps its unit (an empty `sum` of MW times 15min is 0 MWh), and `receives` and `sends` of a module for each count what `Monitor[North]` plays
 - ⬜ the designer's review
 
 </details>

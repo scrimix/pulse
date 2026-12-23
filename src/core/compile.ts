@@ -91,6 +91,9 @@ function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenari
   return { all, broken };
 }
 
+/** `Monitor[North]` is one of the module Monitor. */
+const moduleName = (party: string) => party.replace(/^(\w+)\[.+\]$/, '$1');
+
 /** Messages a module lists that no scenario of the system plays: when does this happen? */
 function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], broken?: string): Problem[] {
   const listing = system.decls.flatMap((decl) => (decl.d === 'module' && decl.receives.length + decl.sends.length ? [decl] : []));
@@ -98,8 +101,8 @@ function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], brok
   if (broken !== undefined) return [{ kind: 'error', subject: broken, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
   const played = { sends: new Set<string>(), receives: new Set<string>() };
   for (const file of all) for (const scenario of file.scenarios) for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'message') {
-    played.sends.add(`${line.from} ${line.message}`);
-    for (const to of line.to) played.receives.add(`${to} ${line.message}`);
+    played.sends.add(`${moduleName(line.from)} ${line.message}`);
+    for (const to of line.to) played.receives.add(`${moduleName(to)} ${line.message}`);
   }
   return listing.flatMap((module) => (['receives', 'sends'] as const).flatMap((verb) => module[verb]
     .filter((message) => model.messages.has(message) && !played[verb].has(`${module.name} ${message}`))

@@ -2968,7 +2968,7 @@ class Runtime {
     const src = `${left.src} ${op} ${right.src}`;
     switch (op) {
       case '+': case '-': return this.amounts.add(op, a, b, src);
-      case '*': case '/': return this.amounts.times(op, a, b, src);
+      case '*': case '/': return this.amounts.times(op, this.measured(a, left), this.measured(b, right), src);
     }
     const [x, y] = this.amounts.compare(a, b, src);
     switch (op) {
@@ -2984,6 +2984,12 @@ class Runtime {
   private lessOf(a: Value, b: Value, fn: 'min' | 'max', src: string): Value {
     const [x, y] = this.amounts.compare(a, b, src);
     return (fn === 'min' ? x <= y : x >= y) ? a : b;
+  }
+
+  /** A plain 0 with the unit the checks found: a sum of no powers is 0 MW, and times 15min it is an energy. */
+  private measured(v: Value, e: Expr): Value {
+    const as = v === 0 ? this.model.measures.get(e) : undefined;
+    return as && 'quantity' in as && !as.quantity.zero ? this.amounts.of(0, as.quantity) : v;
   }
 
   private call(fn: string, args: Expr[], env: Env): Value {

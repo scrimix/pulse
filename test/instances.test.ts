@@ -110,3 +110,17 @@ test('the formatter keeps a module\'s key and paths as parties', () => {
   const scenario = formatPulse(`scenarios for "x.pulse" { scenario A { story S at 1min { Monitor[North] -> Setpoint(1) -> North.battery } } }`);
   expect(scenario).toContain('Monitor[North] -> Setpoint(1) -> North.battery');
 });
+
+test('a module for each plays the messages it lists when one of them does; one that none plays is still reported', () => {
+  const listed = system.replace('module Monitor[site: id Site] { knows: Sites; writes: Telemetry; }', 'module Monitor[site: id Site] { knows: Sites; writes: Telemetry; receives: Reading, Activate, Charge; sends: Setpoint; }');
+  const story = `story Call at 1min {
+      new Activation Evening by Dispatch { site: North; power: 1; }
+      Dispatch -> Activate(Evening) -> Monitor[Evening.site]
+      Monitor[North] -> Setpoint(1) -> NorthBattery
+    }`;
+  // The story is in another file, where who `Monitor[Evening.site]` is has not been worked out.
+  const files = { 'x.pulse': listed, 's.pulse': `scenarios for "x.pulse" { scenario A { ${sites} } }`, 'other.pulse': `scenarios for "x.pulse" { scenario B { ${sites} ${story} } }` };
+  for (const scenarioFile of ['s.pulse', 'other.pulse']) {
+    expect(compile({ scenarioFile, files }).problems.map((p) => `${p.subject}: ${p.detail}`)).toEqual(['Monitor: receives Charge, which no scenario plays']);
+  }
+});
