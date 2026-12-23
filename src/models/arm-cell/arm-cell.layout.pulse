@@ -6,7 +6,7 @@ layout ArmCell {
     Spot R2S4 at (120, 40);
   }
 
-  RobotArm Arm1 { home: (60, 20); payload: 25; stroke: 3s; }
+  RobotArm Arm1 { home: (60, 20); maxLoad: 25; stroke: 3s; }
 
   diagram {
     Warehouse at (30, 30);

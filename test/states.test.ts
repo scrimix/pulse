@@ -34,7 +34,7 @@ test('a part too heavy aborts the picking; the arm stops where it is, with nothi
 test('a story that waits for the arm to say a state it never goes into is stuck there, and told what it does instead', () => {
   const r = arm('PartIsStored', (s) => s.replace('weight: 12', 'weight: 40'));
   expect(said(r)).toEqual([]);
-  expect(r.stuck.map((s) => [s.line, s.since - 8 * 3600, s.now])).toEqual([['Arm1 -> Holding -> Warehouse', 3, 'Arm1 is Aborted since 8:00 + 3s: part.weight > payload (40 kg > 25 kg)']]);
+  expect(r.stuck.map((s) => [s.line, s.since - 8 * 3600, s.now])).toEqual([['Arm1 -> Holding -> Warehouse', 3, 'Arm1 is Aborted since 8:00 + 3s: part.weight > maxLoad (40 kg > 25 kg)']]);
 });
 
 test('what the arm says is what it is: a value the story gives that the arm does not say is waited for', () => {

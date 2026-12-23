@@ -31,7 +31,7 @@ system ArmCell {
     device RobotArm carries Part at gripper {
       home: Point;
       // The heaviest part its motors can lift.
-      payload: kg;
+      maxLoad: kg;
       // How long one move of the gripper takes.
       stroke: Duration;
       state gripper: Point = home;
@@ -46,7 +46,7 @@ system ArmCell {
         move gripper to point(at) over stroke;
         let part = one(p in Part where p.location == at);
         if part == none then { reason = nothingThere; Aborted; }
-        if part.weight > payload then { reason = tooHeavy; Aborted; }
+        if part.weight > maxLoad then { reason = tooHeavy; Aborted; }
         part.location = self;
         move gripper to home over stroke;
         Holding;

@@ -20,7 +20,7 @@ RobotArm does Placing
 - It had the story say how the picking ended (`Arm1 does Picking, ends Aborted`). The message on the next line says that already.
 - It had the arm say `Picked`. The arm says the state it is in: `Holding`.
 
-**Assumed, for the designer to check:** the arm feels a part's weight when it closes the gripper, and aborts on one heavier than its payload; it stops where it is, with nothing in it, until a person resets it. One move of the gripper takes 3 s. The arm also aborts when nothing lies where it was sent.
+**Assumed, for the designer to check:** the arm feels a part's weight when it closes the gripper, and aborts on one heavier than its max load; it stops where it is, with nothing in it, until a person resets it. One move of the gripper takes 3 s. The arm also aborts when nothing lies where it was sent.
 
 **Questions this run asks:** does the warehouse know what a part weighs before it sends an arm for it? Who resets an aborted arm, and does the warehouse hear of it?
 
