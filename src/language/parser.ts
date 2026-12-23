@@ -467,6 +467,11 @@ class Parser {
         if (this.optW('along')) node.along = this.expr();
         this.punct(';');
         decl.nodes.push(node);
+      } else if (tag === 'device' && this.isW('knows') && this.isP(':', 1)) {
+        // `knows: Storing, Arms;`: what it has to understand to work with the others, as a module.
+        this.i += 2;
+        (decl as { knows?: string[] }).knows = this.known();
+        this.punct(';');
       } else if (this.isW('element') && this.peek()?.kind === 'name') {
         // `element gripper;`: a point of the device, relative to its base, that moves and that objects are attached to.
         if (tag !== 'device') this.fail('only a device has elements');

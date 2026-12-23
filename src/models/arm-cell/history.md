@@ -61,3 +61,5 @@ The LLM first put the detection in the arm's states (`until vacuumLost {}`), so 
 **Questions this run asks:** does the cell's arm have a vacuum switch? Who finds the part on the floor, when the arm does not?
 
 **Not modelled yet:** a motor that fails mid-move; the vacuum switch telling the arm that a pick took nothing (it is told by the world today, `RealPart at spot`); the drift of the warehouse's record from the part, which needs the record's `replica of` it.
+
+**Changed (2026-12-23): the devices stand in the system, and say what they know** (initiative 07, 7.1). Inside the knowledge blocks, whoever knew Arms knew the arm's insides, and the camera was checked for nothing. Now the camera knows parts only by their codes (`knows: Cameras, id Part, id Spot;`), the arm knows Storing because it is sent to spots, and the blocks keep only what is said between parties. Olaf and the planner say what they know too (the designer: "person knows can stay"). The arm knows all of Storing only because it is sent to a `Spot`, while a real arm is taught points for spot names: the designer keeps it, as an example of leaky knowledge.

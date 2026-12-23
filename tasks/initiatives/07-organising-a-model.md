@@ -19,13 +19,14 @@ module Warehouse { knows: Storing, Arms; entity Plan { … } }
 - Decided (the designer, 2026-12-23): a device `knows`; shared messages are in knowledge. Picked by the LLM, for review: a module's own entity that another party has to know (a knowledge block or a message names it) is a problem like `indirect`, not an error (`Arms uses Plan, which is Warehouse's own`): the model can be played, and whether Plan should be shared or the message carry less is the design question.
 - Not now: types a module keeps to itself (the designer, 2026-12-23: doubtful they are needed).
 - A device does not know the entities it handles; how it moves them, and where the records of them are, is [5.7](05-the-real-world-and-the-system.md) (physical things and the records of them).
-- Open: people. The designer's suggestion for people: a person knows everything, and is otherwise a device. Knowing is understanding, not data: a person who knows what a plan is still sees only what is told to them or is in front of them.
+- Decided (the designer, 2026-12-23): a person says what they know, like any device ("person knows can stay"). Knowing is understanding, not data: a person who knows what a plan is still sees only what is told to them or is in front of them. The arm knowing `Storing` because it is sent to a `Spot` stays, as an example of leaky knowledge.
 
 <details><summary>Steps</summary>
 
-- 🔨 sketch it on the arm cell with the designer, and answer the open points (2026-12-23, with 5.7)
-- ⬜ the language, the checks and the formatter
-- ⬜ every model moved over (arm cell, site battery, energy, reserve, furniture line)
+- 🔨 sketch it on the arm cell with the designer, and answer the open points (2026-12-23, with 5.7): devices built out of the knowledge blocks, for review; people say what they know (decided); open: a module's own entity
+- 👀 a device's `knows`, and its check (2026-12-23, for review): checked like a module's, from what it hears and says and the types of its values; `knows` on a device still inside a block is an error; the older form is read as before until every model has moved. Not yet: devices in the player's Knowledge tab
+- ⬜ a module's own entity: the language and the check (`Arms uses Plan, which is Warehouse's own`)
+- ⬜ every model moved over (✅ arm cell; site battery, energy, reserve, furniture line), then the older form an error
 
 </details>
 

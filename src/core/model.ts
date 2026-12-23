@@ -20,6 +20,8 @@ export interface Kind {
   doc: string;
   /** Has a `location` (a place or a carrier) and moves continuously. */
   located: boolean;
+  /** A device that stands in the system: what it says it knows, checked like a module's. */
+  knows?: string[];
   /** `object`: physical and the world's. It lies at a point or on a carrier; its `location` is the node whose area that point is in, worked out and never written. */
   object?: boolean;
   /** Other entities can be located on it. A carrier is not a place. */
@@ -175,7 +177,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         const moded = first ? [{ name: 'mode', type: { t: 'word' }, state: true, states: true, init: { k: 'name', name: first.name, src: first.name }, at: first.at } as FieldDecl] : [];
         if (moded.length && decl.fields.some((f) => f.name === 'mode')) model.problems.push({ kind: 'error', subject: `${decl.name}.mode`, detail: `${decl.name} has states, and its mode is the field that says which: give this field another name` });
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, ...(decl.knows ? { knows: decl.knows } : {}), fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])),
           states: new Map(decl.states.map((state) => [state.name, state])),
         });
@@ -386,13 +388,28 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
   const because = (domain: string | undefined, why: string) => {
     if (domain) needed.set(domain, (needed.get(domain) ?? new Set()).add(why));
   };
-  const def = model.modules.get(module)!;
+  const device = model.modules.has(module) ? undefined : model.kinds.get(module);
+  const def = device ? { knows: device.knows ?? [], sends: [], receives: [], declared: { sends: [], receives: [] }, writes: [], mayRead: [] } : model.modules.get(module)!;
   const names = (type: TypeRef, own: string | undefined, why: string) => {
     const kind = idOf(type);
     const domain = kind && domainOf(model, kind, 'names');
     if (domain && domain !== own && !def.knows.includes(domain)) because(`id ${kind}`, why);
   };
-  for (const name of new Set([...def.sends, ...def.receives, ...def.declared.sends, ...def.declared.receives])) {
+  // A device: what it is told and says (its `on`s, the states it says, the lines of the stories), and the types of its values.
+  const heard = new Set<string>();
+  if (device) {
+    for (const handler of [...device.handlers.values(), ...[...device.states.values()].flatMap((state) => state.handlers)]) if (!device.actions.get(handler.message)?.fault) heard.add(handler.message);
+    for (const state of device.states.keys()) if (model.messages.has(state)) heard.add(state);
+    for (const flow of model.flows) if ([flow.from, ...flow.to].some((party) => partyOf(model, party) === module) && !model.messages.get(flow.message)?.actor) heard.add(flow.message);
+    const typed = (type: TypeRef, why: string) => {
+      names(type, undefined, why);
+      for (const name of contents(model, type, new Set(), false)) because(domainOf(model, name, 'names'), why);
+    };
+    for (const field of device.fields) typed(field.type, `${module}.${field.name}`);
+    for (const state of device.states.values()) for (const param of state.params) typed(param.type, `in ${state.name}(${param.name})`);
+    for (const action of device.actions.values()) for (const param of action.params) typed(param.type, `${action.name}(${param.name})`);
+  }
+  for (const name of new Set([...def.sends, ...def.receives, ...def.declared.sends, ...def.declared.receives, ...heard])) {
     const own = domainOf(model, name, 'messages');
     because(own, name);
     for (const field of model.messages.get(name)?.fields ?? []) {
@@ -1193,6 +1210,14 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
     const listed = module.declared[verb];
     for (const name of listed) if (!model.messages.has(name)) report(module.name, `${verb} ${name}, which is not defined`);
     if (listed.length) for (const name of module[verb]) if (model.messages.has(name) && !listed.includes(name)) report(module.name, `${verb} ${name}, which its definition does not list`);
+  }
+  // A device that stands in the system, beside the modules, says what it knows, and is checked alike.
+  for (const kind of model.kinds.values()) if (kind.tag === 'device' && kind.knows && domainOf(model, kind.name, 'names')) report(kind.name, `knows what it knows, and is in knowledge ${domainOf(model, kind.name, 'names')}: a device that says what it knows stands in the system, beside the modules`);
+  for (const kind of model.kinds.values()) if (kind.tag === 'device' && !domainOf(model, kind.name, 'names')) {
+    for (const name of kind.knows ?? []) if (!isKnowable(model, name)) report(kind.name, `knows ${name}, which is not described`);
+    for (const [domain, why] of mustKnow(model, kind.name)) {
+      if (!(kind.knows ?? []).includes(domain)) model.problems.push({ kind: 'must-know', subject: kind.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
+    }
   }
   for (const module of model.modules.values()) {
     for (const name of module.knows) if (!isKnowable(model, name)) report(module.name, `knows ${name}, which is not described`);

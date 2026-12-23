@@ -120,7 +120,7 @@ Before adding `id Order` to a message, ask whether that module should hear of or
 - **Types**: `Number`, `Length`, `Time` (a moment), `Duration`, `Interval`, the model's units, `Bool`, `Point`, `Path`, `Text` (in quotes), `Node`, `Location`, `Entity`, `Device`, `T?` (can be missing: `none`), `List<T>`, `Dict<K, V>` (a value for each key: `stock.at[Left01]`), `Range<T>` (`1 MWh .. 6 MWh`, both ends in it: `limit.min`, `limit.max`), tuples `(Length, Length)`. `?` belongs to what it follows: `List<MWh?>` is a list in which a value can be missing, `List<MWh>?` a list that can be missing. `type Name = Text;` is an alias, `type Lining { … }` a record, `enum Side { left, right }` a choice.
 - **Intervals**: `period: Interval` is any, written with both ends: `12:53..13:20`, `calledAt + 8min .. calledAt + 35min`. The end is not in it. `type Quarter = Interval every 15min;` (or `Interval every 8h from 6:00`) is one that sits on a split, written by its start: `quarter: 12:45`. `q.start`, `q.end`, `q.length`; with a split also `q.previous` and `q.next`; `Quarter(t)` is the one a moment falls in; `t in q`, `q in period`; `overlap(period, q)` is how long both last together. In a formula `map(q: Quarter, i in evening: …)`, also with `sum`, `count`, `forall`, goes through the quarters that have a part of an interval. Use these instead of a list with `start + i * 15min`, and instead of an entity for a quarter: it is a value, nobody makes it.
 - **Units**: `unit MW;` is a new one, `unit MWh = MW * h;` is made of others, `unit MW = 1000 kW;` is a number of another (make the larger of the smaller). `EUR / MWh` (for energy) and `EUR / MW / h` (for power kept ready) are different: comparing them, or multiplying one by what belongs to the other, is an error. Compare what each costs for a time: `price * 1h`. Count power kept ready over time as `MW * h`. Types can combine them: `price: List<EUR / MWh>;`, `speed: cm / s;`. They convert by themselves: `power * 15min` is an energy, `charge / power` a `Duration`, so no `* 3600` or `/ 4`. A number written into a field, a message or a list is in the unit of that place (`capacity: 6;`) or has its own (`6 MWh`); in a formula it needs one (`missing <= 0.01 MWh`), except 0. Errors: adding, comparing or sending what does not fit, two moments added, `floor` of something with a unit. `Number` is for counts and what is not decided yet: give a quantity its unit as soon as you know what it measures. `unit cm = Length;` names the unit of the floor plan.
-- **`knows`** is understanding built into a module: knowledge blocks, or `id Order` for only which order. Sending or hearing a message requires the knowledge it is defined in, and a whole thing also requires knowing what it is. An id requires knowing that there are such things, also an id inside a thing that is sent whole. What is missing is a `must-know` finding: send less, or accept that the module knows it.
+- **`knows`** is understanding built into a module, or a device that stands in the system: knowledge blocks, or `id Order` for only which order. Sending or hearing a message requires the knowledge it is defined in, and a whole thing also requires knowing what it is. An id requires knowing that there are such things, also an id inside a thing that is sent whole. What is missing is a `must-know` finding: send less, or accept that the module knows it.
 - **A key**, `entity Command[battery: id Battery, hour: Number] { power: MW; }`, says what identifies it, like a composite key of a database: at most one for each combination. Write `new Command[North, 3] by Planner { power: 2; }`, then `Command[North, 3]` wherever a name can stand. The fields in the brackets are filled from them and never change. A formula looks it up by values, `Command[c.battery, c.hour - 1]`, and gets `none` where there is no such thing. With a part of the key, a key by name or a range it gets a list, sorted by the key: `Command[North]` (all of North's), `Telemetry[minute: 14:40]`, `Telemetry[North, 14:36..15:00]` (either end can be left out: `14:36..`). A name must be one of the key's fields, and after one, every key is named. Where a range over a split has a gap, the run says which one is missing when a party reads it. A second one with the same key is reported by the run: a problem of the design. A key is a thing, a choice, a `Number`, a `Text`, a `Time`, or a type with a split (`Command[North, 12:45]`). Use it for what there is one of (one stored record per part, one command per battery and hour), and ask the designer: may there really be only one? What can happen twice keeps a name of its own. `change Command[North, 3] by Planner from Metered` needs the whole key in the message, under the same names and types (`Metered { battery: id Battery; hour: Number; }`), and the run reports a message about another one.
 - **A knowledge block has `knows` too**, first in the block: `knowledge Orders { knows: Products, id Payment; … }`. It may use its own things and those of the blocks it names; `id Payment` allows only which one, `Order.total` only that field. Nothing is passed on: a block that holds a whole order, which has products in it, has to know `Products` as well. Anything else it uses is an `indirect` problem: a type, a calculated field, a rule, a message that a device says or that moves a status. Constraints outside the blocks see everything. An `indirect` problem is a border to judge, not a line to add: see [design.md](design.md), section 4.
 - **A module for each**: `module Monitor[site: id Site] { … }` is one module for each site of the scenario, written `Monitor[North]`. They all know and write the same, and the reports count them as one. Each makes, changes, reads and is told only its own site's things: those with the site in their key, or in their one field of that kind. The run reports `Monitor[North] makes Telemetry[South, 14:31], which is South's`. It knows its own site, so a message it changes a thing from need not say it. A plain `Monitor` there is an error: say which.
@@ -277,36 +277,37 @@ The run reports lines that do not fit their message type, messages that arrive i
 
 ## Devices
 
-Only if something acts over time. A device belongs to the knowledge that describes it. It is always in one of its states, and does there what the state says: the first one is where it starts.
+Only if something acts over time. A device is a party, like a module: it stands in the system, outside the knowledge blocks, and says what it `knows`, checked like a module's. The messages it shares with others are in knowledge. It is always in one of its states, and does there what the state says: the first one is where it starts.
 
 ```pulse
 knowledge Arms {
   message Pick { at: id Spot; }
   message Holding;                                       // said by the arm: a state of it
   message Aborted { reason: Reason; }
+}
 
-  device RobotArm {
-    reach: cm; maxLoad: kg; stroke: Duration;            // given per instance, with its `base`
-    element gripper;                                     // a point of it, relative to its base; it moves
-    state reason: Reason? = none;                        // `state`: changes during a run
+device RobotArm {
+  knows: Storing, Arms;                                  // what it has to understand, checked as a module's
+  reach: cm; maxLoad: kg; stroke: Duration;              // given per instance, with its `base`
+  element gripper;                                       // a point of it, relative to its base; it moves
+  state reason: Reason? = none;                          // `state`: changes during a run
 
-    in Idle {
-      on Pick(at) => Picking(at);                        // told a message, it goes into a state
-    }
-
-    in Picking(spot: Spot) {
-      move gripper to point(spot) over stroke;           // simulated, interpolated
-      let part = RealPart at spot;
-      if part == none then { reason = nothingThere; Aborted; }
-      attach part to gripper;                            // it follows the gripper; only where the gripper is
-      move gripper to base over stroke;
-      Holding;                                           // a step that names a state goes into it
-    }
-
-    in Holding { on Place(at) => Placing(at); }
-    in Aborted { on Reset() => GoingHome; }
-    …
+  in Idle {
+    on Pick(at) => Picking(at);                          // told a message, it goes into a state
   }
+
+  in Picking(spot: Spot) {
+    move gripper to point(spot) over stroke;             // simulated, interpolated
+    let part = RealPart at spot;
+    if part == none then { reason = nothingThere; Aborted; }
+    attach part to gripper;                              // it follows the gripper; only where the gripper is
+    move gripper to base over stroke;
+    Holding;                                             // a step that names a state goes into it
+  }
+
+  in Holding { on Place(at) => Placing(at); }
+  in Aborted { on Reset() => GoingHome; }
+  …
 }
 ```
 

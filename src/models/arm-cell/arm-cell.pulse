@@ -23,8 +23,6 @@ system ArmCell {
     knows: id Part;
 
     message PartPlanned { part: id Part; weight: kg; }
-
-    device Planner;
   }
 
   // What a camera over a conveyor says: the code on the label of a part that came into its view.
@@ -32,25 +30,6 @@ system ArmCell {
     knows: id Part, id Spot;
 
     message PartArrived { part: id Part; }
-
-    device QrCamera {
-      // The area it sees.
-      sees: id Spot;
-      state part: id Part? = none;
-
-      in Watching {
-        until RealPart at sees != none {}
-        part = (RealPart at sees).code;
-        PartArrived;
-      }
-
-      // It said the code, and waits until the part is gone.
-      in PartArrived {
-        until RealPart at sees == none {}
-        part = none;
-        Watching;
-      }
-    }
   }
 
   // What it takes to work with an arm: what you tell it, and what it tells you.
@@ -72,87 +51,114 @@ system ArmCell {
     message Idle;
     message Holding;
     message Aborted { reason: Reason; }
+  }
 
-    device RobotArm {
-      // How far from its base the gripper gets.
-      reach: cm;
-      // The heaviest part its motors can lift.
-      maxLoad: kg;
-      // How long one move of the gripper takes.
-      stroke: Duration;
-      // The end that moves, and holds a part.
-      element gripper;
-      // Whether a switch on its pipe tells it that the suction is gone.
-      vacuumSwitch: Bool;
-      // The gripper holds a part by suction, through a pipe.
-      state suction: Bool = true;
-      state reason: Reason? = none;
+  // Somebody who plans which parts come.
+  device Planner { knows: Planning, id Part; }
 
-      // The pipe cracks: the suction goes, and the part falls where the gripper is.
-      fault pipeCracks {
-        suction = false;
-        let part = RealPart at gripper;
-        if part != none then { detach part; }
-      }
+  // A camera over a conveyor: it knows a part only by the code on its label.
+  device QrCamera {
+    knows: Cameras, id Part, id Spot;
+    // The area it sees.
+    sees: id Spot;
+    state part: id Part? = none;
 
-      // Its vacuum switch, if it has one, stops it at once.
-      on pipeCracks() => if vacuumSwitch then { reason = suctionLost; Aborted; }
+    in Watching {
+      until RealPart at sees != none {}
+      part = (RealPart at sees).code;
+      PartArrived;
+    }
 
-      // Stopped by a person, in any state: it stays where it is, with what it holds.
-      on Stop() => { reason = stopped; Aborted; }
+    // It said the code, and waits until the part is gone.
+    in PartArrived {
+      until RealPart at sees == none {}
+      part = none;
+      Watching;
+    }
+  }
 
-      // At its base, with nothing in the gripper.
-      in Idle {
-        on Pick(at, weight) => Picking(at, weight);
-      }
+  // A robot arm with a suction gripper.
+  device RobotArm {
+    knows: Storing, Arms;
+    // How far from its base the gripper gets.
+    reach: cm;
+    // The heaviest part its motors can lift.
+    maxLoad: kg;
+    // How long one move of the gripper takes.
+    stroke: Duration;
+    // The end that moves, and holds a part.
+    element gripper;
+    // Whether a switch on its pipe tells it that the suction is gone.
+    vacuumSwitch: Bool;
+    // The gripper holds a part by suction, through a pipe.
+    state suction: Bool = true;
+    state reason: Reason? = none;
 
-      // It goes to the point it was taught for the spot, and takes what lies there.
-      in Picking(spot: Spot, weight: kg) {
-        if weight > maxLoad then { reason = tooHeavy; Aborted; }
-        move gripper to point(spot) over stroke;
-        let part = RealPart at spot;
-        if part == none then { reason = nothingThere; Aborted; }
-        attach part to gripper;
-        move gripper to base over stroke;
-        Holding;
-      }
+    // The pipe cracks: the suction goes, and the part falls where the gripper is.
+    fault pipeCracks {
+      suction = false;
+      let part = RealPart at gripper;
+      if part != none then { detach part; }
+    }
 
-      // At its base, with the part in the gripper.
-      in Holding {
-        on Place(at) => Placing(at);
-      }
+    // Its vacuum switch, if it has one, stops it at once.
+    on pipeCracks() => if vacuumSwitch then { reason = suctionLost; Aborted; }
 
-      in Placing(spot: Spot) {
-        move gripper to point(spot) over stroke;
-        detach (RealPart at gripper) into spot;
-        move gripper to base over stroke;
-        Idle;
-      }
+    // Stopped by a person, in any state: it stays where it is, with what it holds.
+    on Stop() => { reason = stopped; Aborted; }
 
-      // Stopped where it is, with what it holds.
-      in Aborted {
-        on Reset() => GoingHome;
-        on Release(at) => Releasing(at);
-      }
+    // At its base, with nothing in the gripper.
+    in Idle {
+      on Pick(at, weight) => Picking(at, weight);
+    }
 
-      // Puts the part down where a person said, and stays stopped.
-      in Releasing(spot: Spot) {
-        move gripper to point(spot) over stroke;
-        detach (RealPart at gripper) into spot;
-        move gripper to base over stroke;
-        Aborted;
-      }
+    // It goes to the point it was taught for the spot, and takes what lies there.
+    in Picking(spot: Spot, weight: kg) {
+      if weight > maxLoad then { reason = tooHeavy; Aborted; }
+      move gripper to point(spot) over stroke;
+      let part = RealPart at spot;
+      if part == none then { reason = nothingThere; Aborted; }
+      attach part to gripper;
+      move gripper to base over stroke;
+      Holding;
+    }
 
-      in GoingHome {
-        move gripper to base over stroke;
-        reason = none;
-        Idle;
-      }
+    // At its base, with the part in the gripper.
+    in Holding {
+      on Place(at) => Placing(at);
+    }
+
+    in Placing(spot: Spot) {
+      move gripper to point(spot) over stroke;
+      detach (RealPart at gripper) into spot;
+      move gripper to base over stroke;
+      Idle;
+    }
+
+    // Stopped where it is, with what it holds.
+    in Aborted {
+      on Reset() => GoingHome;
+      on Release(at) => Releasing(at);
+    }
+
+    // Puts the part down where a person said, and stays stopped.
+    in Releasing(spot: Spot) {
+      move gripper to point(spot) over stroke;
+      detach (RealPart at gripper) into spot;
+      move gripper to base over stroke;
+      Aborted;
+    }
+
+    in GoingHome {
+      move gripper to base over stroke;
+      reason = none;
+      Idle;
     }
   }
 
   // Somebody who works in the cell.
   device Operator {
+    knows: Storing, Arms;
     action put(part: RealPart, at: Spot) { part.location = point(at); }
     // Out of the cell, to the stash.
     action takeOut(part: RealPart) { part.location = none; }

@@ -58,7 +58,7 @@ test('states, the steps that go into one, and what a story says of them are chec
   const files = besides(allFiles, '../src/models/arm-cell/scenarios/');
   const broken = (from: string, to: string) => compile({ scenarioFile: 'part-is-stored.pulse', files: Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replace(from, to)])) }, 'PartIsStored')
     .problems.filter((p) => p.kind === 'error').map((p) => p.detail);
-  expect(broken('        Holding;\n      }', '        Hold;\n      }')).toContainEqual('RobotArm has no state Hold; it has Idle, Picking, Holding, Placing, Aborted, Releasing, GoingHome');
+  expect(broken('      Holding;\n    }', '      Hold;\n    }')).toContainEqual('RobotArm has no state Hold; it has Idle, Picking, Holding, Placing, Aborted, Releasing, GoingHome');
   expect(broken('on Pick(at, weight) => Picking(at, weight);', 'on Pick(at, weight) => Picking(at);')).toContainEqual('Picking takes spot, weight; given 1');
   expect(broken('Arm1 does Placing', 'Arm1 does Dancing')).toContainEqual('RobotArm has no state Dancing; it has Idle, Picking, Holding, Placing, Aborted, Releasing, GoingHome');
   expect(broken('Arm1 -> Idle -> Warehouse', 'Arm1 -> Placed -> Warehouse')).toContainEqual('message Placed is not defined');
@@ -241,4 +241,14 @@ test('a fault is not done by the device, and does not move it into a state', () 
   expect(errors(goes)).toEqual(['Aborted: a fault does not move RobotArm into a state; it changes what there is, and the device finds out with an on (on pipeCracks() => Aborted;)']);
   const onAction = cracks('ArmFindsOut', (s) => s.replace('on pipeCracks() =>', 'on takeOut(part) =>'));
   expect(errors(onAction)).toContain('takeOut is not a message');
+});
+
+test('a device that stands in the system says what it knows, and is checked like a module', () => {
+  const knows = (patch?: (s: string) => string) => arm('PartIsStored', patch).model.problems.filter((p) => p.kind === 'must-know' || p.kind === 'error').map((p) => `${p.subject}: ${p.detail}`);
+  expect(knows()).toEqual([]);
+  // The camera knows parts only by their codes.
+  expect(knows((s) => s.replace('knows: Cameras, id Part, id Spot;', 'knows: Cameras, id Spot;'))).toEqual(['QrCamera: must know id Part: QrCamera.part, PartArrived, Cameras speaks of it (PartArrived)']);
+  expect(knows((s) => s.replace('    knows: Storing, Arms;\n    // How far', '    knows: Arms;\n    // How far'))).toEqual(['RobotArm: must know Storing: in Picking(spot), in Placing(spot), in Releasing(spot)', 'RobotArm: must know id Spot: Pick, Place, Release, Arms speaks of it (Pick, Place, Release)']);
+  // One that is still in a knowledge block is known by whoever knows the block.
+  expect(knows((s) => s.replace('    message Aborted { reason: Reason; }\n  }', '    message Aborted { reason: Reason; }\n    device Gauge { knows: Storing; }\n  }'))).toEqual(['Gauge: knows what it knows, and is in knowledge Arms: a device that says what it knows stands in the system, beside the modules']);
 });
