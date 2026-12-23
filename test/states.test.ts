@@ -1,7 +1,7 @@
 // A device's states: what it does in each, the messages it takes there, a story that waits while it does something, and what it says.
 import { expect, test } from 'vitest';
 import { compile } from '../src/core/compile';
-import { fieldAt } from '../src/core/runtime';
+import { fieldAt, locationAt, positionOf } from '../src/core/runtime';
 import { besides } from '../src/player/models';
 import { baseOf, show } from '../src/core/values';
 import { formatPulse } from '../src/language/format';
@@ -11,30 +11,37 @@ const arm = (scenario: string, patch?: (source: string) => string) => runModel('
 const said = (r: ReturnType<typeof arm>) => r.knowledgeViolations.flatMap((v) => v.problems.map((p) => `${v.rule}: ${p}`));
 const errors = (r: ReturnType<typeof arm>) => r.model.problems.filter((p) => p.kind === 'error').map((p) => p.detail);
 const at = (r: ReturnType<typeof arm>, id: string, field: string, time: number) => show(fieldAt(r, id, field, time));
+// Seconds from the moment the warehouse tells the arm to pick.
+const picked = (r: ReturnType<typeof arm>) => r.messages.find((m) => m.type === 'Pick')!.time;
+const armSaid = (r: ReturnType<typeof arm>) => r.messages.filter((m) => m.from === 'Arm1' || m.to === 'Arm1').map((m) => [m.type, m.time - picked(r)]);
+const lies = (r: ReturnType<typeof arm>, id: string, after: number) => show(locationAt(r, id, picked(r) + after));
 
 test('the arm picks and places: a line that waits while it does something goes on when it stops, a line it says when it goes into that state', () => {
   const r = arm('PartIsStored');
   expect(errors(r)).toEqual([]);
   expect(said(r)).toEqual([]);
   expect(r.stuck).toEqual([]);
-  expect(r.messages.map((m) => [m.type, m.time - 8 * 3600])).toEqual([['Pick', 0], ['Holding', 6], ['Place', 7], ['Home', 13]]);
-  expect(r.actions.map((a) => [a.action, a.start.time - 8 * 3600, a.end && a.end.time - 8 * 3600])).toEqual([['Picking', 0, 6], ['Holding', 6, 7], ['Placing', 7, 13], ['Home', 13, undefined]]);
-  expect(at(r, 'P7', 'location', 8 * 3600 + 4)).toBe('Arm1');
-  expect(at(r, 'P7', 'location', 8 * 3600 + 30)).toBe('R2S4');
+  expect(armSaid(r)).toEqual([['Pick', 0], ['Holding', 6], ['Place', 7], ['Home', 13]]);
+  expect(r.actions.filter((a) => a.device === 'Arm1').map((a) => [a.action, a.start.time - picked(r), a.end && a.end.time - picked(r)])).toEqual([['Picking', 0, 6], ['Holding', 6, 7], ['Placing', 7, 13], ['Home', 13, undefined]]);
+  expect(lies(r, 'O7', -1)).toBe('Conveyor1');
+  expect(lies(r, 'O7', 4)).toBe('Arm1.gripper');
+  expect(lies(r, 'O7', 30)).toBe('R2S4');
+  expect(at(r, 'O7', 'location', picked(r) + 30)).toBe('(120, 40)');
 });
 
 test('a part too heavy aborts the picking; the arm stops where it is, with nothing in it', () => {
   const r = arm('PartIsTooHeavy');
   expect(said(r)).toEqual([]);
-  expect(r.messages.map((m) => [m.type, m.time - 8 * 3600])).toEqual([['Pick', 0], ['Aborted', 3]]);
+  expect(armSaid(r)).toEqual([['Pick', 0], ['Aborted', 0]]);
   expect(at(r, 'Arm1', 'mode', 8 * 3600 + 30)).toBe('Aborted');
-  expect(at(r, 'P7', 'location', 8 * 3600 + 30)).toBe('Conveyor1');
+  expect(show(positionOf(r, 'Arm1.gripper', 8 * 3600 + 30))).toBe('(60, 20)');
+  expect(lies(r, 'O7', 30)).toBe('Conveyor1');
 });
 
 test('a story that waits for the arm to say a state it never goes into is stuck there, and told what it does instead', () => {
-  const r = arm('PartIsStored', (s) => s.replace('weight: 12', 'weight: 40'));
+  const r = arm('PartIsStored', (s) => s.replaceAll('weight: 12', 'weight: 40'));
   expect(said(r)).toEqual([]);
-  expect(r.stuck.map((s) => [s.line, s.since - 8 * 3600, s.now])).toEqual([['Arm1 -> Holding -> Warehouse', 3, 'Arm1 is Aborted since 8:00 + 3s: part.weight > maxLoad (40 kg > 25 kg)']]);
+  expect(r.stuck.map((s) => [s.line, s.since - picked(r), s.now])).toEqual([['Arm1 -> Holding -> Warehouse', 1, 'Arm1 is Aborted since 8:00 + 2s: weight > maxLoad (40 kg > 25 kg)']]);
 });
 
 test('what the arm says is what it is: a value the story gives that the arm does not say is waited for', () => {
@@ -52,13 +59,13 @@ test('states, the steps that go into one, and what a story says of them are chec
   const broken = (from: string, to: string) => compile({ scenarioFile: 'part-is-stored.pulse', files: Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replace(from, to)])) }, 'PartIsStored')
     .problems.filter((p) => p.kind === 'error').map((p) => p.detail);
   expect(broken('        Holding;\n      }', '        Hold;\n      }')).toContainEqual('RobotArm has no state Hold; it has Home, Picking, Holding, Placing, Aborted, GoingHome');
-  expect(broken('on Pick(at) => Picking(at);', 'on Pick(at) => Picking;')).toContainEqual('Picking takes at; given 0');
+  expect(broken('on Pick(at, weight) => Picking(at, weight);', 'on Pick(at, weight) => Picking(at);')).toContainEqual('Picking takes spot, weight; given 1');
   expect(broken('Arm1 does Placing', 'Arm1 does Dancing')).toContainEqual('RobotArm has no state Dancing; it has Home, Picking, Holding, Placing, Aborted, GoingHome');
   expect(broken('Arm1 -> Home -> Warehouse', 'Arm1 -> Placed -> Warehouse')).toContainEqual('message Placed is not defined');
   expect(broken('reason = none;', 'mode = Home;')).toContainEqual('mode = Home: a step that names a state goes into it (Home;)');
   expect(broken('on Reset() => GoingHome;', 'on Reset(how) => GoingHome;')).toContainEqual('Reset carries nothing; named 1');
-  expect(broken('on Pick(at) => Picking(at);', 'on Pick(gripper) => Picking(gripper);')).toContainEqual("gripper is RobotArm's own field: give the value another name");
-  expect(broken('in Picking(at: Spot)', 'in Picking(reason: Spot)')).toContainEqual("reason is RobotArm's own field: give the value another name");
+  expect(broken('on Pick(at, weight) => Picking(at, weight);', 'on Pick(gripper, weight) => Picking(gripper, weight);')).toContainEqual("gripper is RobotArm's own field: give the value another name");
+  expect(broken('in Picking(spot: Spot, weight: kg)', 'in Picking(reason: Spot, weight: kg)')).toContainEqual("reason is RobotArm's own field: give the value another name");
 });
 
 test('the formatter keeps states, a step that goes into one, and a line that waits while a device does something', () => {

@@ -4,11 +4,50 @@ system ArmCell {
   unit kg;
   unit cm = Length;
 
+  // A part on the floor; the QR code on its label names its record.
+  object RealPart { code: id Part; weight: kg; }
+
   // Parts, and the places where one can lie.
   knowledge Storing {
-    // A conveyor section or a rack slot.
+    // The warehouse's name for an area of the floor: a conveyor section, a rack slot.
     node Spot;
-    entity Part located { weight: kg; }
+    // The warehouse's record of a part.
+    entity Part { weight: kg; at: id Spot?; }
+  }
+
+  // Parts that are to come: told by somebody who plans them.
+  knowledge Planning {
+    knows: id Part;
+
+    message PartPlanned { part: id Part; weight: kg; }
+
+    device Planner;
+  }
+
+  // What a camera over a conveyor says: the code on the label of a part that came into its view.
+  knowledge Cameras {
+    knows: id Part, id Spot;
+
+    message PartArrived { part: id Part; }
+
+    device QrCamera {
+      // The area it sees.
+      sees: id Spot;
+      state part: id Part? = none;
+
+      in Watching {
+        until RealPart at sees != none {}
+        part = (RealPart at sees).code;
+        PartArrived;
+      }
+
+      // It said the code, and waits until the part is gone.
+      in PartArrived {
+        until RealPart at sees == none {}
+        part = none;
+        Watching;
+      }
+    }
   }
 
   // What it takes to work with an arm: what you tell it, and what it tells you.
@@ -18,7 +57,7 @@ system ArmCell {
     enum Reason { nothingThere, tooHeavy }
 
     // Told to the arm.
-    message Pick { at: id Spot; }
+    message Pick { at: id Spot; weight: kg; }
     message Place { at: id Spot; }
     message Reset;
 
@@ -27,41 +66,42 @@ system ArmCell {
     message Holding;
     message Aborted { reason: Reason; }
 
-    // A part can be on it, and is where its gripper is.
-    device RobotArm carries Part at gripper {
-      home: Point;
+    device RobotArm {
+      // How far from its base the gripper gets.
+      reach: cm;
       // The heaviest part its motors can lift.
       maxLoad: kg;
       // How long one move of the gripper takes.
       stroke: Duration;
-      state gripper: Point = home;
+      // The end that moves, and holds a part.
+      element gripper;
       state reason: Reason? = none;
 
-      // At home, with nothing in the gripper.
+      // At its base, with nothing in the gripper.
       in Home {
-        on Pick(at) => Picking(at);
+        on Pick(at, weight) => Picking(at, weight);
       }
 
-      in Picking(at: Spot) {
-        move gripper to point(at) over stroke;
-        let part = one(p in Part where p.location == at);
+      // It goes to the point it was taught for the spot, and takes what lies there.
+      in Picking(spot: Spot, weight: kg) {
+        if weight > maxLoad then { reason = tooHeavy; Aborted; }
+        move gripper to point(spot) over stroke;
+        let part = RealPart at spot;
         if part == none then { reason = nothingThere; Aborted; }
-        if part.weight > maxLoad then { reason = tooHeavy; Aborted; }
-        part.location = self;
-        move gripper to home over stroke;
+        attach part to gripper;
+        move gripper to base over stroke;
         Holding;
       }
 
-      // At home, with the part in the gripper.
+      // At its base, with the part in the gripper.
       in Holding {
         on Place(at) => Placing(at);
       }
 
-      in Placing(at: Spot) {
-        move gripper to point(at) over stroke;
-        let part = one(p in Part where p.location == self);
-        part.location = at;
-        move gripper to home over stroke;
+      in Placing(spot: Spot) {
+        move gripper to point(spot) over stroke;
+        detach (RealPart at gripper) into spot;
+        move gripper to base over stroke;
         Home;
       }
 
@@ -71,13 +111,33 @@ system ArmCell {
       }
 
       in GoingHome {
-        move gripper to home over stroke;
+        move gripper to base over stroke;
         reason = none;
         Home;
       }
     }
   }
 
+  // Somebody who works in the cell.
+  device Operator {
+    action put(part: RealPart, at: Spot) { part.location = point(at); }
+  }
+
   // Decides which part goes where.
-  module Warehouse { knows: Storing, Arms; writes: Part; }
+  module Warehouse { knows: Storing, Planning, Cameras, Arms; writes: Part; }
+
+  // An arm is sent no further than its gripper gets.
+  constraint WithinReach {
+    kind: physical;
+    formula { forall a in RobotArm: distance(a.base, a.gripper) <= a.reach }
+  }
+
+  // An arm holds no part heavier than its motors can lift.
+  constraint ArmLiftsWhatItCan {
+    kind: physical;
+    formula {
+      forall a in RobotArm:
+        forall p in RealPart where p.location == a.gripper: p.weight <= a.maxLoad
+    }
+  }
 }

@@ -3,10 +3,10 @@
 // the model says the world is.
 
 import { itemFor } from '../core/model.ts';
-import { fieldAt, isTold, viewAt, type Run, type State, type Violation } from '../core/runtime.ts';
+import { fieldAt, isTold, locationAt, positionOf, viewAt, type Run, type State, type Violation } from '../core/runtime.ts';
 import { driftValue } from '../core/report.ts';
 import { knownField, type Known } from '../core/units.ts';
-import { isRef, type Value } from '../core/values.ts';
+import { isPoint, isRef, type Value } from '../core/values.ts';
 import { showList } from './stories.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -81,8 +81,15 @@ export function renderState(run: Run, el: HTMLElement, t: number, last = Infinit
     const body = things.map((id) => {
       const cells = fields.map((f) => {
         const key = `${id}.${f}`;
-        const value = fieldAt(run, id, f, t, last);
-        const text = changes.has(key) ? changeText(run, changes.get(key)!, value, knownField(model, kind, f)) : valueText(run, value, knownField(model, kind, f));
+        // An element keeps where it is from the base; the table says where it is.
+        const element = model.kinds.get(kind)?.fields.some((d) => d.name === f && d.element);
+        const value = element ? positionOf(run, key, t) : fieldAt(run, id, f, t, last);
+        let text = changes.has(key) && !element ? changeText(run, changes.get(key)!, value, knownField(model, kind, f)) : valueText(run, value, knownField(model, kind, f));
+        // An object lies at a point: which node's area that is, if any.
+        if (f === 'location' && model.kinds.get(kind)?.object && isPoint(value)) {
+          const node = locationAt(run, id, t);
+          text += node ? `, in ${valueText(run, node, undefined)}` : ', in no node';
+        }
         const cls = [changes.has(key) ? 'recent' : '', drift.has(key) ? 'drift' : ''].join(' ').trim();
         return `<td class="${cls}" title="${esc(fixed.has(key) ? `${key}: ${fixed.get(key)}` : key)}"><span>${esc(text)}</span>${fixed.has(key) ? ' <small>fixed</small>' : ''}${drift.has(key) ? ` <small>modelled world: ${esc(drift.get(key)!)}</small>` : ''}</td>`;
       }).join('');

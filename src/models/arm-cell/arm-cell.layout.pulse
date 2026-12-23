@@ -1,15 +1,20 @@
 // The floor of arm-cell.pulse: 1 floor unit = 1 cm.
 
 layout ArmCell {
+  // Each spot is the area of the floor its name stands for, around its point.
   map {
-    Spot Conveyor1 at (0, 0);
-    Spot R2S4 at (120, 40);
+    Spot Conveyor1 at (0, 0) size (30, 20);
+    Spot R2S4 at (120, 40) size (40, 30);
   }
 
-  RobotArm Arm1 { home: (60, 20); maxLoad: 25; stroke: 3s; }
+  RobotArm Arm1 { base: (60, 20); reach: 80; maxLoad: 25; stroke: 3s; }
+  QrCamera Camera1 { sees: Conveyor1; }
 
   diagram {
-    Warehouse at (30, 30);
-    Arm1 at (70, 30);
+    Anna at (10, 30);
+    Olaf at (10, 70);
+    Camera1 at (40, 70);
+    Warehouse at (50, 30);
+    Arm1 at (80, 30);
   }
 }

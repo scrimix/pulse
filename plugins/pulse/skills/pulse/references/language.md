@@ -285,21 +285,21 @@ knowledge Arms {
   message Holding;                                       // said by the arm: a state of it
   message Aborted { reason: Reason; }
 
-  device RobotArm carries Part at gripper {
-    home: Point; payload: kg; stroke: Duration;          // given per instance
-    state gripper: Point = home;                         // `state`: changes during a run
-    state reason: Reason? = none;
+  device RobotArm {
+    reach: cm; maxLoad: kg; stroke: Duration;            // given per instance, with its `base`
+    element gripper;                                     // a point of it, relative to its base; it moves
+    state reason: Reason? = none;                        // `state`: changes during a run
 
     in Home {
       on Pick(at) => Picking(at);                        // told a message, it goes into a state
     }
 
-    in Picking(at: Spot) {
-      move gripper to point(at) over stroke;             // simulated, interpolated
-      let part = one(p in Part where p.location == at);
+    in Picking(spot: Spot) {
+      move gripper to point(spot) over stroke;           // simulated, interpolated
+      let part = RealPart at spot;
       if part == none then { reason = nothingThere; Aborted; }
-      part.location = self;
-      move gripper to home over stroke;
+      attach part to gripper;                            // it follows the gripper; only where the gripper is
+      move gripper to base over stroke;
       Holding;                                           // a step that names a state goes into it
     }
 
@@ -310,7 +310,7 @@ knowledge Arms {
 }
 ```
 
-- **Steps**: `field = v`, `x += e`, `x.location = loc`, `move field to v over d`, `move thing to loc [along path] over d`, `wait d`, `let x = e;`, `if c then { … } else { … }`, `forall x in S [where c]: step`, a state's name (it goes there; what follows it is not done), an action's name.
+- **Steps**: `field = v`, `x += e`, `x.location = loc`, `attach x to element` (only where the element is; else it closes on nothing, and the run says so), `detach x into node` (it lies where the element is; the run says so when that is not in the node), `move field to v over d`, `move element to p over d`, `move thing to loc [along path] over d`, `wait d`, `let x = e;`, `if c then { … } else { … }`, `forall x in S [where c]: step`, a state's name (it goes there; what follows it is not done), an action's name.
 - **`on Msg(p) => step`** in a state: what it does when told that there. Written in the device, outside the states, it holds in every state that has none of its own (`on Limits(power) => limits = power;`). Told a message its state does not take, it does nothing, and the run reports `tells Arm1 Pick while it is Picking; nothing happens`. There are no guards: constraints report what was impossible. The names it gives the values (`asked`, `at`), like a state's or an action's, cannot be the device's own fields: `on Limits(power)` in a battery with a `power` is an error.
 - **`until c { … }`**: the steps inside are done every `dt` until `c` holds, then the next step. Change over time is written as what changes in one `dt`: `charge -= power * dt;`. The steps only change values (`x = …`, `let`, `if`, an action that does only these); a calculated `Bool` names a condition (`drained: Bool = charge <= chargeLimits.min;`, `until drained or filled`), and the run's reason says what it is made of. `until c {}` only waits (a belt waits until something lies on it), and `loop { … }` does its steps every `dt` for as long as the device is in the state (a meter counting); it ends only when the device goes into another state, so nothing comes after it.
 - **`action name(p) { … }`**: steps with a name, so that several states can do them, or that a story starts unasked (below). Called in an `until`, it is done in each `dt` with what it is given then (`until drained { approach(setpoint); }`); there an action only changes values.
@@ -357,6 +357,9 @@ Wear -> PartBreaks(1) -> BigBattery                      // the world, where the
 ```pulse
 entity Part located { article: id Article; }             // has a `location`, moves continuously
 entity Stack located carries Part, Shield;               // others can be on it and move with it
+object RealPart { code: id Part; weight: kg; }           // physical, the world's: lies at a point, or on an element or a carrier
+let part = RealPart at spot;                             // the one lying there (a point, a node's area, an element, a carrier)
+element gripper;                                         // in a device: a point relative to its base, which moves and holds objects
 node ShelfSlot;                                          // a kind of place; the instances are in the layout
 node ShieldZone holds many;
 device Arm carries Entity at tool { … }                  // holds what it picked up
@@ -370,6 +373,7 @@ entity StoredPart {
 layout FurnitureLine {
   map {                                                  // the logical view: nodes, and who moves things between them
     ShelfSlot R1S1 at (1673, 446);
+    Spot R2S4 at (120, 40) size (40, 30);                // the area a node names, around its point
     node rack1: R1S1, R1S2;                              // one node for several
     rackFeed12.end -> rack1, rack2 by WarehouseRobot1;   // each from to each to
   }

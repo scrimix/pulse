@@ -62,7 +62,7 @@ The energy model, the reserve model and the furniture line move to states, and t
 </details>
 
 ### ⬜ 5.4 Sensors and failures on the furniture line
-A sensor sits at a position and sees what physically happens there. It is not a node, and the system maps sensors to nodes. A device fails in only two ways (the designer): it detects it by itself (a collision sensor feels a part already on the slot, a drive's fault signal), or a person stops it. The cause of a burnt motor is told by the world (`Wear -> MotorBurns() -> WarehouseRobot1`).
+A sensor sits at a position and sees what physically happens there. It is not a node, and the system maps sensors to nodes. A device fails in only two ways (the designer; the language for it is 5.9): it detects it by itself (a collision sensor feels a part already on the slot, a drive's fault signal), or a person stops it. The cause of a burnt motor is told by the world (`Wear -> MotorBurns() -> WarehouseRobot1`).
 - Why: the line's sensors are rules of nodes today, and its failures are flags set by actions. A constraint judges the run and never changes what happens, so a failure cannot start from a broken constraint.
 - Open: what a sensor says when it sees a part, which is not its state (5.1); an abort while placing, with the part in the gripper; who resets a device, and who hears of it.
 
@@ -87,22 +87,81 @@ The language reference in the skill, the help's language page and the README, wi
 
 </details>
 
-### ⬜ 5.7 Physical things and the records of them
-A located thing is physical, and where it is is a fact of the world. A device moves it without knowing what it is: the arm puts whatever is in its gripper on the spot it was told. A module does not see the world; it keeps its own record of the thing, changed by what it hears (`Arm1 -> Placed(S1) -> Warehouse`) or by the target it sent itself, and the run measures where the record and the world disagree (`replica of`). What a device needs to know of a thing is sent in the message, as the spot is (`Pick(at: S1, weight: 18 kg)`); the arm knows its own `maxLoad`.
+### 🔨 5.7 Physical things and the records of them
+An `object` is a physical thing: it lies at a point or on a carrier, devices and people move it, and it is the world's. A node is the system's name for an area of the floor, and the layout says which (`size`); an object's node is worked out from where it lies. An `entity` is a record, made and owned by a party. What an object carries of its record is an id, which a device can read (a QR code); which object carries which id is said by whoever labels it. A device finds an object by where it lies and is told what it needs of it; a module keeps its own record, changed by what it hears, and its fields that copy the object are `replica of` it.
 ```
+object RealPart { code: id Part; weight: kg; }
+
 in Picking(at: Spot, weight: kg) {
+  if weight > maxLoad then { reason = tooHeavy; Aborted; }
   move gripper to point(at) over stroke;
-  if weight > maxLoad then { … Aborted; }
-  take from at;
+  let part = RealPart at gripper;
+  …
 }
+
+Olaf does put(O7, Conv1)
+Camera1 -> PartArrived(part: P7) -> Warehouse
 ```
-- Why: the designer (2026-12-23): the arm has no idea it holds a `Part`, and knows nothing of its size or weight. Its steps look the part up as a `Part` today (`one(p in Part where p.location == at)`, `part.weight`), so with a device's `knows` (7.1, [initiative 07](07-organising-a-model.md)) it would have to know the warehouse's entities. And `entity Part located { weight }` is two things in one: the object in the world, and the warehouse's record of it.
-- Open: how a step says "take what is there" and "put it down" (`take from at` is a placeholder); whether the record becomes the module's own entity (7.1) and the object stays in the world; a too heavy part whose weight on record is wrong (the arm lifts more than it was told: a physical constraint?); whether a device ever senses something of a thing by itself (a scale), or that is always another device.
+- Why: the designer (2026-12-23): the arm has no idea it holds a `Part`, and knows nothing of its size or weight. `entity Part located { weight }` was two things in one: the object in the world, and the warehouse's record of it, so a module could mix its record with the real size.
+- Decided (the designer, 2026-12-23; `docs/design.md`, "Physical objects and the records of them"): the `object` keyword, instead of `located`; the object named `RealPart`, the record `Part`; a camera reads only the id; a step names what it moves. Picked by the LLM, for review: a wrong weight on record is a physical constraint the run reports (the arm lifts what it holds); phantom stock is found from the `replica of`, and reported as a record of something that is not there.
+- Open: how `replica of` finds the object by its code (`one(o in RealPart where o.code == self)` is long); a scale, which would be another device with a reading; overlapping node areas (the first in the map counts; a problem to report?); the floor drawing of an object at a cell's scale (a part hides the slot).
 
 <details><summary>Steps</summary>
 
-- ⬜ sketch it on the arm cell with the designer
-- ⬜ the language and the run
-- ⬜ the furniture line, whose devices move located things too
+- ✅ sketch it on the arm cell with the designer (2026-12-23, with 7.1): object and record, the QR camera, phantom stock
+- ✅ the language and the run, on the arm cell (2026-12-23, for review): `object`, a place that is a point or a carrier, `RealPart at …`, node areas (`size`) in the layout, the planner (a person), the camera and Olaf; the state table says which node an object's point is in, the floor draws node areas
+- ⬜ any object (the designer: a conveyor "doesn't care, it moves objects over in one direction"): the furniture line's devices move `Entity`, which is any located thing; how a device says "whatever object lies there" once things are objects
+- ⬜ the furniture line, whose devices move located things too; its chariot is a deck that drives (the designer: "a conveyor with a moving base"), two elements
+- ⬜ phantom stock (the designer, 2026-12-23: "we had phantom stock errors"): a scenario where an object leaves a slot unseen, and the warehouse's record still says it is there; what the run reports (drift of a record whose object is gone, the arm sent to an empty slot)
+- ✅ nodes are logistical (the designer, 2026-12-23: "in our system we have nodes that represent certain positions, but they are logistical"): an object lies at a point or on a carrier; a node is the system's name for an area, and the layout says which (the designer: the relation is in the layout); built with the arm cell
+- ⬜ a wrong weight on record: the arm lifts more than it can (`ArmLiftsWhatItCan`), with the record's `replica of` the part
+- 💤 records drawn on the floor (a part's record where the warehouse believes it is, beside the real part): later, the designer (2026-12-23)
+
+</details>
+
+### 👀 5.8 A device's elements
+An element is a point of a device, relative to its base, which the layout gives; it moves, and objects are attached to it. An object's place is a point, or an element, and then it is exactly where the element is. Attach and detach are rules of the run: an element takes an object only where it is, and puts it down where it is, into the node it is told; the run says when either does not hold.
+```
+device RobotArm {
+  reach: cm;
+  element gripper;
+  in Picking(spot: Spot, weight: kg) {
+    move gripper to point(spot) over stroke;
+    let part = RealPart at spot;
+    attach part to gripper;
+    …
+  }
+  in Placing(spot: Spot) { …; detach (RealPart at gripper) into spot; … }
+}
+```
+- Why: the designer (2026-12-23): the part was put on the arm (`part.location = self`), with the gripper only a point; "saying part is in arm isn't right to me … arm has a base and a gripper".
+- Decided (the designer, 2026-12-23; `docs/design.md`, "A device's elements"): `element`, relative to the base; attach and detach as rules of the run, not a constraint each model writes; `detach … into spot`. For review: the rules are exact (a millionth of a floor unit), and their distances have no unit.
+- Open: an element on another element; whether `carries` stays; an object put down on something that moves.
+
+<details><summary>Steps</summary>
+
+- ✅ a device's elements (the designer, 2026-12-23: "the gripper needs a term of what it is … a device with two elements so that we can refer to one or the other"; built on the arm cell, for review): `element gripper;`, a point relative to the device's `base`, moved by `move`, `attach part to gripper;` and `detach part;`, the arm's `reach` back as `WithinReach`
+- ✅ attach and detach rules (the designer, 2026-12-23: "a constraint of attachment? … rather global … attach and detach rules, yes?"; for review): an object is at a point or exactly at an element; `attach` takes it only where the element is, `detach part into spot` puts it down where the element is, and the run says when either does not hold; the trace says what was taken and where it was put down
+- ⬜ an element on another element (the designer: "elements can also have their bases relative to parent?"): nesting, `element carriage { element hook; }`, when the furniture line's gantry needs it (its `lift` is a number today)
+- ⬜ put down on something that moves (a pallet, the chariot's deck): today the object lies at the point, and stays behind when they move
+- ⬜ whether `carries` stays (the designer is not sure it is right as a language form): an element holds any object; a stack, an object that others lie on, is what is left of it
+- 💤 a device mounted on another's element (a gripper on an arm's flange, with its own states and a sensor that says whether it holds something; a conveyor on a chariot): a separate case, for later (the designer, 2026-12-23)
+
+</details>
+
+### ⬜ 5.9 Faults: what can go wrong with a device
+A device declares what can go wrong with it and what that does, and the scenario says when. A fault can come in any state, and cuts off what the device was doing.
+```
+fault suctionLost { drop (RealPart at gripper); reason = suctionLost; Aborted; }
+fault motorStop { reason = motorStop; Aborted; }
+
+Arm1 does suctionLost      // in the scenario, 10 s into Holding
+```
+- Why: the designer (2026-12-23): "how can a device become aborted? right now there is only detections of this in picking. but for example, holding might fail as well … a gripper failure? but there can also be an arm failure … I don't see yet from device definition or language for that matter how would that happen". Today a failure is `action fail() { Failed; }`, which reads like something the device decides, and says nothing of what it holds.
+- Open: the words (`fault`, `does`); what the module learns, which depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it: phantom stock again); whether going into a state stops a move under way; how it meets 5.4 (the designer: a device fails in only two ways, detected by itself or stopped by a person, and the cause is told by the world).
+
+<details><summary>Steps</summary>
+
+- ⬜ on the arm cell: a device declares what can go wrong with it (`fault suctionLost { drop (RealPart at gripper); … Aborted; }`), the scenario says when (`Arm1 does suctionLost`); in any state, cutting off a move halfway; what the module learns depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it). Today: `action fail()`, which reads like something the device decides. To check: whether going into a state stops a move under way
 
 </details>

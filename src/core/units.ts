@@ -496,6 +496,8 @@ class UnitCheck {
       }
       case 'wait': this.give(step.over, { quantity: duration }, scope); break;
       case 'assign': this.give(step.value, this.infer(step.target, scope), scope, step.target.src); break;
+      case 'attach': this.infer(step.thing, scope); this.infer(step.element, scope); break;
+      case 'detach': this.infer(step.thing, scope); if (step.into) this.infer(step.into, scope); break;
       // dt is the time from one moment to the next.
       case 'until': {
         this.infer(step.cond, scope);
@@ -860,6 +862,12 @@ class UnitCheck {
         return { quantity: number };
       }
       case 'first': case 'last': case 'one': return this.item(args[0]);
+      // `RealPart at gripper`: one object of that kind, or none.
+      case 'lyingAt': {
+        const of = e.args[0].k === 'name' ? this.model.kinds.get(e.args[0].name) : undefined;
+        if (!of?.object) { this.say(`${e.src}: ${e.args[0].src} is no object; only an object lies somewhere`); return undefined; }
+        return { thing: of.name };
+      }
       case 'sum': {
         const item = this.item(args[0]);
         if (!item || !('quantity' in item)) return undefined;
@@ -956,7 +964,7 @@ class UnitCheck {
 }
 
 /** What a formula can call (`call` in `runtime.ts`). */
-const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'clamp', 'sum', 'length', 'pathLength', 'first', 'last', 'one', 'became']);
+const functions = new Set(['point', 'now', 'distance', 'abs', 'floor', 'min', 'max', 'clamp', 'sum', 'length', 'pathLength', 'first', 'last', 'one', 'became', 'lyingAt']);
 
 /** Types that are no numbers, and that the language has. */
 const otherTypes = new Set(['Interval', 'Bool', 'Point', 'Path', 'Text', 'Node', 'Location', 'Entity', 'Device']);

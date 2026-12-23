@@ -61,6 +61,10 @@ export type Step = (
   | { s: 'move'; target: Expr; to: Expr; along?: Expr; over: Expr }
   | { s: 'wait'; over: Expr }
   | { s: 'assign'; target: Expr; value: Expr }
+  /** `attach part to gripper;`: the object follows the element; only where the element is, else the gripper closes on nothing. */
+  | { s: 'attach'; thing: Expr; element: Expr }
+  /** `detach part into spot;`: the object lies where the element is, which should be in that node's area. */
+  | { s: 'detach'; thing: Expr; into?: Expr }
   /** `until c { … }`: the steps are done every dt, together, until the condition holds; then the next step is done. */
   | { s: 'until'; cond: Expr; body: Step[]; /** `loop { … }`: it never ends by itself. */ loop?: boolean }
   /** `run(setpoint);`: the device does the steps of one of its actions; what it is given is worked out again each moment. */
@@ -86,7 +90,7 @@ export interface DeviceState { name: string; params: { name: string; type: TypeR
  * copies `e` with `key` bound to the entry's key (`state at: Dict<Part, Location> replica of key.location`).
  */
 /** `init`: where a `state` field starts. Without `state`, `name: T = e` is calculated: always e, worked out by the owner over what its thing holds. */
-export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`: the state it is in, from its `in` declarations. */ states?: boolean; key?: boolean; init?: Expr; replicaOf?: Expr; /** `charge: MWh in lowest..capacity`: where it must stay, both ends in it; the run checks it and never keeps it there. */ bounds?: Expr & { k: 'range' }; at: SourceLocation }
+export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `status: lifecycle;`: its states and moves are in the lifecycle of the entity. */ lifecycle?: boolean; /** The device's `mode`: the state it is in, from its `in` declarations. */ states?: boolean; key?: boolean; /** `element gripper;`: a point of a device, relative to its base; it moves, and objects are attached to it. */ element?: boolean; init?: Expr; replicaOf?: Expr; /** `charge: MWh in lowest..capacity`: where it must stay, both ends in it; the run checks it and never keeps it there. */ bounds?: Expr & { k: 'range' }; at: SourceLocation }
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 /** `action run(target: MW) { … }`: steps with a name, that a state or an `on` does (`run(setpoint);`), or a story (`Olaf does takeAway(R2S1)`). */
@@ -108,7 +112,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
+  | { d: KindTag; located?: boolean; /** `object`: physical and the world's; its place is a point or a carrier, and its node is worked out from the layout. */ object?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
   /** `per`: `module Monitor[site: id Site]` is one for each site, `Monitor[North]`. */
@@ -136,6 +140,8 @@ export interface Instance {
   /** `from AddProduct`: the messages that caused it. Without, it is the maker's own decision. `{ price; }` is read as `price: AddProduct.price`. */
   from?: string[];
   at?: Expr;
+  /** `size (40, 30)`: a map node's area, around its point. */
+  size?: Expr;
   in?: Expr;
   fields: { name: string; value: Expr }[];
   loc: SourceLocation;

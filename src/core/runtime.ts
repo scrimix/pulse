@@ -187,10 +187,14 @@ export interface Run {
   nodeMembers: Map<string, string[]>;
   /** Drawing outlines of grouped nodes (layout geometry; nothing in a run reads them). */
   nodeOutlines: Map<string, Point[]>;
+  /** The area each node names, around its point (`size` in the map). */
+  nodeAreas: Map<string, NodeArea>;
   hops: Hop[];
   usage: Usage;
   /** Nodes devices bring with them: `upperFeed.end` → its device and declaration. */
   deviceNodes: Map<string, { device: string; name: string }>;
+  /** A device's elements (`Arm1.gripper`): points relative to its base; its field holds the offset. */
+  elements: Map<string, { device: string; name: string }>;
 }
 
 /** A fact a decision read; `key` when it read one entry of a map (`stock.at[Left01]`). */
@@ -327,11 +331,14 @@ class Runtime {
   private readonly nodeOutlines = new Map<string, Point[]>();
   /** A node inside a grouped node → that node. */
   private readonly memberOf = new Map<string, string>();
+  /** `Spot R2S4 at (120, 40) size (40, 30)`: the area a node names, around its point. A node without one names only its point. */
+  private readonly nodeAreas = new Map<string, NodeArea>();
   /** Per located thing: its last location that resolved to a node. */
   private readonly lastAt = new Map<string, Value>();
   private readonly hops: Hop[] = [];
   private readonly usage: Usage = { used: new Map() };
   private readonly deviceNodes = new Map<string, { device: string; name: string }>();
+  private readonly elements = new Map<string, { device: string; name: string }>();
   private readonly writeLog: { index: number; entity: string; field: string; after: Value }[] = [];
   private readonly queue: { time: number; seq: number; run: () => void | boolean; meta: EventMeta; /** A transition worked out from a rate: it does not end the time that it was worked out for. */ crossing?: boolean }[] = [];
   private readonly order = new Map<string, number>();
@@ -497,7 +504,7 @@ class Runtime {
     return {
       model: this.model, begins: this.begins, until: this.until, views: this.views, events: this.events, messages: this.messages,
       actions: this.actions, violations: this.violations, knowledgeViolations: this.knowledgeViolations, silenced: this.silenced,
-      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, staleCopies: this.staleCopies, stuck: this.stuck(), ...(stopped ? { stopped } : {}), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes,
+      transitions: this.transitions, drifts: this.drifts, driftDecisions: this.driftDecisions, staleCopies: this.staleCopies, stuck: this.stuck(), ...(stopped ? { stopped } : {}), edges: this.edges, nodeMembers: this.nodeMembers, nodeOutlines: this.nodeOutlines, nodeAreas: this.nodeAreas, hops: this.hops, usage: this.usage, deviceNodes: this.deviceNodes, elements: this.elements,
     };
   }
 
@@ -509,12 +516,15 @@ class Runtime {
       const values: [string, Expr][] = [...instance.fields.map((f): [string, Expr] => [f.name, f.value]), ...(instance.in ? [['location', instance.in] as [string, Expr]] : []), ...defaults.map((f): [string, Expr] => [f.name, f.init!])];
       for (const [field, expr] of values) {
         let value: Value = null;
+        // An id says which one, also of one that is made later in a story (the code on a part's label).
+        const later = expr.k === 'name' && this.model.created.has(expr.name) && fieldType(this.model, instance.kind, field)?.t === 'id';
         try {
-          value = this.eval(expr, { view: { index: 0, time: 0, state: this.state }, prev: this.state, vars: new Map(), self: instance.name, told: !defaults.some((f) => f.init === expr) });
+          value = later ? ref((expr as { name: string }).name) : this.eval(expr, { view: { index: 0, time: 0, state: this.state }, prev: this.state, vars: new Map(), self: instance.name, told: !defaults.some((f) => f.init === expr) });
         } catch (error) {
           if (strict || !(error instanceof EvalError)) throw error;
         }
         const { fields, kind } = this.state.get(instance.name)!;
+        if (field === 'location') value = this.laidAt(kind, value, { view: { index: 0, time: 0, state: this.state }, prev: this.state, vars: new Map() });
         value = this.fitField(instance.name, kind, field, value);
         if (field in fields && deepEqual(fields[field], value)) continue;
         fields[field] = value;
@@ -536,6 +546,11 @@ class Runtime {
       for (const field of kind.fields) if (!isCalculated(field)) fields[field.name] = null;
       this.state.set(instance.name, { id: instance.name, kind: kind.name, fields });
       for (const node of kind.nodes) this.deviceNodes.set(`${instance.name}.${node.name}`, { device: instance.name, name: node.name });
+      // An element starts at the base.
+      for (const field of kind.fields) if (field.element) {
+        this.elements.set(`${instance.name}.${field.name}`, { device: instance.name, name: field.name });
+        fields[field.name] = [0, 0];
+      }
       if (kind.tag === 'node') this.nodes.add(instance.name);
     });
     const initial = (): View => ({ index: 0, time: 0, state: this.state });
@@ -545,6 +560,12 @@ class Runtime {
     };
     for (const instance of model.instances) {
       if (instance.at) set(instance.name, 'at', this.eval(instance.at, { view: initial(), prev: this.state, vars: new Map() }));
+      if (instance.size) {
+        const size = this.eval(instance.size, { view: initial(), prev: this.state, vars: new Map() });
+        const center = this.state.get(instance.name)!.fields.at ?? null;
+        if (!isPoint(size) || !isPoint(center)) throw new Error(`map: ${instance.name} needs a point and a size, two lengths: at (120, 40) size (40, 30)`);
+        this.nodeAreas.set(instance.name, { center, size });
+      }
     }
     this.fillStart(false);
     for (const group of model.nodeGroups) {
@@ -591,8 +612,59 @@ class Runtime {
     }
   }
 
+  /**
+   * Where an object is put by naming a node (`RealPart O7 in Conveyor1`): it lies at the node's point.
+   * Anything else is laid where it is said, and so is all that is not an object.
+   */
+  private laidAt(kind: string, location: Value, env: Env): Value {
+    if (!this.model.kinds.get(kind)?.object || !isRef(location) || !this.isNode(location.ref)) return location;
+    return this.pointOrNone(location, env) ?? location;
+  }
+
+  private isNode(id: string): boolean {
+    return this.nodes.has(id) || this.deviceNodes.has(id) || this.model.kinds.get(this.state.get(id)?.kind ?? '')?.tag === 'node';
+  }
+
+  /**
+   * The node whose area a point lies in: of those that have one, the first in the map; else a node whose
+   * own point it is. None between nodes.
+   */
+  private nodeAt(point: Point, env: Env): string | null {
+    return nodeAtPoint(this.model, this.nodeAreas, env.view.state, this.deviceNodes.keys(), point, (name) => this.pointOrNone(ref(name), env));
+  }
+
+  /** What an object's `location` says: the node it lies in, or what it lies on; none between nodes. */
+  private placeOf(stored: Value, env: Env): Value {
+    if (isMotion(stored)) stored = motionAt(stored.motion, env.view.time);
+    if (!isPoint(stored)) return stored;
+    const node = this.nodeAt(stored, env);
+    return node ? ref(node) : null;
+  }
+
+  /** `RealPart at gripper`: the object of that kind lying at a point, in a node's area, or on a carrier; none if none. */
+  private lyingAt(kind: string, where: Value, env: Env, src: string): Value {
+    if (isMotion(where)) where = motionAt(where.motion, env.view.time);
+    const there = [...env.view.state.values()].filter((e) => e.kind === kind).filter((e) => {
+      const stored = e.fields.location ?? null;
+      this.reading?.reads.add(`${e.id}.location`);
+      if (isPoint(where)) return isPoint(stored) && distance(stored, where) < 1e-6;
+      if (!isRef(where)) return false;
+      if (this.isNode(where.ref)) {
+        const at = isPoint(stored) ? this.nodeAt(stored, env) : null;
+        return at === where.ref || (at !== null && this.memberOf.get(at) === where.ref);
+      }
+      return isRef(stored) && stored.ref === where.ref;
+    });
+    if (there.length > 1) throw new EvalError(`${src}: there are ${there.length}, not one (${there.map((e) => e.id).join(', ')})`);
+    return there.length ? ref(there[0].id) : null;
+  }
+
   /** The map node a location stands for: a node itself, the group it is in, or the node its carrier is at. */
   private nodeOf(location: Value, depth = 0): string | null {
+    if (isPoint(location)) {
+      const node = this.nodeAt(location, { view: { index: 0, time: this.now, state: this.state }, prev: this.state, vars: new Map() });
+      return node ? this.nodeOf(ref(node), depth + 1) : null;
+    }
     if (!isRef(location) || depth > 8) return null;
     if (this.memberOf.has(location.ref)) return this.memberOf.get(location.ref)!;
     if (this.nodes.has(location.ref)) return location.ref;
@@ -1827,6 +1899,52 @@ class Runtime {
     this.judged = this.latest().view.state;
   }
 
+  /** An object lies at a point or on a carrier: a node is only a name for an area. */
+  /** `attach part to gripper;`: only where the element is; anywhere else the element closes on nothing, and the rule says so. */
+  private attach(step: Extract<Step, { s: 'attach' }>, env: Env, self: string | undefined): void {
+    const element = this.eval(step.element, env);
+    if (!isRef(element) || this.elements.get(element.ref)?.device !== self) throw new EvalError(`${step.src}: ${step.element.src} is no element of ${self ?? 'anybody'}`);
+    const thing = this.eval(step.thing, env);
+    if (thing === null) return this.ruleBroken('Attach', element.ref, `${element.ref} closes on nothing: ${step.thing.src} is none`);
+    if (!isRef(thing) || !this.model.kinds.get(this.state.get(thing.ref)?.kind ?? '')?.object) throw new EvalError(`${step.src}: ${step.thing.src} is no object; only an object is attached`);
+    const apart = distance(this.pointOf(thing, env), this.pointOf(element, env));
+    if (apart > 1e-6) return this.ruleBroken('Attach', thing.ref, `${element.ref} closes ${this.show(Math.round(apart * 1000) / 1000)} from ${thing.ref}, and does not take it`);
+    this.write(thing.ref, 'location', element);
+    this.calculate();
+    this.current!.label += ` · ${element.ref} takes ${thing.ref}`;
+  }
+
+  /** `detach part into spot;`: what the element holds lies where the element is; the rule says when that is not in the spot. */
+  private detach(step: Extract<Step, { s: 'detach' }>, env: Env, self: string | undefined): void {
+    const thing = this.eval(step.thing, env);
+    const on = isRef(thing) ? this.state.get(thing.ref)?.fields.location ?? null : null;
+    const of = isRef(on) ? this.elements.get(on.ref) : undefined;
+    if (!isRef(thing) || !isRef(on) || !of || of.device !== self) {
+      return this.ruleBroken('Detach', isRef(thing) ? thing.ref : self ?? 'world', `${self} puts down ${isRef(thing) ? thing.ref : `${step.thing.src}, which is none`}${isRef(thing) ? ', which it does not hold' : ''}`);
+    }
+    const at = this.pointOf(on, env);
+    this.write(thing.ref, 'location', at);
+    this.calculate();
+    this.recordHop(thing.ref, self);
+    const node = this.nodeAt(at, env);
+    this.current!.label += ` · ${thing.ref} put down at ${show(at)}, in ${node ?? 'no node'}`;
+    if (!step.into) return;
+    const into = this.eval(step.into, env);
+    const fits = isRef(into) && (node === into.ref || (node !== null && this.memberOf.get(node) === into.ref));
+    if (!fits) this.ruleBroken('Detach', thing.ref, `${on.ref} puts ${thing.ref} down at ${show(at)}, in ${node ?? 'no node'}, not into ${isRef(into) ? into.ref : show(into)}`);
+  }
+
+  /** A rule of the run on what a device does with objects, broken at this moment: reported, and nothing is put right. */
+  private ruleBroken(rule: string, key: string, detail: string): void {
+    const moment: Moment = { moment: this.current!.index, time: this.now };
+    this.violations.push({ constraint: rule, kind: 'physical', key, start: moment, end: moment, detail });
+  }
+
+  private notOntoNode(id: string, field: string, value: Value, src: string): void {
+    if (field !== 'location' || !this.model.kinds.get(this.state.get(id)?.kind ?? '')?.object) return;
+    if (isRef(value) && this.isNode(value.ref)) throw new EvalError(`${src}: ${id} is an object, and lies at a point, or on an element or a carrier; ${value.ref} is a name for an area: point(${value.ref})`);
+  }
+
   private located(state: State): string[] {
     return [...state.values()].filter((e) => isLocated(this.model, e.kind)).map((e) => e.id);
   }
@@ -1848,7 +1966,8 @@ class Runtime {
           const target = this.eval(step.target, live);
           if (isRef(target) && this.isLocated(target.ref)) {
             const to = this.eval(step.to, live);
-            if (!isRef(to)) throw new EvalError(`${step.src}: destination is not a location`);
+            this.notOntoNode(target.ref, 'location', to, step.src);
+            if (!isRef(to) && !(this.model.kinds.get(this.state.get(target.ref)!.kind)?.object && isPoint(to))) throw new EvalError(`${step.src}: destination is not a location`);
             const path = step.along ? (this.eval(step.along, live) as Point[]) : [this.pointOf(target, live), this.pointOf(to, live)];
             if (path.some((p) => !isPoint(p))) throw new EvalError(`${step.src}: no path`);
             const transit = `${env.self ?? 'world'}~${++this.transits}`;
@@ -1856,7 +1975,7 @@ class Runtime {
             this.state.set(transit, { id: transit, kind: 'Transit', fields: { device: env.self ? ref(env.self) : null, from: before, to, motion: null } });
             this.write(transit, 'motion', { motion: { points: path, t0: this.now, t1: roundTime(this.now + d) } });
             this.write(target.ref, 'location', ref(transit));
-            this.continueAt(d, env, `${target.ref} reaches ${to.ref}`, () => {
+            this.continueAt(d, env, `${target.ref} reaches ${isRef(to) ? to.ref : show(to)}`, () => {
               this.write(target.ref, 'location', to);
               this.recordHop(target.ref, env.self);
               this.exec(steps, i + 1, env, done);
@@ -1868,6 +1987,18 @@ class Runtime {
             this.write(slot.entity, slot.field, { motion: { points: [[a, 0], [b, 0]], t0: this.now, t1: roundTime(this.now + d), scalar: true } });
             this.continueAt(d, env, `${env.self}.${slot.field} reaches ${this.showField(slot.entity, slot.field, to)}`, () => {
               this.write(slot.entity, slot.field, to);
+              this.exec(steps, i + 1, env, done);
+            });
+          } else if (isRef(target) && this.elements.has(target.ref)) {
+            // The steps name points in the world; the element keeps where it is from the base.
+            const { device, name } = this.elements.get(target.ref)!;
+            const base = this.pointOf(this.state.get(device)!.fields.base ?? null, live);
+            const from = this.pointOf(target, live);
+            const to = this.pointOf(this.eval(step.to, live), live);
+            const offset = (p: Point): Point => [p[0] - base[0], p[1] - base[1]];
+            this.write(device, name, { motion: { points: [offset(from), offset(to)], t0: this.now, t1: roundTime(this.now + d) } });
+            this.continueAt(d, env, `${target.ref} reaches ${show(to)}`, () => {
+              this.write(device, name, offset(to));
               this.exec(steps, i + 1, env, done);
             });
           } else {
@@ -1885,6 +2016,8 @@ class Runtime {
         case 'assign': {
           const slot = this.lvalue(step.target, live);
           const value = this.eval(step.value, live);
+          this.notOntoNode(slot.entity, slot.field, value, step.src);
+          if (isRef(value) && this.elements.has(value.ref) && slot.field === 'location') throw new EvalError(`${step.src}: an object is attached to an element: attach ${step.target.k === 'member' ? step.target.target.src : 'it'} to ${step.value.src};`);
           const written = this.current!.writes.length;
           this.write(slot.entity, slot.field, slot.update(value));
           if (this.current!.writes.length === written) break;
@@ -1892,6 +2025,8 @@ class Runtime {
           if (slot.field === 'location' && this.isLocated(slot.entity)) this.recordHop(slot.entity, env.self);
           break;
         }
+        case 'attach': this.attach(step, live, env.self); break;
+        case 'detach': this.detach(step, live, env.self); break;
         case 'forall': {
           const items = this.items(this.eval(step.source, live), live);
           for (const item of items) {
@@ -1983,7 +2118,7 @@ class Runtime {
     this.hearing = new Map<string, Value>([['self', own], ...heard]);
     const values = instance.fields.map((f) => [f.name, this.givenTo(fieldType(this.model, kind.name, f.name), f.value, undefined, ctx)] as const);
     this.hearing = heard;
-    const location = instance.in ? this.workOut(instance.in) : null;
+    const location = instance.in ? this.laidAt(kind.name, this.workOut(instance.in), this.latest()) : null;
     this.order.set(name, this.order.size);
     this.state.set(name, { id: name, kind: kind.name, fields: {} });
     if (kind.located) this.write(name, 'location', location);
@@ -2438,13 +2573,14 @@ class Runtime {
   }
 
   private read(env: Env, id: string, field: string): Value {
-    const sub = this.deviceNodes.get(`${id}.${field}`);
+    const sub = this.deviceNodes.get(`${id}.${field}`) ?? this.elements.get(`${id}.${field}`);
     if (sub) return ref(`${id}.${field}`);
     const entity = env.view.state.get(id);
     this.reading?.reads.add(`${id}.${field}`);
     if (!entity) return null;
     let value = entity.fields[field] ?? null;
-    if (isMotion(value)) {
+    if (field === 'location' && this.model.kinds.get(entity.kind)?.object) value = this.placeOf(value, env);
+    else if (isMotion(value)) {
       if (this.reading) {
         this.reading.timed = true;
         if (value.motion.rate) this.reading.flowing = true;
@@ -2476,6 +2612,7 @@ class Runtime {
     }
     if (name === 'self' && env.self) return ref(env.self);
     if (env.self) {
+      if (this.elements.has(`${env.self}.${name}`)) return ref(`${env.self}.${name}`);
       const self = env.view.state.get(env.self);
       if (self && !env.told && (name in self.fields || this.model.kinds.get(self.kind)?.fields.some((f) => f.name === name))) {
         const own = env.ctx?.own;
@@ -2503,6 +2640,13 @@ class Runtime {
     if (isPoint(v)) return v;
     if (isMotion(v)) return motionAt(v.motion, env.view.time);
     if (!isRef(v)) return null;
+    const element = this.elements.get(v.ref);
+    if (element) {
+      const fields = env.view.state.get(element.device)!.fields;
+      const base = this.pointOrNone(fields.base ?? null, env, depth + 1);
+      const offset = this.pointOrNone(fields[element.name] ?? null, env, depth + 1);
+      return base && offset ? [base[0] + offset[0], base[1] + offset[1]] : null;
+    }
     const sub = this.deviceNodes.get(v.ref);
     if (sub) {
       const device = env.view.state.get(sub.device)!;
@@ -2793,6 +2937,7 @@ class Runtime {
     const arg = (k: number) => this.eval(args[k], env);
     switch (fn) {
       case 'point': return this.pointOrNone(arg(0), env);
+      case 'lyingAt': return args[0].k === 'name' ? this.lyingAt(args[0].name, arg(1), env, `${args[0].src} at ${args[1].src}`) : null;
       // The time of the state being judged: the event's instant, or a past instant under `at`.
       case 'now':
         if (this.reading) { this.reading.timed = true; this.reading.flowing = true; this.reading.curved = true; }
@@ -2872,6 +3017,34 @@ function label(item: Value): string {
 /** What a reader follows: what is said and what comes into being, not each step of a device in between. */
 export const isTold = (event: TraceEvent): boolean => event.kind !== 'action' && event.kind !== 'physics' && event.kind !== 'transition';
 
+export interface NodeArea { center: Point; size: Point }
+
+/**
+ * The node whose area a point lies in: of those that have one, the first in the map; else a node whose
+ * own point it is. None between nodes.
+ */
+function nodeAtPoint(model: Model, areas: Map<string, NodeArea>, state: State, deviceNodes: Iterable<string>, point: Point, pointOf: (node: string) => Point | null): string | null {
+  for (const [name, { center, size }] of areas) {
+    if (Math.abs(point[0] - center[0]) <= size[0] / 2 + 1e-9 && Math.abs(point[1] - center[1]) <= size[1] / 2 + 1e-9) return name;
+  }
+  const nodes = [...state.values()].filter((e) => model.kinds.get(e.kind)?.tag === 'node').map((e) => e.id);
+  for (const name of [...nodes, ...deviceNodes]) {
+    if (areas.has(name)) continue;
+    const at = pointOf(name);
+    if (at && distance(at, point) < 1e-6) return name;
+  }
+  return null;
+}
+
+/** A thing's `location` at a time; an object's is the node whose area it lies in, or what it lies on. */
+export function locationAt(run: Run, id: string, time: number): Value {
+  const view = viewAt(run, time);
+  const stored = fieldAt(run, id, 'location', time);
+  if (!run.model.kinds.get(view.state.get(id)?.kind ?? '')?.object || !isPoint(stored)) return stored;
+  const node = nodeAtPoint(run.model, run.nodeAreas, view.state, run.deviceNodes.keys(), stored, (name) => pointIn(run, view, ref(name)));
+  return node ? ref(node) : null;
+}
+
 /** State and positions at any time, interpolating moves in progress. `last`: no event after this one, when several share the time. */
 export function viewAt(run: Run, time: number, last = Infinity): View {
   let view = run.views[0];
@@ -2891,6 +3064,13 @@ function pointIn(run: Run, view: View, v: Value, depth = 0): Point | null {
   if (isPoint(v)) return v;
   if (isMotion(v)) return motionAt(v.motion, view.time);
   if (!isRef(v)) return null;
+  const element = run.elements.get(v.ref);
+  if (element) {
+    const fields = view.state.get(element.device)?.fields ?? {};
+    const base = pointIn(run, view, fields.base ?? null, depth + 1);
+    const offset = pointIn(run, view, fields[element.name] ?? null, depth + 1);
+    return base && offset ? [base[0] + offset[0], base[1] + offset[1]] : null;
+  }
   const sub = run.deviceNodes.get(v.ref);
   if (sub) {
     const device = view.state.get(sub.device);

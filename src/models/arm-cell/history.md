@@ -25,3 +25,19 @@ RobotArm does Placing
 **Questions this run asks:** does the warehouse know what a part weighs before it sends an arm for it? Who resets an aborted arm, and does the warehouse hear of it?
 
 **Not modelled yet:** a part that slips while the arm holds it; an abort while placing, with the part still in the gripper; the reset; a slot that is not empty; two arms.
+
+## Sketch 2: the part and the record of it (2026-12-23)
+
+The designer: the arm has no idea it holds a `Part`, and knows nothing of its size or weight. `entity Part located { weight }` was the part on the floor and the warehouse's record of it in one. Now `object RealPart` lies on the floor, with a QR code that names its record (`code: id Part`), and `entity Part` is the warehouse's record, with what it believes: the weight and the spot. A planner (Anna) tells the warehouse of the part before it comes; Olaf puts it on the conveyor; a camera over the conveyor reads the code and says `PartArrived(part)`; the warehouse tells the arm where to pick and what the part weighs (`Pick(at, weight)`), and the arm refuses before it moves when that is more than it can lift. A spot is the warehouse's name for an area of the floor; the layout says which (`size`), and the arm goes to the spot's point.
+
+**What the LLM got wrong on the way:**
+- It wrote `take from at;`, a step with no subject and no relation between the record and the part. The designer: "pseudo garbage. take what. you need a subject".
+- It typed what an arm holds as `Entity`, every kind of thing, records too. The designer: "so confusing". Now an arm `carries RealPart`.
+- It put the part on the arm (`part.location = self`), with the gripper only a point where the arm carries things. The designer: "I imagine gripper as arms head. saying part is in arm isn't right to me … arm has a base and a gripper". Now the gripper is an element of the arm, relative to its base, and the part is attached to it (`attach part to gripper;`). Before that, the LLM offered a `head` keyword, and a holder named by the device's `carries … at gripper`, which made one name a point in one line and a holder in the next. The arm's `reach` was lost when the cell was rewritten, and is back as `WithinReach`.
+- It argued against `detach part into spot`, the designer's form from the start, as a second fact of where the part lies, and built a part that stays where it lay when attached, hanging off the gripper. The designer: "its very unclear from the outside what will happen with the objects location". Now attach and detach are rules of the run: the gripper takes a part only where it is, and puts it down where it is, into the spot it is told.
+- It took a spot for a place on the floor, where a part lies. The designer: "in our system we have nodes that represent certain positions, but they are logistical". A part lies at a point; which spot that is follows from the layout, and a part between spots is in none.
+- It named the object `Panel`. The designer: "it is part. but it's real": `RealPart`.
+
+**Assumed, for the designer to check:** the arm is told the weight and refuses a part that is too heavy before it moves; it no longer feels the weight in the gripper (sketch 1). The camera sees the whole conveyor spot, and says the code once for each part that comes into view. The warehouse writes the new spot itself, after the arm says Home.
+
+**Not modelled yet:** phantom stock (a part leaves a slot unseen, and the record still says it is there); a wrong weight on record (the arm lifts more than it can, which `ArmLiftsWhatItCan` reports); a label the camera cannot read; the record's `replica of` the part, which measures both.

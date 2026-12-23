@@ -4,11 +4,11 @@
 
 **Why.** Many constructs came in quickly (states, the world, bounds, a module for each, paths, lookups, `new or change`), each from a real case, and where things are declared did not follow. A device sits inside a knowledge block, so whoever knows the block knows the device's insides (the warehouse knows the arm's stroke and gripper). A block known by one module only cannot be told from a shared one. Nothing tells a modeller how the pieces fit.
 
-**Status.** ⬜ since 2026-12-23. Decisions will go to `docs/design.md`.
+**Status.** 🔨 since 2026-12-23. Decisions will go to `docs/design.md`.
 
 ## Tasks
 
-### ⬜ 7.1 Where things are declared
+### 🔨 7.1 Where things are declared
 A device is a party, like a module and the world: it stands in the system, outside the knowledge blocks, and says what it `knows`, checked like a module's. A message between parties is shared, so it is declared in knowledge, also a device's. An entity declared in a module is the module's own: nobody else knows what it is. One in a knowledge block is shared by whoever knows the block.
 ```
 knowledge Arms { knows: Storing; message Pick { at: id Spot; } … }
@@ -23,7 +23,7 @@ module Warehouse { knows: Storing, Arms; entity Plan { … } }
 
 <details><summary>Steps</summary>
 
-- ⬜ sketch it on the arm cell with the designer, and answer the open points
+- 🔨 sketch it on the arm cell with the designer, and answer the open points (2026-12-23, with 5.7)
 - ⬜ the language, the checks and the formatter
 - ⬜ every model moved over (arm cell, site battery, energy, reserve, furniture line)
 

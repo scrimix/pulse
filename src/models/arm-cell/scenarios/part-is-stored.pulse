@@ -1,27 +1,41 @@
-// The arm takes a part from the conveyor to a rack slot.
+// A part comes in on the conveyor, and the arm takes it to a rack slot.
 scenarios for "../arm-cell.pulse" {
   scenario PartIsStored {
     run until 8:01;
-    Part P7 in Conveyor1 { weight: 12; }
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 12; }
 
     story StorePart at 8:00 {
-      Warehouse -> Pick(at: Conveyor1) -> Arm1
+      Anna -> PartPlanned(part: P7, weight: 12) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
       Arm1 does Picking
       Arm1 -> Holding -> Warehouse
       Warehouse -> Place(at: R2S4) -> Arm1
       Arm1 does Placing
       Arm1 -> Home -> Warehouse
+      change P7 by Warehouse { at: R2S4; }
     }
   }
 
-  // The part is heavier than the arm can lift: it stops at the conveyor.
+  // The part is heavier than the arm can lift: it does not move.
   scenario PartIsTooHeavy {
     run until 8:01;
-    Part P7 in Conveyor1 { weight: 40; }
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 40; }
 
     story StorePart at 8:00 {
-      Warehouse -> Pick(at: Conveyor1) -> Arm1
-      Arm1 does Picking
+      Anna -> PartPlanned(part: P7, weight: 40) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
       Arm1 -> Aborted(reason: Arm1.reason) -> Warehouse
     }
   }

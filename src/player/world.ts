@@ -123,9 +123,13 @@ export function renderStatic(run: Run, svg: SVGSVGElement): void {
           out.push(`<line x1="${p[0] - 38}" y1="${p[1]}" x2="${p[0] + 38}" y2="${p[1]}" stroke="#7c8696" stroke-width="2" stroke-dasharray="4 4"/>`);
           labels.push(label(p[0] - 48, p[1] + 4, entity.id, 'end', 'lbl dim'));
           break;
-        default:
-          out.push(`<rect x="${p[0] - 40}" y="${p[1] - 30}" width="80" height="60" rx="8" fill="#26313a" stroke="#5fd38d" stroke-width="2"/>`);
-          labels.push(label(p[0], p[1] + 5, entity.id));
+        default: {
+          // A node with a size is drawn as the area it names.
+          const area = run.nodeAreas.get(entity.id);
+          const [w, h] = area ? area.size : [80, 60];
+          out.push(`<rect x="${p[0] - w / 2}" y="${p[1] - h / 2}" width="${w}" height="${h}" rx="${Math.min(8, w / 8, h / 8)}" fill="#26313a" stroke="#5fd38d" stroke-width="${area ? 1 : 2}"/>`);
+          labels.push(area ? label(p[0], p[1] - h / 2 - 3, entity.id, 'middle', 'lbl small') : label(p[0], p[1] + 5, entity.id));
+        }
       }
     }
   }
@@ -223,8 +227,10 @@ export function renderLive(run: Run, svg: SVGSVGElement, t: number): void {
     const active = running.has(entity.id);
     // The floor is drawn in base units of length, as the layout writes its points.
     const armReach = baseOf(f.reach);
-    if (isPoint(f.base) && armReach !== undefined && f.tool !== undefined) {
-      const tool = fieldAt(run, entity.id, 'tool', t) as Point;
+    // An arm reaches with its tool, or with its first element (a gripper).
+    const element = run.model.kinds.get(entity.kind)?.fields.find((d) => d.element);
+    if (isPoint(f.base) && armReach !== undefined && (f.tool !== undefined || element)) {
+      const tool = (element ? positionOf(run, `${entity.id}.${element.name}`, t) : fieldAt(run, entity.id, 'tool', t)) as Point;
       if (active) reach.push(`<circle cx="${f.base[0]}" cy="${f.base[1]}" r="${armReach}" fill="#5aa9ff" fill-opacity="0.04" stroke="#5aa9ff" stroke-opacity="0.3" stroke-dasharray="6 8"/>`);
       above.push(arm(f.base as Point, tool, armReach, active));
     } else if (Array.isArray(f.rail) && f.carriage !== undefined) {

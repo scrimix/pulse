@@ -275,6 +275,9 @@ class Parser {
       }
       case 'node': case 'device': case 'entity': case 'world':
         return this.kindDecl(keyword, base);
+      // `object RealPart { code: id Part; weight: kg; }`: a physical thing, the world's; it lies at a point or on a carrier.
+      case 'object':
+        return this.kindDecl('entity', base, true);
       case 'knowledge': {
         const body: Decl[] = [];
         let knows: string[] = [];
@@ -286,6 +289,7 @@ class Parser {
         }
         while (!this.isP('}')) {
           if (this.isW('world')) this.fail('a world is nobody\'s knowledge: declare it in the system, outside the knowledge blocks');
+          if (this.isW('object')) this.fail('an object is the world\'s, not knowledge: declare it in the system, outside the knowledge blocks');
           if (!['entity', 'device', 'node', 'type', 'enum', 'unit', 'message', 'lifecycle', 'constraint'].some((word) => this.isW(word))) this.fail(`knowledge holds entities, devices, nodes, types, units, messages, lifecycles and constraints, not ${this.describe()}`);
           body.push(this.decl());
         }
@@ -425,11 +429,11 @@ class Parser {
     return key;
   }
 
-  private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
+  private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }, object = false): Decl {
     // `entity Command[battery: id Battery, slot: Number]`: there is at most one for each combination of these.
     const key: FieldDecl[] = [];
     if (this.isP('[')) {
-      if (tag !== 'entity') this.fail('only an entity has a key');
+      if (tag !== 'entity' || object) this.fail('only an entity has a key');
       key.push(...this.keyFields());
     }
     // Traits: `located` (has a location and moves continuously), `carries …` (other entities can be
@@ -440,7 +444,10 @@ class Parser {
     let carryAt: Expr | undefined;
     let holds: string[] | 'many' | undefined;
     while (true) {
-      if (this.optW('located')) located = true;
+      if (this.optW('located')) {
+        if (object) { this.i--; this.fail('an object has a place already: object … { … }, without located'); }
+        located = true;
+      }
       else if (this.optW('carries')) {
         carries = this.optW('many') ? 'many' : this.names();
         if (this.optW('at')) carryAt = this.postfix();
@@ -448,7 +455,7 @@ class Parser {
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located, carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], states: [] as DeviceState[] };
+    const decl = { ...base, d: tag, located: located || object, ...(object ? { object } : {}), carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], states: [] as DeviceState[] };
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
@@ -460,6 +467,14 @@ class Parser {
         if (this.optW('along')) node.along = this.expr();
         this.punct(';');
         decl.nodes.push(node);
+      } else if (this.isW('element') && this.peek()?.kind === 'name') {
+        // `element gripper;`: a point of the device, relative to its base, that moves and that objects are attached to.
+        if (tag !== 'device') this.fail('only a device has elements');
+        const at = this.loc();
+        this.i++;
+        const name = this.ident();
+        this.punct(';');
+        decl.fields.push({ name, type: { t: 'named', name: 'Point' }, state: true, element: true, at });
       } else if (this.isW('action')) {
         if (tag !== 'device') this.fail('only a device has actions');
         this.i++;
@@ -494,6 +509,8 @@ class Parser {
       }
     }
     this.punct('}');
+    // A device with elements stands at its base, which the layout gives.
+    if (decl.fields.some((f) => f.element) && !decl.fields.some((f) => f.name === 'base')) decl.fields.unshift({ name: 'base', type: { t: 'named', name: 'Point' }, state: false, at: base.at });
     return decl;
   }
 
@@ -619,6 +636,18 @@ class Parser {
       this.i++;
       const cond = this.node(start, { k: 'bool', value: false }) as Expr;
       return [{ s: 'until', cond, loop: true, body: this.block(), at, src: 'loop' }];
+    }
+    // `attach part to gripper;`: the object follows the element. `detach part;`: it lies where the element is.
+    if (this.isW('attach') && !['=', '+=', '-=', '.'].includes(this.peek()?.text ?? '')) {
+      this.i++;
+      const thing = this.postfix();
+      this.word('to');
+      return finish({ s: 'attach', thing, element: this.postfix() });
+    }
+    if (this.isW('detach') && !['=', '+=', '-=', '.'].includes(this.peek()?.text ?? '')) {
+      this.i++;
+      const thing = this.postfix();
+      return finish({ s: 'detach', thing, ...(this.optW('into') ? { into: this.postfix() } : {}) });
     }
     // `run(setpoint);`: the steps of one of its actions.
     if (this.current?.kind === 'name' && this.isP('(', 1) && /^[a-z]/.test(this.current.text)) {
@@ -773,6 +802,8 @@ class Parser {
     if (made && this.optW('by')) instance.by = this.party();
     if (instance.by && this.optW('from')) instance.from = this.list(() => this.thing());
     if (this.optW('at')) instance.at = this.additive();
+    // `Spot R2S4 at (120, 40) size (40, 30)`: in the map, the area the node names, around its point.
+    if (this.optW('size')) instance.size = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
     if (this.optP(';')) return instance;
     instance.fields = this.recordFields(instance.from);
@@ -1502,6 +1533,12 @@ class Parser {
       const args = this.isP(')') ? [] : this.nested(() => this.list(() => this.expr()));
       this.punct(')');
       return this.node(start, { k: 'call', fn: token.text, args });
+    }
+    // `RealPart at gripper`: the object of that kind that lies there (a point, a node's area, a carrier), none if none.
+    if (/^[A-Z]/.test(token.text) && this.isW('at')) {
+      const kind: Expr = { k: 'name', name: token.text, src: token.text };
+      this.i++;
+      return this.node(start, { k: 'call', fn: 'lyingAt', args: [kind, this.postfix()] });
     }
     return this.node(start, { k: 'name', name: token.text });
   }

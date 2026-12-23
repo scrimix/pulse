@@ -20,6 +20,8 @@ export interface Kind {
   doc: string;
   /** Has a `location` (a place or a carrier) and moves continuously. */
   located: boolean;
+  /** `object`: physical and the world's. It lies at a point or on a carrier; its `location` is the node whose area that point is in, worked out and never written. */
+  object?: boolean;
   /** Other entities can be located on it. A carrier is not a place. */
   carries?: string[] | 'many';
   /** A place that takes several things. */
@@ -69,7 +71,7 @@ export interface LifecycleDef { kind: string; field: string; states: string[]; t
 export interface MessageDef { name: string; actor?: string; fields: FieldDecl[] }
 /** A message from a sender to its receivers, as the stories play it. An end is a module, or an entity kind for people (`Customer`). */
 export interface FlowDef { from: string; message: string; to: string[]; line: number; file?: string; story: string }
-export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string; /** Made from a field's bounds (`charge: MWh in lowest..capacity`). */ bounds?: true }
+export interface ConstraintDef { name: string; kind: string; formula: Expr; doc: string; /** Made from a field's bounds (`charge: MWh in lowest..capacity`). */ bounds?: true; }
 /** `issue Name { by: …; reads: …; }`: a known problem. What `by` reads of somebody else's (`Bid`, `Bid.amount`) is silenced, and reported as silenced. */
 export interface IssueDef { name: string; doc: string; by: string[]; reads: string[] }
 
@@ -173,7 +175,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         const moded = first ? [{ name: 'mode', type: { t: 'word' }, state: true, states: true, init: { k: 'name', name: first.name, src: first.name }, at: first.at } as FieldDecl] : [];
         if (moded.length && decl.fields.some((f) => f.name === 'mode')) model.problems.push({ kind: 'error', subject: `${decl.name}.mode`, detail: `${decl.name} has states, and its mode is the field that says which: give this field another name` });
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])),
           states: new Map(decl.states.map((state) => [state.name, state])),
         });
@@ -206,11 +208,11 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     model.constraints.push({ name: `${kind.name}.${field.name}`, kind: kind.tag === 'entity' ? 'quality' : 'physical', formula, doc: `Where ${kind.name}.${field.name} must stay.`, bounds: true });
   }
   // What a device does unasked (an operator taking a part away) is played by its action's name; it is told the rest in messages.
-  for (const decl of system.decls) if (decl.d === 'domain') for (const device of decl.body) if (device.d === 'device') for (const action of device.actions) {
+  for (const decl of system.decls) for (const device of decl.d === 'domain' ? decl.body : [decl]) if (device.d === 'device') for (const action of device.actions) {
     const other = model.messages.get(action.name);
     if (other) { model.problems.push({ kind: 'error', subject: `${device.name}.${action.name}`, detail: `${action.name} is already ${other.actor ? `an action of ${other.actor}` : 'a message'}` }); continue; }
     model.messages.set(action.name, { name: action.name, actor: device.name, fields: action.params.map((param) => ({ ...param, state: false, at: device.at })) });
-    model.domains.get(decl.name)!.messages.add(action.name);
+    if (decl.d === 'domain') model.domains.get(decl.name)!.messages.add(action.name);
   }
   // `status: lifecycle;` starts in the first state of `lifecycle Order { … }`.
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) if (decl.d === 'lifecycle') {
@@ -672,6 +674,7 @@ function check(model: Model): void {
     const tag = model.kinds.get(instance.kind)?.tag;
     if (tag === 'node' && !instance.inMap) report('error', instance.name, `node ${instance.kind} ${instance.name} is declared outside the layout's map`);
     if (tag && tag !== 'node' && instance.inMap) report('error', instance.name, `${instance.kind} ${instance.name} is not a node; declare it outside the map`);
+    if (instance.size && !instance.inMap) report('error', instance.name, `only a node in the map has a size: the area it names`);
   }
   for (const [name, lifecycle] of model.lifecycles) {
     if (!model.kinds.has(lifecycle.kind)) report('error', name, `unknown kind ${lifecycle.kind}`);
