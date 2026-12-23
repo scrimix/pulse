@@ -181,6 +181,41 @@ class Parser {
     return this.list(() => this.ident());
   }
 
+  /** Who sends, is told or makes: a name, one of a module for each (`Monitor[North]`), or a path (`site.battery`, `Monitor[call.site]`). */
+  private party(): string {
+    const start = this.i;
+    const e = this.postfix();
+    const plain = (x: Expr): boolean => x.k === 'name' || (x.k === 'member' && plain(x.target)) || (x.k === 'index' && x.target.k === 'name' && x.index.k !== 'tuple' && plain(x.index));
+    if (!plain(e)) { this.i = start; this.fail(`say who: a name, Monitor[North], or a path like site.battery; not ${e.src}`); }
+    return e.src;
+  }
+
+  /** Whether what follows a party at the start of a line (`Monitor[North].battery`) is so. */
+  private afterParty(is: (offset: number) => boolean): boolean {
+    let k = 0;
+    if (this.tokens[this.i]?.kind !== 'name') return false;
+    k++;
+    while (true) {
+      if (this.isP('.', k) && this.tokens[this.i + k + 1]?.kind === 'name') { k += 2; continue; }
+      if (this.isP('[', k)) {
+        let depth = 0;
+        do {
+          const t = this.tokens[this.i + k];
+          if (!t) return false;
+          if (t.kind === 'punct' && t.text === '[') depth++;
+          if (t.kind === 'punct' && t.text === ']') depth--;
+          k++;
+        } while (depth > 0);
+        continue;
+      }
+      return is(k);
+    }
+  }
+
+  private parties(): string[] {
+    return this.list(() => this.party());
+  }
+
   // ------------------------------------------------------------ system file
 
   system(): SystemFile {
@@ -258,7 +293,11 @@ class Parser {
         return { ...base, d: 'domain', knows, body };
       }
       case 'module': {
-        const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[] };
+        // `module Monitor[site: id Site]`: one for each site.
+        const per = this.isP('[') ? this.keyFields() : undefined;
+        if (per && per.length !== 1) this.fail(`a module is one for each of one kind of thing: module ${name}[${per[0].name}: ${per[0].type.t === 'id' ? `id ${per[0].type.of}` : '…'}]`);
+        if (per && per[0].type.t !== 'id') this.fail(`a module is one for each thing of a kind: module ${name}[${per[0].name}: id …]`);
+        const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[], ...(per ? { per: per[0] } : {}) };
         this.entries({
           knows: () => { module.knows = this.known(); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
@@ -310,7 +349,7 @@ class Parser {
   /** A line of a story: `From -> Message(values) -> To, To`, or `Device -> action(values)` for what a device does unasked. */
   /** `A -> Message(…) -> B`, or `Olaf does takeAway(R2S1)`: a device or a person does one of its actions by itself. */
   private flow(): { from: string; message: string; given: { name?: string; value: Expr }[]; to: string[]; does?: true } {
-    const from = this.ident();
+    const from = this.party();
     const does = this.optW('does');
     if (!does) this.punct('->');
     const message = this.ident();
@@ -322,7 +361,7 @@ class Parser {
       if (named >= 0 && given.slice(named).some((g) => g.name === undefined)) this.fail(`after a named value (${given[named].name}: …), every value is named`);
     }
     if (does && this.isP('->')) this.fail(`${from} does it by itself, and nobody is told: what others learn of it is a line of its own (${from} -> Message(…) -> Whom)`);
-    const to = this.optP('->') ? this.names() : [];
+    const to = this.optP('->') ? this.parties() : [];
     this.optP(';');
     return { from, message, given, to, ...(does ? { does } : {}) };
   }
@@ -367,19 +406,25 @@ class Parser {
     return { kind, field, src: this.src(start) };
   }
 
+  /** `[battery: id Battery, slot: Number]`: the fields that say which one it is. */
+  private keyFields(): FieldDecl[] {
+    this.punct('[');
+    const key = this.list(() => {
+      const at = this.loc();
+      const name = this.ident();
+      this.punct(':');
+      return { name, type: this.type(), state: false, key: true, at } as FieldDecl;
+    });
+    this.punct(']');
+    return key;
+  }
+
   private kindDecl(tag: KindTag, base: { name: string; doc: string; at: SourceLocation }): Decl {
     // `entity Command[battery: id Battery, slot: Number]`: there is at most one for each combination of these.
     const key: FieldDecl[] = [];
     if (this.isP('[')) {
       if (tag !== 'entity') this.fail('only an entity has a key');
-      this.i++;
-      key.push(...this.list(() => {
-        const at = this.loc();
-        const name = this.ident();
-        this.punct(':');
-        return { name, type: this.type(), state: false, key: true, at };
-      }));
-      this.punct(']');
+      key.push(...this.keyFields());
     }
     // Traits: `located` (has a location and moves continuously), `carries …` (other entities can be
     // located on it; a device that carries says at which point: `carries Entity at tool`), `holds …`
@@ -713,7 +758,7 @@ class Parser {
     const kind = this.ident();
     const known = this.isP('[') ? (this.i = start, this.byKey()) : undefined;
     const instance: Instance = { kind, name: known?.name ?? this.ident(), ...(known ? { keys: known.keys } : {}), fields: [], loc };
-    if (made && this.optW('by')) instance.by = this.ident();
+    if (made && this.optW('by')) instance.by = this.party();
     if (instance.by && this.optW('from')) instance.from = this.list(() => this.thing());
     if (this.optW('at')) instance.at = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
@@ -748,7 +793,7 @@ class Parser {
     // A world changes by itself; the model says whether this is one.
     const byItself = !this.isW('by');
     if (!byItself) this.word('by');
-    const change: Change = { name, by: byItself ? name : this.ident(), fields: [], loc, ...(byItself ? { byItself } : {}) };
+    const change: Change = { name, by: byItself ? name : this.party(), fields: [], loc, ...(byItself ? { byItself } : {}) };
     if (this.optW('from')) change.from = this.list(() => this.thing());
     if (this.optP(';')) {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
@@ -1051,7 +1096,7 @@ class Parser {
   private storyLines(): StoryLine[] {
     const lines: StoryLine[] = [];
     while (this.current && !this.isP('}')) {
-      if (this.isP('->', 1) || this.isW('does', 1)) {
+      if (this.afterParty((k) => this.isP('->', k) || this.isW('does', k))) {
         const at = this.loc();
         const first = this.i;
         const { from, message, given, to, does } = this.flow();

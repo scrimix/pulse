@@ -1,7 +1,8 @@
 // Data flow: people, devices and modules, a line between those who talk, and
 // the message of the moment with its values. What the modules keep is in the state view, beside it.
 
-import { madeFrom, partyOf, type IssueDef, type Model } from '../core/model.ts';
+import { isSubtype, madeFrom, partyOf, refersTo, type IssueDef, type Model } from '../core/model.ts';
+import { isModule, moduleOf } from '../core/parties.ts';
 import { isTold, type Run, type State, type TraceEvent } from '../core/runtime.ts';
 import { known, knownField, showAs, type Known } from '../core/units.ts';
 import { deepEqual, isAmount, isRef, type Value } from '../core/values.ts';
@@ -97,7 +98,12 @@ function boxSize(type: string, lines: Line[]): { w: number; h: number; column: n
   return { column, w: 2 * CARD.pad + Math.max(type.length * 7.6, ...lines.map((l) => column + (l.value + sourceOf(l)).length * CHAR)), h: 26 + lines.length * 15 + 5 };
 }
 
-const people = (run: Run) => [...new Set(run.messages.flatMap((m) => [m.from, m.to]))].filter((end) => !run.model.modules.has(end));
+const people = (run: Run) => [...new Set(run.messages.flatMap((m) => [m.from, m.to]))].filter((end) => !isModule(run.model, end));
+
+/** The module cards: one for each module, and one for each of a module for each (`Monitor[North]`, `Monitor[South]`). */
+const moduleCards = (model: Model): string[] => [...model.modules.values()].flatMap((module) => (module.per
+  ? model.instances.filter((thing) => isSubtype(model, thing.kind, refersTo(module.per!.type))).map((thing) => `${module.name}[${thing.name}]`)
+  : [module.name]));
 
 /** The data a module works with: what it writes, and what it looks up in other modules. */
 function dataOf(model: Model, module: string): string[] {
@@ -109,7 +115,7 @@ function dataOf(model: Model, module: string): string[] {
     if (k && `${last} ${word}`.length > 28) return [...lines, word];
     return [...lines.slice(0, -1), `${last} ${word}`];
   }, [verb]);
-  const { writes, mayRead: reads } = model.modules.get(module)!;
+  const { writes, mayRead: reads } = moduleOf(model, module)!;
   return [...(writes.length ? wrapped('writes', writes) : []), ...(reads.length ? wrapped('reads', reads) : [])];
 }
 const cardOf = (model: Model, module: string) => {
@@ -184,7 +190,10 @@ function layout(run: Run, paneW: number, paneH: number): Layout {
   const modules = [...model.modules.keys()];
   modules.forEach((name, k) => {
     const angle = (2 * Math.PI * k) / modules.length;
-    put(name, model.places.get(name) ?? [58 - 32 * Math.cos(angle), 50 - 40 * Math.sin(angle)], cardOf(model, name));
+    const [x, y] = model.places.get(name) ?? [58 - 32 * Math.cos(angle), 50 - 40 * Math.sin(angle)];
+    // One for each: side by side around the module's place.
+    const cards = moduleCards(model).filter((card) => partyOf(model, card) === name);
+    cards.forEach((card, c) => put(card, [x + (c - (cards.length - 1) / 2) * 22, y], cardOf(model, card)));
   });
   return { boxes, width: W, height: H, links: linksOf(run) };
 }
@@ -200,7 +209,7 @@ function edge(b: Box, to: P, gap = 0): P {
 const mix = (a: P, b: P, f: number): P => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 
 function tooltip(model: Model, module: string): string {
-  const def = model.modules.get(module)!;
+  const def = moduleOf(model, module)!;
   return [def.doc, `knows: ${def.knows.join(', ') || 'nothing declared'}`, `writes: ${def.writes.join(', ') || 'nothing'}`, ...(['receives', 'sends'] as const).filter((verb) => def.declared[verb].length).map((verb) => `${verb}: ${def.declared[verb].join(', ')}`)].filter(Boolean).join('\n');
 }
 
@@ -232,7 +241,8 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
   for (const { reader, keeper, items, issue } of lookupsOf(run.model)) {
     if (links.some((l) => l.includes(reader) && l.includes(keeper))) continue;
     const used = lookedUp.some((l) => l.reader === reader && l.keeper === keeper);
-    const [from, to] = [boxes.get(keeper)!, boxes.get(reader)!];
+    const [from, to] = [boxes.get(keeper), boxes.get(reader)];
+    if (!from || !to) continue; // a module for each has a card for each, and an issue names the module
     const [s, e] = [edge(from, center(to)), edge(to, center(from))];
     const mine = focus.includes(reader) || focus.includes(keeper);
     const tip = `${reader} reads ${items.join(', ')}, which ${keeper} owns: known issue ${issue.name}${issue.doc ? `\n${issue.doc}` : ''}`;
@@ -289,7 +299,7 @@ export function renderStories(run: Run, svg: SVGSVGElement, t: number, focus: st
 
   // Who sends and hears nothing in this scenario is faded.
   const taking = new Set(run.messages.flatMap((m) => [m.from, m.to]));
-  for (const name of run.model.modules.keys()) {
+  for (const name of moduleCards(run.model)) {
     const b = boxes.get(name)!;
     const lit = talking.has(name);
     const bad = run.knowledgeViolations.some((v) => v.module === name && v.time <= t && v.event <= last);

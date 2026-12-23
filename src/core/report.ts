@@ -1,6 +1,7 @@
 // Text reports of a run: trace, violations, and the module × knowledge matrix.
 
-import { isSubtype, itemFor, moduleItems, mustKnow, type IssueDef, type Model } from './model.ts';
+import { isSubtype, itemFor, moduleItems, mustKnow, partyOf, type IssueDef, type Model } from './model.ts';
+import { isModule } from './parties.ts';
 import type { Run, Silenced } from './runtime.ts';
 import { showField } from './units.ts';
 import { show, type Value } from './values.ts';
@@ -24,7 +25,7 @@ export function knowledgeMatrix(run: Run): KnowledgeRow[] {
     const kind = run.views[e.index]?.state.get(w.entity)?.kind;
     const item = kind && w.module && itemFor(model, kind, w.field);
     if (!item) continue;
-    const key = `${w.module}|${item.name}`;
+    const key = `${partyOf(model, w.module!)}|${item.name}`;
     changed.set(key, (changed.get(key) ?? new Set()).add(`${kind}.${w.field}`));
   }
   for (const module of model.modules.values()) {
@@ -70,13 +71,13 @@ export function knowledgeDistribution(run: Run): Distribution {
   for (const e of run.events) {
     for (const w of e.writes) {
       const kind = w.module && run.views[e.index]?.state.get(w.entity)?.kind;
-      if (kind) add(kind, w.module!, `${kind}.${w.field}`);
+      if (kind) add(kind, partyOf(run.model, w.module!), `${kind}.${w.field}`);
     }
         // A formula is read by the module that writes the field, whoever sent the message.
     for (const r of e.reads ?? []) {
       const reader = r.module ?? e.module;
       const fact = r.fact.split(' = ')[0];
-      if (reader && run.model.modules.has(reader)) add(fact.split('.')[0], reader, fact);
+      if (reader && isModule(run.model, reader)) add(fact.split('.')[0], partyOf(run.model, reader), fact);
     }
   }
   const concepts = [...cells.keys()].sort((a, b) => cells.get(b)!.size - cells.get(a)!.size || a.localeCompare(b));

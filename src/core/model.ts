@@ -8,6 +8,7 @@ import type { Split } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { placeKeys, plainType } from './keys.ts';
 import { checkBoundaries } from './boundaries.ts';
+import { checkOwnParts, moduleOf, placeParties } from './parties.ts';
 import { checkUnits, measureKey, type Known } from './units.ts';
 
 export type KindTag = 'node' | 'device' | 'entity' | 'world';
@@ -48,6 +49,8 @@ export interface DomainDef { name: string; doc: string; /** The other parts it r
 export interface ModuleDef {
   name: string;
   doc: string;
+  /** `module Monitor[site: id Site]`: one for each site, `Monitor[North]`; what it knows, writes, hears and says is the same for each. */
+  per?: FieldDecl;
   /** The domains it understands, and `id Order`: that there are orders and which one is meant, nothing more. */
   knows: string[];
   writes: string[];
@@ -178,7 +181,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         decl.handlers.forEach((h, k) => { if (decl.handlers.findIndex((other) => other.message === h.message) < k) model.problems.push({ kind: 'error', subject: `${decl.name}: ${h.src}`, detail: `${decl.name} already has an \`on ${h.message}\`: one message starts one action` }); });
         break;
       case 'unit': model.units.set(decl.name, { of: decl.of, count: decl.count }); break;
-      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, writes: decl.writes, reads: decl.reads, mayRead: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
+      case 'module': model.modules.set(decl.name, { name: decl.name, doc: decl.doc, ...(decl.per ? { per: decl.per } : {}), knows: decl.knows, writes: decl.writes, reads: decl.reads, mayRead: decl.reads, receives: [], sends: [], declared: { receives: decl.receives, sends: decl.sends } }); break;
       case 'message': model.messages.set(decl.name, { name: decl.name, fields: decl.fields }); break;
       case 'constraint': model.constraints.push({ name: decl.name, kind: decl.kind, formula: decl.formula, doc: decl.doc }); break;
       case 'issue': model.issues.push({ name: decl.name, doc: decl.doc, by: decl.by, reads: decl.reads }); break;
@@ -223,6 +226,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   changeStart(model);
   placeKeys(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
+  placeParties(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   // `writes: Order, Parcel.status;`: each is an item of data, owned by the writer.
   const there = (name: string) => model.kinds.has(name.split('.')[0]);
   const item = (name: string, owner: string) => {
@@ -246,6 +250,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     return (field && there(name) ? itemFor(model, kind, field) : undefined)?.name ?? name;
   }))];
   placeValues(model);
+  checkOwnParts(model, (subject, detail) => model.problems.push({ kind: 'owner', subject, detail }));
   playedFlows(model);
   checkUnits(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   check(model);
@@ -601,7 +606,8 @@ export function itemFor(model: Model, kind: string, field: string): DataItem | u
 
 /** The end of a flow a name stands for: the module itself, or a person's kind (Ann → Customer). */
 export function partyOf(model: Model, name: string): string {
-  if (model.modules.has(name)) return name;
+  const module = moduleOf(model, name);
+  if (module) return module.name;
   return model.instances.find((instance) => instance.name === name)?.kind ?? name;
 }
 
@@ -893,10 +899,10 @@ function makes(model: Model, module: string): [string, string][] {
     const given = givenIn(model, line);
     if (given) for (const { name, value } of given.fields) {
       const { kind } = given;
-      if ((given.by ?? itemFor(model, kind, name)?.owner) === module) add(value, domainOf(model, kind, 'names'), `${kind}.${name}`);
+      if ((given.by === undefined ? itemFor(model, kind, name)?.owner : partyOf(model, given.by)) === module) add(value, domainOf(model, kind, 'names'), `${kind}.${name}`);
     }
     // `from AfterReserve`: made out of the whole thing.
-    if (given?.by === module) for (const source of given.from ?? []) {
+    if (given?.by !== undefined && partyOf(model, given.by) === module) for (const source of given.from ?? []) {
       const from = instanceKind(model, source);
       if (from && domainOf(model, from, 'names') !== domainOf(model, given.kind, 'names')) made.push([from, given.kind]);
     }
@@ -965,7 +971,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       const maker = makers.get(name);
       if (!either && maker !== undefined && maker !== by) report('owner', lineOf(story, loc), `${by} changes ${name}, which is ${maker}'s: only ${maker} changes it`);
     }
-    if (!model.modules.has(by)) {
+    if (!moduleOf(model, by)) {
       if (!instanceKind(model, by)) report('error', lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} by ${by}, which is not a module, a person or a device`);
       else if (!changes) for (const writer of new Set([...model.data.values()].filter((d) => d.fact.kind === kind && !d.fact.field).map((d) => d.owner))) {
         report('owner', writer, `writes ${kind}, but ${by} makes ${name}: a thing is its maker's`);
@@ -974,7 +980,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
     }
     for (const field of given) {
       const owner = itemFor(model, kind, field)?.owner;
-      if (owner !== by) report('owner', by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
+      if (owner !== partyOf(model, by)) report('owner', by, `${changes ? 'changes' : 'makes'} ${name} and gives it ${field}, which ${owner ? `${owner} writes` : 'no module writes'}`);
     }
   }
 }

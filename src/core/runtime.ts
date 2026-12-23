@@ -1,13 +1,14 @@
 // Pulse runtime: executes a model's world (device actions and physics) and a scenario's example
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
+import { isModule, keyOfParty, moduleOf } from './parties.ts';
 import { around, clockText } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, ModeChange, TypeRef, Rule, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, refersTo, type Model,
+  fieldType, heardIn, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, itemFor, keySource, moduleItems, partyOf, refersTo, type Model,
   splitNamed, writtenAt,
 } from './model.ts';
 import {
@@ -709,7 +710,7 @@ class Runtime {
     const { instance } = thing;
     const { kind, name, by, from } = instance;
     const { model } = this;
-    const maker = by !== undefined && model.modules.has(by) ? by : undefined;
+    const maker = by !== undefined && isModule(model, by) ? by : undefined;
     const per = model.kinds.get(kind)?.per;
     const called = per ? name : `${kind} ${name}`;
     this.schedule(time, { kind: 'new', label: called, module: maker, device: maker ? undefined : by, ...playedAt(telling.story, instance.loc) }, () => {
@@ -733,7 +734,7 @@ class Runtime {
       const ctx = this.contextOf(by);
       this.create({ ...instance, fields }, own, ctx);
       if (by !== undefined) this.makers.set(name, by);
-      for (const w of event.writes) if (w.entity === name) w.module = maker ?? this.ownerOf(kind, w.field);
+      for (const w of event.writes) if (w.entity === name) w.module = maker ?? this.ownerOf(kind, w.field, name);
       event.born = { name, kind, from, fields: fields.map((field) => ({ name: field.name, text: this.workedOut(name, field) })) };
       event.label = `${called}${fields.length ? ` { ${event.born.fields.map((field) => `${field.name}: ${field.text}`).join(', ')} }` : ''}${from ? ` from ${from.join(', ')}` : ''}`;
       const rule = `new ${called}`;
@@ -755,7 +756,7 @@ class Runtime {
    */
   private heardCopy(name: string, heard: Map<string, Value>, party = this.speaker): Copy | undefined {
     const thing = this.state.get(name);
-    const owner = this.makers.get(name) ?? (thing && this.model.kinds.get(thing.kind)!.fields.map((f) => this.ownerOf(thing.kind, f.name)).find(Boolean));
+    const owner = this.makers.get(name) ?? (thing && this.model.kinds.get(thing.kind)!.fields.map((f) => this.ownerOf(thing.kind, f.name, name)).find(Boolean));
     if (owner !== undefined && owner === this.speaker) return undefined;
     for (const said of [...heard.values()].reverse()) if (isObject(said) && !isRef(said)) {
       for (const value of Object.values(said)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && item.ref === name) return item;
@@ -788,7 +789,7 @@ class Runtime {
   /** Who reads what for a line: a module or a person. A device says what it says, and needs no checking. */
   private contextOf(party: string | undefined): Ctx | undefined {
     if (party === undefined) return undefined;
-    if (this.model.modules.has(party)) return { module: party, reads: [] };
+    if (isModule(this.model, party)) return { module: party, reads: [] };
     const kind = this.model.kinds.get(this.state.get(party)?.kind ?? '');
     return kind?.tag === 'entity' ? { module: party, reads: [] } : undefined;
   }
@@ -838,7 +839,7 @@ class Runtime {
   /** `change AnnCart by Ann { items: items + [Chair]; }`: the same thing gets other values, as a step of its own. Only its maker changes it. */
   private alter(change: Change, time: number, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
-    const maker = this.model.modules.has(by) ? by : undefined;
+    const maker = isModule(this.model, by) ? by : undefined;
     // The world changes by itself: nobody is asked whether they could.
     if (change.byItself && this.model.kinds.get(this.state.get(name)?.kind ?? '')?.tag === 'world') {
       this.schedule(time, { kind: 'change', label: name, device: name, ...playedAt(telling.story, change.loc) }, () => {
@@ -854,7 +855,7 @@ class Runtime {
   /** A thing that is there gets other values: a step of its own. */
   private changing(change: Change, telling: Telling, line?: MessageLine): void {
     const { name, by, from } = change;
-    const maker = this.model.modules.has(by) ? by : undefined;
+    const maker = isModule(this.model, by) ? by : undefined;
     const event = this.current!;
     this.halfway = Boolean(line);
     const rule = `change ${name}`;
@@ -876,7 +877,7 @@ class Runtime {
     const ctx = this.contextOf(by);
     // All values are worked out from how things were before the change; its own fields by their names.
     const given = fields.map((field) => [field, this.givenTo(fieldType(this.model, kind, field.name), field.value, name, ctx)] as const);
-    for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name));
+    for (const [field, value] of given) this.write(name, field.name, value, maker ?? this.ownerOf(kind, field.name, name));
     this.sayChanged(name, from, before, fields);
     if (ctx) this.checkKnowledge(rule, ctx, []);
     this.checkNothing(by, rule, kind, name, given);
@@ -1043,7 +1044,7 @@ class Runtime {
     const alone = !line.to.length;
     const to = alone ? [from] : line.to;
     const meta: EventMeta = {
-      kind: 'message', label: line.src, module: model.modules.has(from) ? from : undefined, device: model.modules.has(from) ? undefined : from, to: [...to], ...playedAt(telling.story, line.at),
+      kind: 'message', label: line.src, module: isModule(model, from) ? from : undefined, device: isModule(model, from) ? undefined : from, to: [...to], ...playedAt(telling.story, line.at),
     };
     this.schedule(time, meta, () => {
       const problems: string[] = [];
@@ -1080,7 +1081,7 @@ class Runtime {
       }
       // What comes into being with a message is known to everyone who takes part in it, if it names the thing or one of them writes it.
       const named = this.things(payload);
-      const theirs = ({ kind, name }: NewLine['instance']) => named.includes(name) || this.model.kinds.get(kind)!.fields.some((f) => [from, ...to].includes(this.ownerOf(kind, f.name) ?? ''));
+      const theirs = ({ kind, name }: NewLine['instance']) => named.includes(name) || this.model.kinds.get(kind)!.fields.some((f) => [from, ...to].includes(this.ownerOf(kind, f.name, name) ?? ''));
       for (const { instance } of born.filter((thing) => thing.l === 'new')) if (this.state.has(instance.name) && theirs(instance)) for (const field of instance.fields) for (const party of [from, ...to]) this.told.set(`${party}|${instance.name}.${field.name}`, this.state.get(instance.name)!.fields[field.name] ?? null);
       // What the line itself looks up counts as read.
       const lookedUp = quoted?.reads ?? [];
@@ -1123,7 +1124,7 @@ class Runtime {
         if (missing.length) { problems.push(`tells ${receiver} ${type} without saying ${missing.join(', ')}; nothing happens`); continue; }
         const vars = new Map(handler.params.map((param, k) => [param, payload[def.fields[k].name] ?? null] as [string, Value]));
         const args = handler.args.map((arg) => this.eval(arg, this.live(vars, receiver)));
-        this.command(receiver, handler.action, args, model.modules.has(from) ? from : undefined);
+        this.command(receiver, handler.action, args, isModule(model, from) ? from : undefined);
       }
       if (ctx) {
         this.checkKnowledge(line.src, ctx, problems);
@@ -1133,9 +1134,31 @@ class Runtime {
     });
   }
 
-  private ownerOf(kind: string, field: string): string | undefined {
+  /**
+   * Who writes it. Of a module for each (`Monitor[site]`), the one whose thing it is: a Telemetry of North is
+   * Monitor[North]'s; one that belongs to no site is its maker's.
+   */
+  private ownerOf(kind: string, field: string, entity?: string): string | undefined {
     const owner = itemFor(this.model, kind, field)?.owner;
-    return owner && this.model.modules.has(owner) ? owner : undefined;
+    const module = owner === undefined ? undefined : this.model.modules.get(owner);
+    if (!module?.per) return module ? owner : undefined;
+    const of = entity === undefined ? undefined : this.belongsTo(entity, refersTo(module.per.type));
+    if (of) return `${owner}[${of}]`;
+    const maker = entity === undefined ? undefined : this.makers.get(entity);
+    return maker !== undefined && moduleOf(this.model, maker) === module ? maker : owner;
+  }
+
+  /** The thing of this kind (a site) that a thing belongs to: itself, or what its one field of that kind names, a key's first. */
+  private belongsTo(id: string, of: string): string | undefined {
+    const entity = this.state.get(id);
+    if (!entity) return undefined;
+    if (isSubtype(this.model, entity.kind, of)) return id;
+    const kind = this.model.kinds.get(entity.kind);
+    const fields = (kind?.fields ?? []).filter((f) => isSubtype(this.model, refersTo(f.type), of));
+    const keys = fields.filter((f) => kind?.per?.includes(f.name));
+    const field = keys.length === 1 ? keys[0] : !keys.length && fields.length === 1 ? fields[0] : undefined;
+    const value = field && entity.fields[field.name];
+    return isRef(value) ? value.ref : undefined;
   }
 
   /**
@@ -1147,10 +1170,10 @@ class Runtime {
       if (!this.heard.has(party)) this.heard.set(party, new Set());
       return this.heard.get(party)!;
     };
-    const writes = (kind: string) => this.model.kinds.get(kind)!.fields.some((f) => this.ownerOf(kind, f.name) === from);
+    const writes = (id: string) => this.model.kinds.get(this.state.get(id)!.kind)!.fields.some((f) => this.ownerOf(this.state.get(id)!.kind, f.name, id) === from);
     const things = this.things(payload);
     for (const id of things) {
-      if (id !== from && this.named.has(id) && !heard(from).has(id) && this.makers.get(id) !== from && !writes(this.state.get(id)!.kind)) problems.push(`names ${id}, which nobody told ${from} about`);
+      if (id !== from && this.named.has(id) && !heard(from).has(id) && this.makers.get(id) !== from && !writes(id)) problems.push(`names ${id}, which nobody told ${from} about`);
       this.named.add(id);
       for (const party of [from, ...to]) heard(party).add(id);
     }
@@ -1194,6 +1217,16 @@ class Runtime {
           if (!sameThing(which(said), which(actual))) problems.push(`says ${id}.${name} is ${this.showField(id, name, said)}; the record says ${this.showField(id, name, actual)}`);
         }
         for (const party of [from, ...to]) this.told.set(`${party}|${id}.${name}`, said);
+      }
+    }
+    // One of a module for each is told of its own things: Monitor[South] is not sent North's activation.
+    for (const receiver of to) {
+      const key = keyOfParty(this.model, receiver);
+      const module = moduleOf(this.model, receiver);
+      if (key === undefined || !module?.per) continue;
+      for (const id of things) {
+        const of = this.belongsTo(id, refersTo(module.per.type));
+        if (of !== undefined && of !== key) problems.push(`tells ${receiver} ${type} with ${id}, which is ${of}'s`);
       }
     }
   }
@@ -1375,7 +1408,7 @@ class Runtime {
     if (this.starting) return;
     const { kind } = this.state.get(id)!;
     const init = this.model.kinds.get(kind)!.fields.find((f) => f.name === name)?.init;
-    const owner = this.makers.get(id) ?? this.ownerOf(kind, name);
+    const owner = this.makers.get(id) ?? this.ownerOf(kind, name, id);
     const ctx = this.contextOf(owner);
     if (!init || !ctx) return;
     this.workOut(init, id, ctx);
@@ -1389,12 +1422,12 @@ class Runtime {
   private owns(party: string, read: Read): boolean {
     if (read.copy || read.entity === party) return true;
     const maker = this.makers.get(read.entity);
-    const owner = this.ownerOf(read.kind, read.field);
+    const owner = this.ownerOf(read.kind, read.field, read.entity);
     if (maker === party || owner === party) return true;
     // Where a thing is, is physical: a device or a person sees it, also of a thing somebody made.
-    if (read.field === 'location' && !this.model.modules.has(party)) return true;
+    if (read.field === 'location' && !isModule(this.model, party)) return true;
     // The world: people see it; a module is told it by a device, or keeps a copy of its own (`replica of`).
-    if (!this.copied(read.kind)) return !this.model.modules.has(party) || read.kind === 'Transit';
+    if (!this.copied(read.kind)) return !isModule(this.model, party) || read.kind === 'Transit';
     // Nobody's: there from the start, and no module writes it.
     return maker === undefined && owner === undefined;
   }
@@ -1412,7 +1445,7 @@ class Runtime {
   }
 
   private whose(read: Read): string {
-    return this.makers.get(read.entity) ?? this.ownerOf(read.kind, read.field) ?? (this.copied(read.kind) ? 'somebody else' : 'the world');
+    return this.makers.get(read.entity) ?? this.ownerOf(read.kind, read.field, read.entity) ?? (this.copied(read.kind) ? 'somebody else' : 'the world');
   }
 
   /** None when it cannot be worked out (a number it needs was never given, a misspelled name); the static checks say why. */
@@ -2158,9 +2191,11 @@ class Runtime {
       const fact = model.data.get(name)?.fact;
       return Boolean(fact && isSubtype(model, read.kind, fact.kind) && (!fact.field || fact.field === read.field));
     };
-    const module = model.modules.has(ctx.module);
-    const used = this.usage.used.get(ctx.module) ?? new Map<string, Set<string>>();
-    if (module) this.usage.used.set(ctx.module, used);
+    const module = isModule(model, ctx.module);
+    // What a module for each uses is counted for the module: what it knows is the same for each.
+    const user = partyOf(model, ctx.module);
+    const used = this.usage.used.get(user) ?? new Map<string, Set<string>>();
+    if (module) this.usage.used.set(user, used);
     const errors: string[] = [];
     for (const read of ctx.reads) {
       const own = this.owns(ctx.module, read);

@@ -107,7 +107,8 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: KindTag; located?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; rules: Rule[]; modes: Mode[]; transitions: ModeChange[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
-  | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[] }
+  /** `per`: `module Monitor[site: id Site]` is one for each site, `Monitor[North]`. */
+  | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[]; per?: FieldDecl }
   /** `lifecycle Order { Placed -> Accepted on Message; … }`: what the `status` of an entity goes through. */
   | { d: 'lifecycle'; transitions: Transition[] }
   | { d: 'message'; fields: FieldDecl[] }
