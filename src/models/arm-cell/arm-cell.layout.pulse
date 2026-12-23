@@ -7,7 +7,7 @@ layout ArmCell {
     Spot R2S4 at (120, 40) size (40, 30);
   }
 
-  RobotArm Arm1 { base: (60, 20); reach: 80; maxLoad: 25; stroke: 3s; }
+  RobotArm Arm1 { base: (60, 20); reach: 80; maxLoad: 25; stroke: 3s; vacuumSwitch: true; }
   QrCamera Camera1 { sees: Conveyor1; }
 
   diagram {

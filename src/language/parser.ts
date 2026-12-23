@@ -475,6 +475,21 @@ class Parser {
         const name = this.ident();
         this.punct(';');
         decl.fields.push({ name, type: { t: 'named', name: 'Point' }, state: true, element: true, at });
+      } else if (this.isW('fault') && this.peek()?.kind === 'name') {
+        // `fault pipeCracks { … }`: what goes wrong with it; the scenario says when.
+        if (tag !== 'device') this.fail('only a device has faults');
+        this.i++;
+        const name = this.ident();
+        let params: ActionDecl['params'] = [];
+        if (this.optP('(')) {
+          if (!this.isP(')')) params = this.list(() => {
+            const param = this.ident();
+            this.punct(':');
+            return { name: param, type: this.type() };
+          });
+          this.punct(')');
+        }
+        decl.actions.push({ name, params, body: this.block(), fault: true });
       } else if (this.isW('action')) {
         if (tag !== 'device') this.fail('only a device has actions');
         this.i++;

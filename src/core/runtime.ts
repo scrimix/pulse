@@ -1915,7 +1915,7 @@ class Runtime {
   }
 
   /** `detach part into spot;`: what the element holds lies where the element is; the rule says when that is not in the spot. */
-  private detach(step: Extract<Step, { s: 'detach' }>, env: Env, self: string | undefined): void {
+  private detach(step: Extract<Step, { s: 'detach' }>, env: Env, self: string | undefined, doing?: string): void {
     const thing = this.eval(step.thing, env);
     const on = isRef(thing) ? this.state.get(thing.ref)?.fields.location ?? null : null;
     const of = isRef(on) ? this.elements.get(on.ref) : undefined;
@@ -1927,7 +1927,9 @@ class Runtime {
     this.calculate();
     this.recordHop(thing.ref, self);
     const node = this.nodeAt(at, env);
-    this.current!.label += ` · ${thing.ref} put down at ${show(at)}, in ${node ?? 'no node'}`;
+    // Let go of in a fault, it falls.
+    const fault = self && doing !== undefined && this.model.kinds.get(this.state.get(self)!.kind)?.actions.get(doing)?.fault;
+    this.current!.label += ` · ${thing.ref} ${fault ? 'falls' : 'put down'} at ${show(at)}, in ${node ?? 'no node'}`;
     if (!step.into) return;
     const into = this.eval(step.into, env);
     const fits = isRef(into) && (node === into.ref || (node !== null && this.memberOf.get(node) === into.ref));
@@ -2026,7 +2028,7 @@ class Runtime {
           break;
         }
         case 'attach': this.attach(step, live, env.self); break;
-        case 'detach': this.detach(step, live, env.self); break;
+        case 'detach': this.detach(step, live, env.self, env.message); break;
         case 'forall': {
           const items = this.items(this.eval(step.source, live), live);
           for (const item of items) {
@@ -2255,11 +2257,26 @@ class Runtime {
     this.exec(decl.body, 0, { ...this.live(vars, device), ctx, why: `${device} does ${action}`, message: action }, () => {
       this.finishAction(record);
       judge();
+      if (decl.fault) this.findsOut(device, action, vars);
     });
     judge();
     if (record.end) return true;
     if (then) this.ends.set(record.id, then);
     return false;
+  }
+
+  /** After a fault has done what it does, the device's `on` for it, in its state or else on the device: how it finds out. Without one it never does. */
+  private findsOut(device: string, fault: string, given: Map<string, Value>): void {
+    const kind = this.model.kinds.get(this.state.get(device)!.kind)!;
+    const now = kind.states.size ? String(this.state.get(device)!.fields.mode) : undefined;
+    const handler = (now === undefined ? undefined : kind.states.get(now)?.handlers.find((h) => h.message === fault)) ?? kind.handlers.get(fault);
+    if (!handler) return;
+    const params = kind.actions.get(fault)!.params;
+    const vars = new Map(handler.params.map((param, k) => [param, given.get(params[k]?.name) ?? null] as [string, Value]));
+    const ctx: Ctx = { module: device, reads: [] };
+    const judge = () => { if (ctx.reads.length) this.checkKnowledge(`${device}: ${handler.src}`, ctx, []); ctx.reads = []; };
+    this.exec(handler.body, 0, { ...this.live(vars, device), ctx, why: `found out ${fault}`, message: fault }, judge);
+    judge();
   }
 
   private lvalue(expr: Expr, env: Env): { entity: string; field: string; update: (value: Value) => Value } {

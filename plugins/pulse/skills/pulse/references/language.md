@@ -348,8 +348,27 @@ device Operator {
 Olaf does takeAway(R2S1)                                 // he does it; nobody told him to
 Olaf -> PartLifted(R2S1) -> Warehouse                    // the warehouse notices
 
-WarehouseRobot1 does fail()                              // a machine too: `action fail() { Failed; }`
 Wear -> PartBreaks(1) -> BigBattery                      // the world, where the cause matters
+```
+
+What goes wrong with a device is a `fault`: the device declares what physically happens, the scenario says when it comes, in whatever state the device is, and an `on` for it is the sensor that triggers, at once and mid-move too. Without one the device never finds out. A fault goes into no state, and the device does not do it itself (both are errors).
+
+```pulse
+device RobotArm {
+  vacuumSwitch: Bool;                                    // a sensor it has, or not
+  state suction: Bool = true;
+
+  fault pipeCracks {                                     // what happens: values change, a part falls
+    suction = false;
+    let part = RealPart at gripper;
+    if part != none then { detach part; }
+  }
+
+  // the sensor triggers: in any state, or in one (in Holding { on pipeCracks() => … })
+  on pipeCracks() => if vacuumSwitch then { reason = suctionLost; Aborted; }
+}
+
+Arm1 does pipeCracks                                     // the cause, in the scenario: it comes now
 ```
 
 ## Things on a floor (only if the domain has them)

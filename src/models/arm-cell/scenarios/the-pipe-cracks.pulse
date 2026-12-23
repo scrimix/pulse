@@ -1,0 +1,60 @@
+// The gripper's pipe cracks while the arm carries a part to the slot: the part falls on the floor.
+scenarios for "../arm-cell.pulse" {
+  // The arm's vacuum switch tells it, and it stops where it is; Olaf picks the part up and takes it out.
+  scenario ArmFindsOut {
+    run until 8:01;
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 12; }
+
+    story StorePart at 8:00 {
+      Anna -> PartPlanned(part: P7, weight: 12) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Holding -> Warehouse
+      Warehouse -> Place(at: R2S4) -> Arm1
+      Arm1 does Placing
+    }
+
+    story PipeCracks at 8:00 + 10s {
+      Arm1 does pipeCracks
+      Olaf does takeOut(O7)
+      Olaf -> PartRemoved(part: P7) -> Warehouse
+      change P7 by Warehouse from PartRemoved { at: none; }
+      Olaf -> Reset -> Arm1
+      Arm1 does GoingHome
+    }
+  }
+
+  // An arm without the switch puts nothing down on the slot, and the warehouse writes that the part is there.
+  scenario NobodyFindsOut {
+    run until 8:01;
+    Planner Anna;
+    Operator Olaf;
+    RealPart O7 { code: P7; weight: 12; }
+    start { change Arm1 { vacuumSwitch: false; } }
+
+    story StorePart at 8:00 {
+      Anna -> PartPlanned(part: P7, weight: 12) -> Warehouse
+      new Part P7 by Warehouse from PartPlanned { weight; }
+      Olaf does put(O7, Conveyor1)
+      Camera1 -> PartArrived(part: P7) -> Warehouse
+      change P7 by Warehouse from PartArrived { at: Conveyor1; }
+      Warehouse -> Pick(at: P7.at, weight: P7.weight) -> Arm1
+      Arm1 does Picking
+      Arm1 -> Holding -> Warehouse
+      Warehouse -> Place(at: R2S4) -> Arm1
+      Arm1 does Placing
+      Arm1 -> Idle -> Warehouse
+      change P7 by Warehouse { at: R2S4; }
+    }
+
+    story PipeCracks at 8:00 + 10s {
+      Arm1 does pipeCracks
+    }
+  }
+}

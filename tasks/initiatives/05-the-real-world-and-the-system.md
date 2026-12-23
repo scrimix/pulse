@@ -149,17 +149,18 @@ device RobotArm {
 
 </details>
 
-### ⬜ 5.9 Faults: what can go wrong with a device
-A device declares what can go wrong with it and what that does, and the scenario says when. A fault can come in any state, and cuts off what the device was doing.
+### 👀 5.9 Faults: what can go wrong with a device
+A device declares what can go wrong with it and what physically happens, the scenario says when, in any state, and an `on` for it is the sensor that triggers; without one the device never finds out.
 ```
-fault suctionLost { drop (RealPart at gripper); reason = suctionLost; Aborted; }
-fault motorStop { reason = motorStop; Aborted; }
+fault pipeCracks { suction = false; let part = RealPart at gripper; if part != none then { detach part; } }
+on pipeCracks() => if vacuumSwitch then { reason = suctionLost; Aborted; }
 
-Arm1 does suctionLost      // in the scenario, 10 s into Holding: the world does it, like a person's unasked action
+Arm1 does pipeCracks       // in the scenario: the world does it, like a person's unasked action
 ```
 - Why: the designer (2026-12-23): "how can a device become aborted? right now there is only detections of this in picking. but for example, holding might fail as well … a gripper failure? but there can also be an arm failure … I don't see yet from device definition or language for that matter how would that happen". Today a failure is `action fail() { Failed; }`, which reads like something the device decides, and says nothing of what it holds.
 - Decided (the designer, 2026-12-23): the scenario says it with `does`, not as a message (`Wear -> pipeCracks -> Arm1` has no sender that exists).
-- Open: the word `fault`; what the module learns, which depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it: phantom stock again); whether going into a state stops a move under way; how it meets 5.4 (the designer: a device fails in only two ways, detected by itself or stopped by a person, and the cause is told by the world).
+- Picked by the LLM, for review: `fault` as the word; a fault goes into no state, and a device does not do its own (both errors); no `drop`, since `detach` without `into` says it; the detection first in the states (`until vacuumLost {}`), found out only at the slot; the designer: "I thought that fault is a mode just like others and it can transition into it from holding?? like on pipeCracks => Aborted". Decided (the designer, 2026-12-23): two things, "one is physical thing happening and what that entails. and another - the sensor triggered": the `fault`, and an `on` for it (`docs/design.md`, "A device's faults").
+- Open: a motor that fails mid-move; a pipe repaired; how it meets 5.4 (the designer: a device fails in only two ways, detected by itself or stopped by a person, and the cause is told by the world).
 
 <details><summary>Steps</summary>
 
@@ -168,7 +169,9 @@ Arm1 does suctionLost      // in the scenario, 10 s into Holding: the world does
 - ❌ a device that says something no story line has (the camera sees the released part and goes into PartArrived): not a problem; the designer, 2026-12-23: "by default it doesnt … we still have defined comms in stories"
 - 💤 an error signal from the PLC that stops the whole process until the error is fixed (the designer, 2026-12-23: "in real system we do get a signal from plc about an error and we stop the whole process"): later; the language can say it (a story line from the device, and the modules stop)
 - 💤 calibration after a stop (the designer: "not sure we care about this yet")
-- ⬜ cause, effect and detection apart (the designer: "world triggers obstacle for movement? wear breaks the pipes?"): the cause is the world's, in the scenario; the effect is the device's (`fault pipeCracks { suction = false; drop … }`), and does not move it into a state; the detection is in its states (`until not suction {}`), and a device without the sensor never knows
-- ⬜ on the arm cell: a device declares what can go wrong with it (`fault suctionLost { drop (RealPart at gripper); … Aborted; }`), the scenario says when (`Arm1 does suctionLost`); in any state, cutting off a move halfway; what the module learns depends on what the device can tell (a gripper with no pressure sensor stays Holding with nothing in it). Today: `action fail()`, which reads like something the device decides. To check: whether going into a state stops a move under way
+- 👀 cause, effect and detection apart (the designer: "world triggers obstacle for movement? wear breaks the pipes?"; built 2026-12-23, for review): the cause is the world's, in the scenario (`Arm1 does pipeCracks`); the effect is the device's `fault`, which only changes values and lets the part fall; the detection is the sensor that triggers, `on pipeCracks()`, which stops a move at once
+- 👀 on the arm cell (built 2026-12-23, for review): `the-pipe-cracks.pulse`, the pipe cracks while the arm carries the part. `ArmFindsOut`: the switch stops it where it is, over the part, and Olaf takes the part out. `NobodyFindsOut`, an arm without the switch: it opens an empty gripper over the slot (the Detach rule says so), and the warehouse writes the part onto R2S4 while it lies on the floor: phantom stock, whose drift waits for the record's `replica of` (5.7)
+- ⬜ the furniture line's `action fail() { Failed; }` as a fault, with an `on` for it, when the line moves to objects (5.7)
+- ⬜ a motor that fails mid-move: the move stops where it has got to whether the drive's fault signal is heard or not, which today only going into a state does
 
 </details>

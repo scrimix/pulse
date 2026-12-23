@@ -207,3 +207,38 @@ test('a stopped arm puts the part down where a person says, and stays stopped un
   expect(lies(r, 'O7', 13)).toBe('Conveyor1');
   expect(lies(r, 'O7', 16)).toBe('none');
 });
+
+const cracks = (scenario: string, patch?: (source: string) => string) => runModel('arm-cell/scenarios/the-pipe-cracks.pulse', scenario, patch);
+
+test('a fault comes when the scenario says, in any state: the part falls where the gripper is, and the device finds out with its on', () => {
+  const r = cracks('ArmFindsOut');
+  expect(errors(r)).toEqual([]);
+  expect(said(r)).toEqual([]);
+  expect(r.stuck).toEqual([]);
+  expect(r.violations).toEqual([]);
+  expect(r.events.find((e) => e.label.startsWith('Arm1 does pipeCracks'))!.label).toBe('Arm1 does pipeCracks · O7 falls at (80, 26.667), in no node · Arm1 is Aborted');
+  // The switch stops it at once, mid-move, over the part.
+  expect(at(r, 'Arm1', 'mode', picked(r) + 8.5)).toBe('Aborted');
+  expect(at(r, 'Arm1', 'reason', picked(r) + 8.5)).toBe('suctionLost');
+  expect(show(positionOf(r, 'Arm1.gripper', picked(r) + 8.5))).toBe('(80, 26.667)');
+  expect(show(r.views.at(-1)!.state.get('P7')!.fields.at)).toBe('none');
+});
+
+test('an arm without the vacuum switch does not find out: it puts nothing down, and the warehouse writes the part onto the slot', () => {
+  const r = cracks('NobodyFindsOut');
+  expect(errors(r)).toEqual([]);
+  expect(r.stuck).toEqual([]);
+  expect(r.violations.map((v) => [v.constraint, v.detail])).toEqual([['Detach', 'Arm1 puts down RealPart at gripper, which is none']]);
+  expect(at(r, 'Arm1', 'mode', r.until)).toBe('Idle');
+  expect(show(r.views.at(-1)!.state.get('P7')!.fields.at)).toBe('R2S4');
+  expect(at(r, 'O7', 'location', r.until)).toBe('(80, 26.667)');
+});
+
+test('a fault is not done by the device, and does not move it into a state', () => {
+  const called = cracks('ArmFindsOut', (s) => s.replace('in GoingHome {', 'in GoingHome {\n        pipeCracks();'));
+  expect(errors(called)).toEqual(['pipeCracks is a fault of RobotArm: it is not done by RobotArm, and comes when a scenario says (… does pipeCracks)']);
+  const goes = cracks('ArmFindsOut', (s) => s.replace('suction = false;', 'suction = false;\n        Aborted;'));
+  expect(errors(goes)).toEqual(['Aborted: a fault does not move RobotArm into a state; it changes what there is, and the device finds out with an on (on pipeCracks() => Aborted;)']);
+  const onAction = cracks('ArmFindsOut', (s) => s.replace('on pipeCracks() =>', 'on takeOut(part) =>'));
+  expect(errors(onAction)).toContain('takeOut is not a message');
+});

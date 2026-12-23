@@ -94,7 +94,7 @@ export interface FieldDecl { name: string; type: TypeRef; state: boolean; /** `s
 /** A node a device brings with it (a belt's entry and end, the chariot deck); its point follows the device. */
 export interface DeviceNodeDecl { name: string; at?: Expr; along?: Expr }
 /** `action run(target: MW) { … }`: steps with a name, that a state or an `on` does (`run(setpoint);`), or a story (`Olaf does takeAway(R2S1)`). */
-export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[] }
+export interface ActionDecl { name: string; params: { name: string; type: TypeRef }[]; body: Step[]; /** `fault pipeCracks { … }`: what goes wrong with the device, when the scenario says (`Arm1 does pipeCracks`); it changes what there is, and the device finds out with `on pipeCracks() => …`, or never does. */ fault?: boolean }
 /** `on Place(at) => Placing(at);`: what a device does with a message told to it; its fields are bound by position. Outside a state it holds in every state that has none for that message. */
 export interface Handler { message: string; params: string[]; body: Step[]; src: string; at: SourceLocation }
 /** Data a module writes or reads: a kind of thing, or one field of it. */

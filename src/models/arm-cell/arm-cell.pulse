@@ -57,7 +57,7 @@ system ArmCell {
   knowledge Arms {
     knows: Storing;
 
-    enum Reason { nothingThere, tooHeavy, stopped }
+    enum Reason { nothingThere, tooHeavy, stopped, suctionLost }
 
     // Told to the arm.
     message Pick { at: id Spot; weight: kg; }
@@ -82,7 +82,21 @@ system ArmCell {
       stroke: Duration;
       // The end that moves, and holds a part.
       element gripper;
+      // Whether a switch on its pipe tells it that the suction is gone.
+      vacuumSwitch: Bool;
+      // The gripper holds a part by suction, through a pipe.
+      state suction: Bool = true;
       state reason: Reason? = none;
+
+      // The pipe cracks: the suction goes, and the part falls where the gripper is.
+      fault pipeCracks {
+        suction = false;
+        let part = RealPart at gripper;
+        if part != none then { detach part; }
+      }
+
+      // Its vacuum switch, if it has one, stops it at once.
+      on pipeCracks() => if vacuumSwitch then { reason = suctionLost; Aborted; }
 
       // Stopped by a person, in any state: it stays where it is, with what it holds.
       on Stop() => { reason = stopped; Aborted; }

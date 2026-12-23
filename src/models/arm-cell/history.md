@@ -51,3 +51,13 @@ The designer: the arm has no idea it holds a `Part`, and knows nothing of its si
 **Questions this run asks:** what happens to the record of a removed part: is the part planned again?
 
 The camera sees the released part on Conveyor1 and goes into PartArrived, which no story line says, so the warehouse hears nothing; the designer: so it is in the real cell too. **Not modelled yet:** the PLC's error signal, on which the whole process stops until the error is fixed.
+
+**Added (2026-12-23): the pipe cracks.** The designer: "holding might fail as well … the pipes that suck air crack". The cause, the effect and the detection are apart (`the-pipe-cracks.pulse`): the scenario says when the pipe cracks (`Arm1 does pipeCracks`), the arm declares what that does (`fault pipeCracks`: the suction goes, and the part falls where the gripper is), and its vacuum switch is an `on pipeCracks()`. The pipe cracks while the arm carries the part to the slot. With the switch the arm stops where it is, over the part, and Olaf picks the part up and takes it out. Without it the arm opens an empty gripper over the slot, which the run reports, and the warehouse writes that the part is on R2S4: phantom stock.
+
+The LLM first put the detection in the arm's states (`until vacuumLost {}`), so the arm found out only between its moves, at the slot. The designer: "I thought that fault is a mode just like others and it can transition into it from holding?? like on pipeCracks => Aborted". Agreed as two things: the fault is what physically happens, and the `on` is the sensor that triggers.
+
+**Assumed, for the designer to check:** the switch stops the arm at once, in any state, also in Idle with nothing in the gripper; the warehouse hears nothing of it, as of a stop; the pipe is not repaired in the run.
+
+**Questions this run asks:** does the cell's arm have a vacuum switch? Who finds the part on the floor, when the arm does not?
+
+**Not modelled yet:** a motor that fails mid-move; the vacuum switch telling the arm that a pick took nothing (it is told by the world today, `RealPart at spot`); the drift of the warehouse's record from the part, which needs the record's `replica of` it.

@@ -655,6 +655,13 @@ export function moduleItems(model: Model, module: string): string[] {
 
 function check(model: Model): void {
   const report = (kind: Problem['kind'], subject: string, detail: string) => model.problems.push({ kind, subject, detail });
+  // `Arm1 does pipeCracks`: one of its actions without values, which the parser cannot tell from a state.
+  model.scenario = { ...model.scenario, stories: model.scenario.stories.map((story) => ({ ...story, lines: story.lines.map((line) => {
+    if (line.l !== 'does') return line;
+    const kind = model.kinds.get(partyOf(model, line.device));
+    if (kind?.tag !== 'device' || kind.states.has(line.state) || !kind.actions.has(line.state)) return line;
+    return { l: 'message' as const, from: line.device, message: line.state, values: [], given: [], to: [], src: line.src, at: line.at, does: true as const };
+  }) })) };
   for (const module of model.modules.values()) for (const [verb, items] of [['writes', module.writes], ['reads', module.reads]] as const) for (const item of items) {
     const [kind, field] = item.split('.');
     if (!model.kinds.has(kind)) report('error', module.name, `${verb} ${item}, which is not described`);
@@ -742,6 +749,8 @@ function checkStates(model: Model, report: (kind: Problem['kind'], subject: stri
     const calls = (subject: string, name: string, args: number) => {
       const action = kind.actions.get(name);
       if (!action) report('error', subject, `${kind.name} has no action ${name}${kind.actions.size ? `; it has ${[...kind.actions.keys()].join(', ')}` : ''}`);
+      // A fault is not something the device does: it comes when the scenario says.
+      else if (action.fault) report('error', subject, `${name} is a fault of ${kind.name}: it is not done by ${kind.name}, and comes when a scenario says (… does ${name})`);
       else if (args !== action.params.length) report('error', subject, `${name} takes ${action.params.map((p) => p.name).join(', ') || 'nothing'}; given ${args}`);
     };
     // An until's steps are done in each dt: they only change values, also in the actions they call.
@@ -772,6 +781,10 @@ function checkStates(model: Model, report: (kind: Problem['kind'], subject: stri
       if (written) report('error', subject(written), `${written.src}: a step that names a state goes into it (${names[0]};)`);
     };
     for (const action of kind.actions.values()) check((step) => `${kind.name}.${action.name}: ${step.src}`, action.body);
+    // What goes wrong changes values; the device finds out with an `on`, or never does.
+    for (const action of kind.actions.values()) if (action.fault) for (const step of steps(action.body)) {
+      if (step.s === 'go') report('error', `${kind.name}.${action.name}: ${step.src}`, `${step.src}: a fault does not move ${kind.name} into a state; it changes what there is, and the device finds out with an on (on ${action.name}() => ${step.state};)`);
+    }
     // A name given to a value must not hide one of the device's own fields.
     const hides = (subject: string, params: { name: string }[]) => {
       for (const p of params) if (kind.fields.some((f) => f.name === p.name)) report('error', subject, `${p.name} is ${kind.name}'s own field: give the value another name`);
@@ -793,7 +806,9 @@ function checkStates(model: Model, report: (kind: Problem['kind'], subject: stri
     for (const handler of [...kind.handlers.values(), ...[...kind.states.values()].flatMap((state) => state.handlers)]) {
       const subject = `${kind.name}: ${handler.src}`;
       const message = model.messages.get(handler.message);
-      if (!message || message.actor) report('error', subject, `${handler.message} is not a message`);
+      // `on pipeCracks()`: how the device finds out that one of its faults came.
+      const fault = message?.actor === kind.name && kind.actions.get(handler.message)?.fault;
+      if (!message || (message.actor && !fault)) report('error', subject, `${handler.message} is not a message${message?.actor === kind.name ? ` but an action of ${kind.name}; only a fault is found out with on` : ''}`);
       else if (handler.params.length !== message.fields.length) report('error', subject, `${handler.message} carries ${message.fields.map((f) => f.name).join(', ') || 'nothing'}; named ${handler.params.length}`);
       check(() => subject, handler.body);
     }
