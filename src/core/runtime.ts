@@ -897,8 +897,7 @@ class Runtime {
    * needs no copy: what it said of it before does not stand in for how it is now.
    */
   private heardCopy(name: string, heard: Map<string, Value>, party = this.speaker): Copy | undefined {
-    const thing = this.state.get(name);
-    const owner = this.makers.get(name) ?? (thing && this.model.kinds.get(thing.kind)!.fields.map((f) => this.ownerOf(thing.kind, f.name, name)).find(Boolean));
+    const owner = this.keeperOf(name);
     if (owner !== undefined && owner === this.speaker) return undefined;
     for (const said of [...heard.values()].reverse()) if (isObject(said) && !isRef(said)) {
       for (const value of Object.values(said)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && item.ref === name) return item;
@@ -906,6 +905,12 @@ class Runtime {
     const kept = party === undefined ? undefined : this.kept.get(party)?.get(name);
     if (kept && !this.keptUsed.includes(kept)) this.keptUsed.push(kept);
     return kept;
+  }
+
+  /** Who made it, or else who writes it. */
+  private keeperOf(name: string): string | undefined {
+    const thing = this.state.get(name);
+    return this.makers.get(name) ?? (thing && this.model.kinds.get(thing.kind)!.fields.map((f) => this.ownerOf(thing.kind, f.name, name)).find(Boolean));
   }
 
   /** The line is worked out: the copies it used from before are compared with what they are copies of. */
@@ -1206,6 +1211,13 @@ class Runtime {
       if (!alone) for (const receiver of to) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item)) {
         if (!this.kept.has(receiver)) this.kept.set(receiver, new Map());
         this.kept.get(receiver)!.set(item.ref, item);
+      }
+      // Who copied it without being sent it has that copy from then on, also in its later stories.
+      if (!alone && ctx) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && this.fresh.has(item)) {
+        const owner = this.keeperOf(item.ref);
+        if (owner === undefined || owner === from || this.issueFor(from, this.state.get(item.ref)!.kind)) continue;
+        if (!this.kept.has(from)) this.kept.set(from, new Map());
+        this.kept.get(from)!.set(item.ref, item);
       }
       // `LampStock.availability` in the line: show what it was at that moment.
       line.values.forEach((value, k) => {

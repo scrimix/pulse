@@ -5,8 +5,8 @@ import type {
   DeviceNodeDecl, DeviceState, Handler, Scenario, ScenarioFile, StartChange, Step, Story, StoryLine, SystemFile, Transition, TypeRef,
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
-import { around, clockText, isOn, type Split, writtenTime } from './clock.ts';
-import { keyText } from './keys.ts';
+import { around, clockText, isOn, knownTime, type Split, writtenTime } from './clock.ts';
+import { keyed, keyText } from './keys.ts';
 import { seenFrom } from './files.ts';
 import { withValues } from './loops.ts';
 
@@ -868,17 +868,27 @@ class Parser {
 
   /** A thing by its key: `StoredPart[Right01]`. */
   private byKey(): { name: string; keys: Expr[] } {
-    const start = this.i;
-    this.ident();
+    const kind = this.ident();
     this.punct('[');
-    const keys = this.nested(() => this.list(() => this.expr()));
-    for (const key of keys) if (keyText(key) === undefined) this.fail(`a key is written out here, a thing, a choice, a number, a text or a time: not ${key.src}`);
+    // `q.next` in a loop is a time that is known before the run.
+    const keys = this.nested(() => this.list(() => this.expr())).map((key): Expr => {
+      const time = keyText(key) === undefined ? this.timeOf(key) : undefined;
+      return time === undefined ? key : { k: 'num', value: time, time: true, src: clockText(time) };
+    });
+    const texts = keys.map((key) => {
+      const text = keyText(key);
+      // A scene that is only looked at has no values yet.
+      if (text === undefined && !this.checking) this.fail(`a key is written out here, a thing, a choice, a number, a text or a time: not ${key.src}`);
+      return text ?? key.src;
+    });
     this.punct(']');
-    const end = this.i;
-    this.i = start;
-    const name = keyText(this.postfix())!;
-    this.i = end;
-    return { name, keys };
+    return { name: keyed(kind, texts), keys };
+  }
+
+  /** A time that is known before the run. While the system is not read yet, any split will do: enough to see what a file is about. */
+  private timeOf(e: Expr, loose = false): number | undefined {
+    const splits = this.splitsOf?.(this.plays);
+    return knownTime(e, (type) => (splits ? splits.get(type) : { every: 900, from: 0 }), loose);
   }
 
   /** The name of a thing, its own or by its key. */
@@ -1038,8 +1048,8 @@ class Parser {
       const said = this.current?.kind === 'name' && this.isP(':', 1) ? this.ident() : undefined;
       if (said !== undefined) this.punct(':');
       const from = this.i;
-      this.expr();
-      return { name: said, tokens: this.tokens.slice(from, this.i) };
+      const value = this.expr();
+      return { name: said, value, tokens: this.tokens.slice(from, this.i) };
     }));
     this.punct(')');
     this.optP(';');
@@ -1049,12 +1059,12 @@ class Parser {
     if (this.within.includes(scene)) refuse(`scene ${name} plays itself`);
     const asked = `scene ${name}(${scene.params.map((p) => p.name).join(', ')})`;
     const values = new Map<string, Token[]>();
-    given.forEach(({ name: said, tokens }, k) => {
+    given.forEach(({ name: said, value, tokens }, k) => {
       if (said === undefined && given.slice(0, k).some((g) => g.name !== undefined)) refuse('after a named value, every value is named');
       const param = said === undefined ? scene.params[k] : scene.params.find((p) => p.name === said);
       if (!param) return refuse(said === undefined ? `${asked} is given ${given.length} values` : `${asked} has no ${said}`);
       if (values.has(param.name)) refuse(`${param.name} is given twice`);
-      values.set(param.name, param.type ? this.ofType(param.type, tokens) : tokens);
+      values.set(param.name, param.type ? this.ofType(param.type, tokens, value) : tokens);
     });
     const missing = scene.params.filter((p) => !values.has(p.name)).map((p) => p.name);
     if (missing.length) refuse(`${asked} is not given ${missing.join(', ')}`);
@@ -1068,8 +1078,10 @@ class Parser {
   }
 
   /** `12:15` for a `q: Quarter` is the quarter that starts then, so that `q.end` can be said. */
-  private ofType(type: string, tokens: Token[]): Token[] {
-    if (tokens[0]?.hidden) return tokens;
+  private ofType(type: string, tokens: Token[], value: Expr): Token[] {
+    if (tokens[0]?.hidden && tokens.at(-1)?.hidden) return tokens;
+    const time = value.k === 'member' ? this.timeOf(value) : undefined;
+    if (time !== undefined) tokens = lex(clockText(time));
     const put = (kind: Token['kind'], text: string): Token => ({ kind, text, line: 0, column: 0, newlines: 0, hidden: true });
     return [put('name', type), put('punct', '('), ...tokens, put('punct', ')')];
   }
@@ -1242,7 +1254,7 @@ class Parser {
   private startsIn(type: string): string[] {
     const at = this.i;
     const range = this.expr();
-    const [from, to] = range.k === 'range' ? [writtenTime(range.from), writtenTime(range.to)] : [];
+    const [from, to] = range.k === 'range' ? [this.timeOf(range.from, true), this.timeOf(range.to, true)] : [];
     if (from === undefined || to === undefined) { this.i = at; this.fail(`say from when until when, written out: 12:00..13:00, or a list: [12:00, 12:15]`); }
     const split = this.splitsOf?.(this.plays).get(type);
     if (!split) return [clockText(from)];
@@ -1262,19 +1274,19 @@ class Parser {
     const twice = names.find((name, k) => names.indexOf(name) !== k);
     if (twice) this.fail(`${twice} is named twice`);
     this.word('in');
-    const typed = (k: number, tokens: Token[]): Token[] => {
+    const typed = (k: number, tokens: Token[], value: Expr): Token[] => {
       const { type } = said[k];
-      return type ? this.ofType(type, tokens) : tokens;
+      return type ? this.ofType(type, tokens, value) : tokens;
     };
     if (this.checking && !this.isP('[')) { this.expr(); return [{ values: new Map(), labels: [] }]; }
-    if (!several && said[0].type && !this.isP('[')) return this.startsIn(said[0].type).map((text) => ({ values: new Map([[names[0], typed(0, lex(text))]]), labels: [text] }));
+    if (!several && said[0].type && !this.isP('[')) return this.startsIn(said[0].type).map((text) => ({ values: new Map([[names[0], typed(0, lex(text), { k: 'none', src: text })]]), labels: [text] }));
     if (!this.isP('[')) this.fail(`the list is written out: for ${several ? `(${names.join(', ')})` : names[0]} in [ … ], not ${this.describe()}`);
     this.punct('[');
     if (this.isP(']')) this.fail('the list is empty: there is nothing to tell');
     const value = () => {
       const start = this.i;
-      const { src } = this.expr();
-      return { src, tokens: this.tokens.slice(start, this.i) };
+      const value = this.expr();
+      return { value, tokens: this.tokens.slice(start, this.i) };
     };
     const passes = this.nested(() => this.list(() => {
       const at = this.i;
@@ -1285,7 +1297,7 @@ class Parser {
         this.i = at;
         this.fail(`give a value for each of ${names.join(', ')}: this has ${given.length}`);
       }
-      return { values: new Map(names.map((name, k) => [name, typed(k, given[k].tokens)])), labels: given.map((g) => g.src) };
+      return { values: new Map(names.map((name, k) => [name, typed(k, given[k].tokens, given[k].value)])), labels: given.map((g) => g.value.src) };
     }));
     this.punct(']');
     return passes;

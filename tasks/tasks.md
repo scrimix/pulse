@@ -15,6 +15,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - ✅ 0.6.0 on `main`, so that `claude plugin marketplace update pulse` finds it
 - 🔨 tried in another project; what it asks for goes on the board
 - ✅ 0.6.1, its first two bug reports: a 0 that is multiplied keeps its unit (an empty `sum` of MW times 15min is 0 MWh), and `receives` and `sends` of a module for each count what `Monitor[North]` plays
+- ✅ 0.6.2, three more: a loop inside a loop over quarters (`for r: Quarter in q..q + 30min`), use after change across two stories for who copied a thing without being sent it, and `q.next` as a key
 - ⬜ the designer's review
 
 </details>

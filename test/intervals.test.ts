@@ -28,8 +28,8 @@ const system = (more = '') => `system Grid {
   module Planner { knows: Balancing; writes: Command, Fulfilment, Note; }
   module Site { knows: Balancing; }
 }`;
-const play = (body: string, more?: string) => {
-  const scenario = `scenarios for "x.pulse" { scenario S { run until 2d; Battery North; ${body} } }`;
+const play = (body: string, more?: string, scene = '') => {
+  const scenario = `scenarios for "x.pulse" { ${scene} scenario S { run until 2d; Battery North; ${body} } }`;
   const run = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system(more), 's.pulse': scenario } }));
   const state = run.views.at(-1)!.state;
   return { run, at: (name: string) => base(state.get(name)?.fields), names: [...state.keys()], errors: run.model.problems.map((p) => p.detail), odd: run.knowledgeViolations.flatMap((v) => v.problems), said: run.events.filter((e) => e.kind === 'message').map((e) => `${clockText(e.time)} ${e.label}`) };
@@ -122,6 +122,35 @@ describe('a loop through a range', () => {
       story A at 0:00 { for (q: Quarter, power) in [(12:00, 2), (12:15, 3)] { new Command[North, q] by Planner { power: power; } Planner -> Follow(Command[North, q]) -> Site } }`);
     expect(r.errors).toEqual([]);
     expect(r.names.filter((n) => n.startsWith('Command'))).toEqual(['Command[North, 1d + 17:00]', 'Command[North, 1d + 17:15]', 'Command[North, 12:00]', 'Command[North, 12:15]']);
+  });
+
+  const made = (lines: string, scene = '') => play(`story A at 0:00 { ${lines} }`, undefined, scene);
+  const commands = (r: ReturnType<typeof play>) => r.names.filter((n) => n.startsWith('Command'));
+
+  test('from the quarter of the loop around it, by itself or by its start and end', () => {
+    for (const range of ['q..q + 30min', 'q.start..q.start + 30min', 'q..q.next.end']) {
+      const r = made(`for q: Quarter in 12:00..12:15 { for r: Quarter in ${range} { new Command[North, r] by Planner { power: 1; } } }`);
+      expect([r.errors, commands(r)]).toEqual([[], ['Command[North, 12:00]', 'Command[North, 12:15]']]);
+    }
+    expect(() => made('for q: Quarter in 12:00..12:15 { for r: Quarter in q..q + 20min { } }')).toThrow('12:20 is not where a Quarter starts or ends');
+  });
+
+  test('the next quarter is a key like any other: made, sent, changed and read', () => {
+    const r = made(`for q: Quarter in 12:00..12:15 {
+      new Command[North, q.next] by Planner { power: 1; }
+      Planner -> Follow(Command[North, q.next]) -> Site
+      change Command[North, q.next] by Planner { power: 3; }
+    }`);
+    expect([r.errors, r.odd, commands(r), r.at('Command[North, 12:15]')!.power]).toEqual([[], [], ['Command[North, 12:15]'], 3]);
+    const twice = made('for q: Quarter in 12:00..12:30 { new Command[North, q] by Planner { power: 1; } new Command[North, q.next] by Planner { power: 1; } }');
+    expect(twice.odd).toEqual(['Command[North, 12:15] already exists: there is one Command per battery, quarter']);
+    expect(() => made('for q: Quarter in 12:00..12:15 { new Command[North, q.nxt] by Planner { power: 1; } }')).toThrow('not Quarter(12:00).nxt');
+  });
+
+  test('a scene and a list are given the next quarter too', () => {
+    const scene = 'scene Both(q: Quarter) { new Command[North, q] by Planner { power: 1; } new Command[North, q.next] by Planner { power: 1; } }';
+    expect(commands(made('for q: Quarter in 12:00..12:15 { play Both(q.next) }', scene))).toEqual(['Command[North, 12:15]', 'Command[North, 12:30]']);
+    expect(commands(made('for q: Quarter in 12:00..12:15 { for r: Quarter in [q, q.next] { new Command[North, r] by Planner { power: 1; } } }'))).toEqual(['Command[North, 12:00]', 'Command[North, 12:15]']);
   });
 
   test('says what is wrong', () => {

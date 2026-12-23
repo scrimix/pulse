@@ -1,7 +1,8 @@
 // The examples beyond the furniture line, told in stories: a battery that trades (a continuous quantity), a family
 // doctor and an online shop. Each test pins the finding its scenario is there to show.
 import { describe, expect, test } from 'vitest';
-import type { Run } from '../src/core/runtime';
+import { compile } from '../src/core/compile';
+import { simulate, type Run } from '../src/core/runtime';
 import { show } from '../src/core/values';
 import { base, runModel as runFile, unsent, violated, without } from './helpers';
 
@@ -476,6 +477,26 @@ $&`)
       'Lamp { price: 95 EUR, was 80 EUR } from ChangeProduct',
       'Cara -> PlaceOrder(CaraCart, "Cara\'s home") -> Checkout',
     ]);
+  });
+
+  test('use after change does not depend on whether it is one story or two, also for who was never sent the copy', () => {
+    const system = `system X {
+      knowledge K { entity Command { power: Number; } message Pass { command: Command; } }
+      module Planner { knows: K; writes: Command; }
+      module Central { knows: K; }
+      module Site { knows: K; }
+    }`;
+    const used = (stories: string) => simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': system, 's.pulse': `scenarios for "x.pulse" { scenario A { run until 1min; ${stories} } }` } }))
+      .staleCopies.map((c) => `${c.who}: ${c.copies.map((x) => `${x.thing}.${x.field} ${x.copied} -> ${x.now}`)}`);
+    const make = 'new Command C by Planner { power: 1; }', change = 'change C by Planner { power: 2; }', pass = 'Central -> Pass(C) -> Site';
+    const old = ['Central: C.power 1 -> 2'];
+    expect(used(`story A at 1s { ${make} ${pass} ${change} ${pass} }`)).toEqual(old);
+    expect(used(`story A at 1s { ${make} ${pass} } story B at 10s { ${change} ${pass} }`)).toEqual(old);
+    // There from the start, it is the Planner's because it writes it.
+    expect(used(`Command C { power: 1; } story A at 1s { ${pass} } story B at 10s { ${change} ${pass} }`)).toEqual(old);
+    // The owner sends it as it is now.
+    const own = 'Planner -> Pass(C) -> Site';
+    expect(used(`Command C { power: 1; } story A at 1s { ${own} } story B at 10s { ${change} ${own} }`)).toEqual([]);
   });
 
   test('whether a cart is worked on does not depend on what else happens in the scenario', () => {

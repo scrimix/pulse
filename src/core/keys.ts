@@ -2,8 +2,8 @@
 // the name it is. After this, a story, the makers and the copies treat it like any other name; formulas look it up.
 
 import type { Expr, Instance, TypeRef } from '../language/ast.ts';
-import { keysIn, keyText } from '../language/keys.ts';
-import { isOn, writtenTime } from '../language/clock.ts';
+import { keyed, keysIn, keyText } from '../language/keys.ts';
+import { clockText, isOn, knownTime, writtenTime } from '../language/clock.ts';
 import { fieldType, isSubtype, lineOf, splitNamed, type Kind, type Model } from './model.ts';
 
 /** The number, text, choice, time or thing that a field of this type holds, through its aliases. */
@@ -88,7 +88,10 @@ export function placeKeys(model: Model, report: (subject: string, detail: string
       const kind = e.target.name;
       const keys = keysIn(e.index);
       keys.forEach((key) => settle(key, where));
-      const name = keyText(e);
+      // `Command[q.next]` in a loop, where it is there; where it isn't, it reads as none.
+      const known = keys.map((key) => { const time = keyText(key) === undefined ? knownTime(key, (type) => splitNamed(model, type)) : undefined; return time === undefined ? keyText(key) : clockText(time); });
+      const later = keyText(e) === undefined && known.every((key) => key !== undefined) ? keyed(kind, known as string[]) : undefined;
+      const name = later !== undefined && made.has(later) ? later : keyText(e);
       if (!fits(where, kind, keys) || name === undefined) return;
       if (!made.has(name)) report(where, `${name} never comes into being`);
       Object.assign(e, { k: 'name', name, target: undefined, index: undefined });

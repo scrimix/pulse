@@ -42,3 +42,35 @@ export function writtenTime(e: Expr): number | undefined {
   return e.op === '+' ? a + b : e.op === '-' ? a - b : undefined;
 }
 const times = (a: number, b: number | undefined) => (b === undefined ? undefined : a * b);
+
+/**
+ * A time that follows from what is written: `Quarter(12:00).next` starts at 12:15, which is what a loop's `q.next` reads as.
+ * `loose`: a quarter by itself counts as its start (`q..q + 30min`), as it is written. Undefined where it depends on the run.
+ */
+export function knownTime(e: Expr, splitOf: (type: string) => Split | undefined, loose = false): number | undefined {
+  const part = (x: Expr): number | [number, number] | undefined => {
+    const time = writtenTime(x);
+    if (time !== undefined) return time;
+    if (x.k === 'call' && x.args.length === 1) {
+      const split = splitOf(x.fn);
+      const at = split && whole(x.args[0]);
+      return split && at !== undefined ? around(split, at) : undefined;
+    }
+    if (x.k === 'member') {
+      const of = part(x.target);
+      if (!Array.isArray(of)) return undefined;
+      const [start, end] = of;
+      const parts: Record<string, number | [number, number]> = { start, end, length: end - start, previous: [start - (end - start), start], next: [end, end + (end - start)] };
+      return Object.hasOwn(parts, x.field) ? parts[x.field] : undefined;
+    }
+    if (x.k !== 'binary' || (x.op !== '+' && x.op !== '-')) return undefined;
+    const [a, b] = [whole(x.left), whole(x.right)];
+    return a === undefined || b === undefined ? undefined : x.op === '+' ? a + b : a - b;
+  };
+  const whole = (x: Expr): number | undefined => {
+    const value = part(x);
+    return Array.isArray(value) ? (loose ? value[0] : undefined) : value;
+  };
+  const value = part(e);
+  return Array.isArray(value) ? value[0] : value;
+}
