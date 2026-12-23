@@ -69,7 +69,7 @@ export function knowledgeTable(run: Run): string {
   // How much a module has to deal with, to compare the columns at a glance.
   const topics = [...model.domains.keys()];
   const load = (m: (typeof modules)[number]) => {
-    const known = topics.filter((name) => m.knows.includes(name)).length;
+    const known = topics.filter((name) => m.knows.includes(name) || model.domains.get(name)?.of === m.name).length;
     const here = new Set([...m.sends, ...m.receives]);
     const all = new Set([...here, ...m.declared.sends, ...m.declared.receives]);
     return `<div class="load">${topics.map((_, i) => `<i${i < known ? ' class="on"' : ''}></i>`).join('')}</div>`
@@ -77,7 +77,8 @@ export function knowledgeTable(run: Run): string {
   };
 
   const rows = [...model.domains.values()].map((topic) => {
-    const knows = (module: (typeof modules)[number]) => module.knows.includes(topic.name);
+    // A module knows its own things.
+    const knows = (module: (typeof modules)[number]) => module.knows.includes(topic.name) || topic.of === module.name;
     const head = modules.map((m) => {
       const reasons = [...(why.get(m.name)!.get(topic.name) ?? [])];
       if (!knows(m) && !reasons.length) return '<td></td>';

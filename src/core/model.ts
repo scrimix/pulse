@@ -46,7 +46,7 @@ export interface Kind {
 export interface DataItem { name: string; owner: string; fact: Fact }
 
 /** A part of the domain to understand: its kinds, types and messages. */
-export interface DomainDef { name: string; doc: string; /** The other parts it rests on, as in a module. */ knows: string[]; names: Set<string>; messages: Set<string> }
+export interface DomainDef { name: string; doc: string; /** The other parts it rests on, as in a module. */ knows: string[]; names: Set<string>; messages: Set<string>; /** A module's own things, known by that module only. */ of?: string }
 
 export interface ModuleDef {
   name: string;
@@ -163,7 +163,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
   };
   for (const decl of system.decls) if (decl.d === 'domain') {
     const names = (of: string[]) => new Set(decl.body.filter((inner) => of.includes(inner.d)).map((inner) => inner.name));
-    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, names: names(['entity', 'device', 'node', 'type', 'enum']), messages: names(['message']) });
+    model.domains.set(decl.name, { name: decl.name, doc: decl.doc, knows: decl.knows, names: names(['entity', 'device', 'node', 'type', 'enum']), messages: names(['message']), ...(decl.of ? { of: decl.of } : {}) });
   }
   for (const decl of system.decls.flatMap((d) => (d.d === 'domain' ? d.body : [d]))) {
     switch (decl.d) {
@@ -390,10 +390,12 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
   };
   const device = model.modules.has(module) ? undefined : model.kinds.get(module);
   const def = device ? { knows: device.knows ?? [], sends: [], receives: [], declared: { sends: [], receives: [] }, writes: [], mayRead: [] } : model.modules.get(module)!;
+  // A module knows its own things.
+  const knows = (domain: string) => def.knows.includes(domain) || model.domains.get(domain)?.of === module;
   const names = (type: TypeRef, own: string | undefined, why: string) => {
     const kind = idOf(type);
     const domain = kind && domainOf(model, kind, 'names');
-    if (domain && domain !== own && !def.knows.includes(domain)) because(`id ${kind}`, why);
+    if (domain && domain !== own && !knows(domain)) because(`id ${kind}`, why);
   };
   // A device: what it is told and says (its `on`s, the states it says, the lines of the stories), and the types of its values.
   const heard = new Set<string>();
@@ -433,7 +435,7 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
   // One field can be known without the rest of its domain: `knows: Order.total`.
   const field = (name: string, why: string) => {
     const domain = domainOf(model, name.split('.')[0], 'names');
-    because(domain && name.includes('.') && !def.knows.includes(domain) ? name : domain, why);
+    because(domain && name.includes('.') && !knows(domain) ? name : domain, why);
   };
   for (const [from, to] of makes(model, module)) field(from, `makes ${to} from ${from}`);
   for (const [verb, items] of [['writes', def.writes], ['reads', def.mayRead]] as const) for (const item of items) {
@@ -445,7 +447,26 @@ export function mustKnow(model: Model, module: string): Map<string, Set<string>>
     else because(own, `${verb} ${item}`);
     for (const field of model.kinds.get(fact.kind)?.fields ?? []) if (!fact.field || fact.field === field.name) names(field.type, own, `${verb} ${fact.kind}.${field.name}`);
   }
+  for (const domain of [...needed.keys()]) if (model.domains.get(domain)?.of === module) needed.delete(domain);
   return needed;
+}
+
+/**
+ * What a party has to know that it says it does not: a `must-know`; or, of what is another module's own, a border to
+ * judge (`indirect`), since nobody else can know it: share it in knowledge, or send less.
+ */
+function reportMustKnow(model: Model, party: string, knows: string[]): void {
+  for (const name of knows) {
+    const of = model.domains.get(name)?.of;
+    if (!isKnowable(model, name)) model.problems.push({ kind: 'error', subject: party, detail: `knows ${name}, which is not described` });
+    else if (of && of !== party) model.problems.push({ kind: 'error', subject: party, detail: `knows ${name}, which is ${of}'s own: others know its things by id (${[...model.domains.get(name)!.names].map((n) => `id ${n}`).join(', ')}), or it is shared in knowledge` });
+  }
+  for (const [domain, why] of mustKnow(model, party)) {
+    if (knows.includes(domain)) continue;
+    const of = model.domains.get(domain)?.of;
+    if (of) model.problems.push({ kind: 'indirect', subject: party, detail: `uses what is ${of}'s own: ${[...why].join(', ')}` });
+    else model.problems.push({ kind: 'must-know', subject: party, detail: `must know ${domain}: ${[...why].join(', ')}` });
+  }
 }
 
 /** Every kind that a type names only by id, also as the key or value of a map. */
@@ -1214,17 +1235,9 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
   // A device that stands in the system, beside the modules, says what it knows, and is checked alike.
   for (const kind of model.kinds.values()) if (kind.tag === 'device' && kind.knows && domainOf(model, kind.name, 'names')) report(kind.name, `knows what it knows, and is in knowledge ${domainOf(model, kind.name, 'names')}: a device that says what it knows stands in the system, beside the modules`);
   for (const kind of model.kinds.values()) if (kind.tag === 'device' && !domainOf(model, kind.name, 'names')) {
-    for (const name of kind.knows ?? []) if (!isKnowable(model, name)) report(kind.name, `knows ${name}, which is not described`);
-    for (const [domain, why] of mustKnow(model, kind.name)) {
-      if (!(kind.knows ?? []).includes(domain)) model.problems.push({ kind: 'must-know', subject: kind.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
-    }
+    reportMustKnow(model, kind.name, kind.knows ?? []);
   }
-  for (const module of model.modules.values()) {
-    for (const name of module.knows) if (!isKnowable(model, name)) report(module.name, `knows ${name}, which is not described`);
-    for (const [domain, why] of mustKnow(model, module.name)) {
-      if (!module.knows.includes(domain)) model.problems.push({ kind: 'must-know', subject: module.name, detail: `must know ${domain}: ${[...why].join(', ')}` });
-    }
-  }
+  for (const module of model.modules.values()) reportMustKnow(model, module.name, module.knows);
   // A message moves a status, so the status's owner must send or hear it.
   const keeps = (kind: string, field: string, message: string) => {
     const def = model.messages.get(message);

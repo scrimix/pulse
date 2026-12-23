@@ -103,9 +103,12 @@ export function checkBoundaries(model: Model, system: SystemFile): void {
     for (const name of block.knows) {
       if (!isKnowable(model, name)) model.problems.push({ kind: 'error', subject: block.name, detail: `knows ${name}, which is not described` });
       else if (name === block.name) model.problems.push({ kind: 'error', subject: block.name, detail: 'says that it knows itself' });
+      else if (model.domains.get(name)?.of) model.problems.push({ kind: 'error', subject: block.name, detail: `knows ${name}, which is ${name}'s own: knowledge speaks of its things by id, or they are shared in knowledge` });
     }
+    // A module's own things are known by the module only.
     for (const [what, where] of unsaid(model, block)) {
-      model.problems.push({ kind: 'indirect', subject: block.name, detail: `does not know ${what}, but uses it: ${[...where].join(', ')}` });
+      const of = model.domains.get(what)?.of;
+      model.problems.push({ kind: 'indirect', subject: block.name, detail: of ? `uses what is ${of}'s own: ${[...where].join(', ')}` : `does not know ${what}, but uses it: ${[...where].join(', ')}` });
     }
   }
 }

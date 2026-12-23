@@ -223,7 +223,12 @@ class Parser {
     const name = this.ident();
     this.punct('{');
     const decls: Decl[] = [];
-    while (!this.isP('}')) decls.push(this.decl());
+    while (!this.isP('}')) {
+      const decl = this.decl();
+      decls.push(decl);
+      // A module's own things are a block of their own, known by the module only.
+      if (decl.d === 'module' && decl.own?.length) decls.push({ name: decl.name, doc: '', at: decl.at, d: 'domain', knows: decl.knows, body: decl.own, of: decl.name });
+    }
     this.punct('}');
     this.end();
     return { name, decls };
@@ -302,14 +307,21 @@ class Parser {
         if (per && per.length !== 1) this.fail(`a module is one for each of one kind of thing: module ${name}[${per[0].name}: ${per[0].type.t === 'id' ? `id ${per[0].type.of}` : '…'}]`);
         if (per && per[0].type.t !== 'id') this.fail(`a module is one for each thing of a kind: module ${name}[${per[0].name}: id …]`);
         const module = { knows: [] as string[], writes: [] as string[], reads: [] as string[], receives: [] as string[], sends: [] as string[], ...(per ? { per: per[0] } : {}) };
+        const own: Decl[] = [];
         this.entries({
           knows: () => { module.knows = this.known(); },
           writes: () => { module.writes = this.list(() => this.fact().src); },
           reads: () => { this.fail('a module does not read what is not its own: it asks the owner in a message, or is sent a copy'); },
           receives: () => { module.receives = this.names(); },
           sends: () => { module.sends = this.names(); },
-        }, 'module');
-        return { ...base, d: 'module', ...module };
+        }, 'module', () => {
+          // `entity Plan { … }`: its own; a message is said between parties, and is in knowledge.
+          if (this.isW('message') && this.peek()?.kind === 'name') this.fail(`a message is said between parties: declare it in the knowledge both know`);
+          if (!['entity', 'type', 'enum', 'lifecycle'].some((word) => this.isW(word)) || this.peek()?.kind !== 'name') return false;
+          own.push(this.decl());
+          return true;
+        });
+        return { ...base, d: 'module', ...module, ...(own.length ? { own } : {}) };
       }
       case 'issue': {
         const issue = { by: [] as string[], reads: [] as string[] };
@@ -377,9 +389,10 @@ class Parser {
   }
 
   /** `behaviour`: what it is, if it is one that has none. */
-  private entries(handlers: Record<string, () => void>, behaviour?: string): void {
+  private entries(handlers: Record<string, () => void>, behaviour?: string, other?: () => boolean): void {
     this.punct('{');
     while (!this.isP('}')) {
+      if (other?.()) continue;
       const key = this.ident();
       const handler = handlers[key];
       if (!handler && behaviour && ['on', 'every', 'let', 'if', 'action', 'when'].includes(key)) { this.i--; this.fail(`a ${behaviour} has no behaviour (\`${key}\`): what it decides is played by the stories, and only a device runs by itself`); }

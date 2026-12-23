@@ -7,10 +7,15 @@ system ArmCell {
   // A part on the floor; the QR code on its label names its record.
   object RealPart { code: id Part; weight: kg; }
 
-  // Parts, and the places where one can lie.
-  knowledge Storing {
-    // The warehouse's name for an area of the floor: a conveyor section, a rack slot.
+  // The names for areas of the floor: a conveyor section, a rack slot.
+  knowledge Floor {
     node Spot;
+  }
+
+  // The parts that go through the cell.
+  knowledge Parts {
+    knows: id Spot;
+
     // The warehouse's record of a part.
     entity Part { weight: kg; at: id Spot?; }
 
@@ -34,7 +39,7 @@ system ArmCell {
 
   // What it takes to work with an arm: what you tell it, and what it tells you.
   knowledge Arms {
-    knows: Storing;
+    knows: Floor;
 
     enum Reason { nothingThere, tooHeavy, stopped, suctionLost }
 
@@ -79,7 +84,7 @@ system ArmCell {
 
   // A robot arm with a suction gripper.
   device RobotArm {
-    knows: Storing, Arms;
+    knows: Floor, Arms;
     // How far from its base the gripper gets.
     reach: cm;
     // The heaviest part its motors can lift.
@@ -158,14 +163,14 @@ system ArmCell {
 
   // Somebody who works in the cell.
   device Operator {
-    knows: Storing, Arms;
+    knows: Floor, Parts, Arms;
     action put(part: RealPart, at: Spot) { part.location = point(at); }
     // Out of the cell, to the stash.
     action takeOut(part: RealPart) { part.location = none; }
   }
 
   // Decides which part goes where.
-  module Warehouse { knows: Storing, Planning, Cameras, Arms; writes: Part; }
+  module Warehouse { knows: Floor, Parts, Planning, Cameras, Arms; writes: Part; }
 
   // An arm is sent no further than its gripper gets.
   constraint WithinReach {

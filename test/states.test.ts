@@ -244,11 +244,23 @@ test('a fault is not done by the device, and does not move it into a state', () 
 });
 
 test('a device that stands in the system says what it knows, and is checked like a module', () => {
-  const knows = (patch?: (s: string) => string) => arm('PartIsStored', patch).model.problems.filter((p) => p.kind === 'must-know' || p.kind === 'error').map((p) => `${p.subject}: ${p.detail}`);
+  const knows = (patch?: (s: string) => string) => arm('PartIsStored', patch).model.problems.filter((p) => ['must-know', 'error', 'indirect'].includes(p.kind)).map((p) => `${p.subject}: ${p.detail}`);
   expect(knows()).toEqual([]);
   // The camera knows parts only by their codes.
   expect(knows((s) => s.replace('knows: Cameras, id Part, id Spot;', 'knows: Cameras, id Spot;'))).toEqual(['QrCamera: must know id Part: QrCamera.part, PartArrived, Cameras speaks of it (PartArrived)']);
-  expect(knows((s) => s.replace('    knows: Storing, Arms;\n    // How far', '    knows: Arms;\n    // How far'))).toEqual(['RobotArm: must know Storing: in Picking(spot), in Placing(spot), in Releasing(spot)', 'RobotArm: must know id Spot: Pick, Place, Release, Arms speaks of it (Pick, Place, Release)']);
+  expect(knows((s) => s.replace('    knows: Floor, Arms;\n    // How far', '    knows: Arms;\n    // How far'))).toEqual(['RobotArm: must know Floor: in Picking(spot), in Placing(spot), in Releasing(spot)', 'RobotArm: must know id Spot: Pick, Place, Release, Arms speaks of it (Pick, Place, Release)']);
   // One that is still in a knowledge block is known by whoever knows the block.
-  expect(knows((s) => s.replace('    message Aborted { reason: Reason; }\n  }', '    message Aborted { reason: Reason; }\n    device Gauge { knows: Storing; }\n  }'))).toEqual(['Gauge: knows what it knows, and is in knowledge Arms: a device that says what it knows stands in the system, beside the modules']);
+  expect(knows((s) => s.replace('    message Aborted { reason: Reason; }\n  }', '    message Aborted { reason: Reason; }\n    device Gauge { knows: Floor; }\n  }'))).toEqual(['Gauge: knows what it knows, and is in knowledge Arms: a device that says what it knows stands in the system, beside the modules']);
+});
+
+test("an entity declared in a module is the module's own: others know it by id, and one that uses it whole is a border to judge", () => {
+  // A made-up record of the warehouse's, for the test.
+  const own = (s: string) => s.replace('writes: Part; }', 'writes: Part; entity Plan { slot: id Spot; } }');
+  const knows = (patch: (s: string) => string) => arm('PartIsStored', (s) => patch(own(s))).model.problems.filter((p) => ['must-know', 'error', 'indirect'].includes(p.kind)).map((p) => `${p.subject}: ${p.detail}`);
+  expect(knows((s) => s)).toEqual([]);
+  // Its id is like any id: whoever speaks of it says so.
+  expect(knows((s) => s.replace('    message Holding;\n', '    message Holding;\n    message Planned { plan: id Plan; }\n'))).toEqual(['RobotArm: must know id Plan: Arms speaks of it (Planned)', 'Operator: must know id Plan: Arms speaks of it (Planned)', 'Arms: does not know id Plan, but uses it: Planned.plan']);
+  expect(knows((s) => s.replace('    message Holding;\n', '    message Holding;\n    message Planned { plan: Plan; }\n'))).toEqual(["Arms: uses what is Warehouse's own: Planned.plan is Plan"]);
+  expect(knows((s) => s.replace('knows: Cameras, id Part, id Spot;', 'knows: Cameras, Warehouse, id Part, id Spot;'))).toEqual(["QrCamera: knows Warehouse, which is Warehouse's own: others know its things by id (id Plan), or it is shared in knowledge"]);
+  expect(() => arm('PartIsStored', (s) => s.replace('writes: Part; }', 'writes: Part; message Plan; }'))).toThrow('a message is said between parties: declare it in the knowledge both know');
 });

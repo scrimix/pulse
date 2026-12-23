@@ -114,9 +114,9 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'unit'; of?: TypeRef; count: number }
   | { d: KindTag; located?: boolean; /** `object`: physical and the world's; its place is a point or a carrier, and its node is worked out from the layout. */ object?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; /** A device's `knows: Storing, Arms;`, checked like a module's. */ knows?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
-  | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[] }
+  | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[]; /** A module's own things (`module Warehouse { entity Plan { … } }`): known by that module only. */ of?: string }
   /** `per`: `module Monitor[site: id Site]` is one for each site, `Monitor[North]`. */
-  | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[]; per?: FieldDecl }
+  | { d: 'module'; knows: string[]; writes: string[]; reads: string[]; receives: string[]; sends: string[]; per?: FieldDecl; /** Its own entities, types and lifecycles. */ own?: Decl[] }
   /** `lifecycle Order { Placed -> Accepted on Message; … }`: what the `status` of an entity goes through. */
   | { d: 'lifecycle'; transitions: Transition[] }
   | { d: 'message'; fields: FieldDecl[] }

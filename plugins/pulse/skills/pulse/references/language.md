@@ -287,7 +287,7 @@ knowledge Arms {
 }
 
 device RobotArm {
-  knows: Storing, Arms;                                  // what it has to understand, checked as a module's
+  knows: Floor, Arms;                                    // what it has to understand, checked as a module's
   reach: cm; maxLoad: kg; stroke: Duration;              // given per instance, with its `base`
   element gripper;                                       // a point of it, relative to its base; it moves
   state reason: Reason? = none;                          // `state`: changes during a run
