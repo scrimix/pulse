@@ -34,7 +34,7 @@ A value keeps its unit through the run, and a type says what a value can be: `Li
 - 👀 paths as sender and receiver (S5.12): worked out before the run; one through a field that changes is an error
 - 👀 lookups by key: leading fields, by name, ranges (S5.13); a missing minute in a range is said
 - 👀 the model: batteries at sites kept ready for the grid balancer, `TheCallOutlastsTheCharge`, against the expected run (stops at about 14:57:30 with about 0.194 MWh; about 0.706 MWh delivered against 0.8) (S5.14): `src/models/reserve`; stops at 14:56:57 with 0.194 MWh, 0.706 MWh delivered. What the LLM assumed to get there is in its `history.md`
-- ⬜ its second scenario: the frequency dips while a call runs (S5.18)
+- 💤 its second scenario: the frequency dips while a call runs (S5.18); waits for the designer's review of the first, and of what the LLM assumed in it
 
 </details>
 
