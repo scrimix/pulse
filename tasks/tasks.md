@@ -2,8 +2,8 @@
 
 How they are written: [README.md](README.md).
 
-### ⬜ 1 Release 0.5.8
-After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1.
+### 🔨 1 Release 0.5.8
+After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1. The skill's language reference has bounds, a module for each, paths and lookups, and the plugin is at 0.5.8, to be tried on a real project (2026-12-23).
 - Why: each step is reviewed before the next; the plugin is still at 0.5.7.
 - Open: the parcel-locker example in help and README got the door commands `PullOpen`, `PullTooHard`, `PushShut`, converted mechanically, wording not agreed.
 
@@ -12,7 +12,7 @@ After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1.
 - ⬜ the designer's review
 - ⬜ help, README, the skill and `AGENTS.md`: modes, transitions, the world, `List<…>` (wording agreed first) (S5.16)
 - ⬜ VS Code rebuilt (S5.17)
-- ⬜ the version
+- ✅ the version, and the four constructs of 6.2 and 6.1 in the language reference
 
 </details>
 
