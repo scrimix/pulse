@@ -2,17 +2,19 @@
 
 How they are written: [README.md](README.md).
 
-### 🔨 1 Release 0.5.8
-After the designer's review of what is done since 0.5.7: 5.1, 5.2 and 6.1. The skill's language reference has bounds, a module for each, paths, lookups and a device's states (5.6), and the plugin is at 0.5.8, to be tried on a real project (2026-12-23).
-- Why: each step is reviewed before the next; the plugin is still at 0.5.7.
-- Open: the parcel-locker example in help and README got the door commands `PullOpen`, `PullTooHard`, `PushShut`, converted mechanically, wording not agreed; it is on states now (`DoorClosed`, `Ajar`, `Open`, `BouncingBack`), also for review.
+### 🔨 1 Release 0.6.0
+A version to try in another project (the designer, 2026-12-23: "I want to test this version in another project. it might also request more changes"): states, the world, objects, elements, faults, devices outside the knowledge blocks, a module's own entities, `wait until`. The skill, the README, the help and `AGENTS.md` say how to use them; the plugin is at 0.6.0 (a major release, the designer's call), the extension at 0.7.4.
+- Why: what a real domain needs that the language cannot say comes from a real project, not from our models.
+- Open: everything 👀 in 05 and 07 stays for the designer's review, also after the release; the parcel-locker example's door states (`DoorClosed`, `Ajar`, `Open`, `BouncingBack`), wording not agreed.
 
 <details><summary>Steps</summary>
 
+- ✅ 0.5.8: the version, and the four constructs of 6.2 and 6.1 in the language reference
+- ✅ the skill, README, help and `AGENTS.md` on objects, elements, faults and `wait until` (2026-12-23, wording for review)
+- ✅ VS Code rebuilt, in the skill too
+- ⬜ pushed to `main`, so that `claude plugin marketplace update pulse` finds it
+- ⬜ tried in another project; what it asks for goes on the board
 - ⬜ the designer's review
-- ⬜ help, README, the skill and `AGENTS.md`: modes, transitions, the world, `List<…>` (wording agreed first) (S5.16)
-- ⬜ VS Code rebuilt (S5.17)
-- ✅ the version, and the four constructs of 6.2 and 6.1 in the language reference
 
 </details>
 

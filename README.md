@@ -726,7 +726,7 @@ Each element makes you answer a question about the real system. An answer you do
 | Element | What it is | What to ask about reality | Example |
 |---|---|---|---|
 | `knowledge` | A subject: the things, states and messages that belong together, and the other subjects it rests on (`knows`). | Do the people who do this work use these words, and mean this by them? Can this be understood without the others? | `knowledge Orders { knows: Products; … }` |
-| `entity` | A thing the system deals with, and its data. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: EUR; status: lifecycle; }` |
+| `entity` | A thing the system deals with, and its data: its record of it. A thing on the floor is an `object`, and the system keeps a record of it. | Is it really one thing, or several under one name? Who writes down each value, and when? | `entity Order { cart: Cart; total: EUR; status: lifecycle; }` |
 | `unit` | What a number measures. The model names its own; those of time are there. | What is it counted in, and do both sides mean the same by it? | `unit MWh = MW * h;` |
 | `lifecycle` | The states a thing goes through, and which message moves it. | How does it begin, go wrong and end? Can it get stuck? | `lifecycle Order { Placed -> Accepted on OrderConfirmed; }` |
 | `message` | What a module, a person or a device can tell another. | Would they really tell them this, and how do they know it themselves? | `message OrderConfirmed { order: id Order; }` |
@@ -735,7 +735,10 @@ Each element makes you answer a question about the real system. An answer you do
 | `module` | A part of the system that takes care of something: the knowledge it works with (`knows`; `id Order` is only which order), the data it is responsible for (`writes`), and the messages it can receive and send (`receives`, `sends`). | Who is really responsible? Do they have what they need at that moment? | `module Checkout { knows: Orders; writes: Order; receives: PlaceOrder; sends: OrderConfirmed; }` |
 | `constraint` | A rule that must hold. It is checked, not enforced. | Who loses what when it breaks? Is it a real rule, or one we made up? | `constraint NotOversold { kind: resource; formula { forall s in Stock: s.left >= 0 } }` |
 | `issue` | A problem the design is known to have: who reads whose things. What it covers is silenced, and the run lists it under the issue. Its comment says what is wrong. | Is it still true? What would fixing it take? | `issue OrderDeskLooksUpOrders { by: OrderDesk; reads: Order; }` |
-| `device` | A machine or a person that moves or changes things in the world, and takes time for it. It is always in one of its states (`in`), and does there what the state says: until something holds, or until it is told something. | What can it really do and notice, how long does it take, and what does it do by itself? | `device Battery { state charge: MWh; in Running { until charge <= lowest { charge -= power * dt; } Empty; } … }` |
+| `device` | A machine or a person that moves or changes things in the world, and takes time for it. It stands outside the knowledge blocks, and says what it `knows`. It is always in one of its states (`in`), and does there what the state says: until something holds (`wait until`), or until it is told something. | What can it really do and notice, how long does it take, and what does it do by itself? | `device Battery { state charge: MWh; in Running { until charge <= lowest { charge -= power * dt; } Empty; } … }` |
+| `object` | A thing in the world: a panel, a shield, a stack. Only the world and devices touch it. A module knows of it only by what it is told, and keeps a record of its own. | What lies where, and how does the system find out? What does its label say? | `object RealPart { code: id Part; }` |
+| `element` | A part of a device that moves and holds things: a gripper, a deck. | What can it hold, and what happens to the thing when it lets go? | `element tool carries RealPart;` |
+| `fault` | What physically goes wrong with a device: values change, a part falls. The scenario says when it comes. An `on` for it is the sensor that notices, and a device without one never finds out. | What breaks, and who notices, and how soon? | `fault motorFails {}` |
 | `scenario` | One situation: who and what is there, and the stories that happen in it. A variation continues another scenario, also one that is imported from another file, and can say what is different at the start (`start { change Lamp { price: 60; } }`). | Has this happened, or could it? What happened the last time? | `scenario AnnCancels extends AnnBuysALamp { … }` |
 | `story` | One continuous piece of behaviour, as data flow. Stories run side by side and start each other. | Who or what really starts this, and what does it wait for? | `story Ship after Pack { … }` |
 | `scene` | Lines that several stories have in common, written once. A story plays them by name, with its own things, and they run as if written there. | Is it really the same each time? | `play PrepareOrder(AnnOrder, AnnPacking, AnnPayment)` |
@@ -745,6 +748,31 @@ Numbers with units convert by themselves: `power * 15min` is an energy, and `cha
 A module is described from the outside: `knows` lists the knowledge it works with, and `writes` the data it is responsible for. `receives` and `sends` (optional) list the messages it can be told and can tell. Who is at the other end, and in what order, is in the stories. Pulse reports a message that a story plays and the module does not list, and one that is listed and no scenario plays: when does that happen? How it does its work inside is left out on purpose. The full language is in [`language.md`](plugins/pulse/skills/pulse/references/language.md), and a whole model in [`src/models/shop`](src/models/shop).
 
 A `knowledge` block says in the same way which others it `knows`: see [Knowledge organization](#knowledge-organization).
+
+**Things in the world.** A physical thing is two things in a model: the `object` on the floor, and the system's `entity`, its record of it. The system can't touch the object. It learns of it by what devices and people tell it: a scanned label, an arm that says it has put something down. Where it lies is the world's, and the system's own idea of that is a copy that can be wrong. Devices find things by place, the way a gripper or a light sensor does:
+
+```pulse
+object RealPart { code: id Part; }                       // the panel on the floor; its label names the record
+entity Part { article: id Article; }                     // the system's record of it
+
+device Arm {
+  knows: Moving;
+  cycle: Duration;
+  element tool carries RealPart;                         // a vacuum gripper takes a part, never a stack
+  in Transferring(from: Location, to: Location) {
+    move tool to point(from) over cycle / 3;
+    let thing = RealPart at from;                        // whatever lies there, the top one; maybe nothing
+    if thing != none then { attach thing to tool; }
+    move tool to point(to) over cycle / 3;
+    if thing != none then { detach thing into to; }
+    TransferDone(from, to);
+  }
+  fault motorFails {}                                    // what happens: the motor stops
+  on motorFails() => Failed;                             // its drive notices, and the arm stops where it is
+}
+```
+
+A scenario puts the object somewhere (`new RealPart LeftPanel in mll { code: Left01; }`), and says when a fault comes (`WarehouseRobot1 does motorFails`). A module that names `LeftPanel`, even by id, is an error: in the real system it would need a camera or a scanner to know it. `object Package = RealPart | Shield | Stack;` names several kinds as one, for a belt that takes whatever is put on it.
 
 **Is the model true?**
 

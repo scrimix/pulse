@@ -342,7 +342,7 @@ Whoever moves or changes things in the world is a device, a human operator too. 
 ```pulse
 device Operator {
   action takeAway(from: Location) {
-    forall m in Entity where m.location == from: m.location = none;
+    (RealPart at from).location = none;                  // the part lying there, on top if there are several
   }
 }
 
