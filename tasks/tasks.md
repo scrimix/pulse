@@ -3,7 +3,7 @@
 How they are written: [README.md](README.md).
 
 ### 🔨 1 Release 0.6.0
-A version to try in another project (the designer, 2026-12-23: "I want to test this version in another project. it might also request more changes"): states, the world, objects, elements, faults, devices outside the knowledge blocks, a module's own entities, `wait until`. The skill, the README, the help and `AGENTS.md` say how to use them; the plugin is at 0.6.0 (a major release, the designer's call), the extension at 0.7.4.
+A version to try in another project (the designer, 2026-12-23: "I want to test this version in another project. it might also request more changes"): states, the world, objects, elements, faults, devices outside the knowledge blocks, a module's own entities, `wait until`. The skill, the README, the help and `AGENTS.md` say how to use them; 0.6.0 was a major release, the designer's call.
 - Why: what a real domain needs that the language cannot say comes from a real project, not from our models.
 - Open: everything 👀 in 05 and 07 stays for the designer's review, also after the release; the parcel-locker example's door states (`DoorClosed`, `Ajar`, `Open`, `BouncingBack`), wording not agreed.
 
@@ -16,6 +16,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - 🔨 tried in another project; what it asks for goes on the board
 - ✅ 0.6.1, its first two bug reports: a 0 that is multiplied keeps its unit (an empty `sum` of MW times 15min is 0 MWh), and `receives` and `sends` of a module for each count what `Monitor[North]` plays
 - ✅ 0.6.2, three more: a loop inside a loop over quarters (`for r: Quarter in q..q + 30min`), use after change across two stories for who copied a thing without being sent it, and `q.next` as a key
+- 👀 0.6.3 (the extension 0.7.5): dicts by the quarter written, changed, added and compared; a number worked out from an old copy is a use of it, also from one kept in a thing that is worked on, and only what it was worked out from is compared; and the check before the run knows the type of a value worked out inside a message (`map`, `if`, `last`, `min`, `+` on lists), sees a list of the wrong things, and says "cannot tell what … is" where it does not know
 - ⬜ the designer's review
 
 </details>
@@ -49,3 +50,13 @@ Moved to [initiative 07](initiatives/07-organising-a-model.md) (7.2).
 ### ⬜ 10 `self.` for a device's own fields
 Whether a device's steps must write `self.power` for its own fields, so that a bare name is always a value it was given. `self.x` works today and is optional; a value given a field's name is an error since 2026-12-23 (`on Limits(power)` in a battery with a `power`).
 - Why: the designer found `on Limits(power) => limits = power;` unreadable. The check removes the mix-up, but a reader still has to know which names are fields. Against it: an entity's formulas name their fields bare, and the physics lines get long (`self.charge -= self.power * dt`).
+
+### 👀 11 Report a list that is out of date, by making the list a thing
+An agent is sent the trades of a quarter, `[T1]`. Then `T2` is made, and the agent decides on `[T1]`. The designer (2026-12-24): the trades of 14:30 are one thing, which changed from `[T1]` to `[T1, T2]`; a cart is Ann's and did not change. So the list gets a name and an owner, `entity QuarterTrades[mtu: Quarter] { trades: List<Trade>; }`, and an old copy of it is an ordinary use after change. No new notation is needed.
+- Why: a bare list sent in a message belongs to nobody, so nothing can say that it changed. Tried: an agent adds up a bare list after a second trade was made, and the run reports nothing.
+- Fixed (2026-12-24): use after change was not reported when the agent worked something out from its copy later in the same story it was sent in, also for a plain number. No report of the models in the repository changed.
+- The skill advises it, also as a `Dict` of lists (the designer, 2026-12-24).
+- Dropped: a rule in the message that says what its list should hold (`trades: List<Trade> where …`), proposed by the LLM; a thing with an owner says it already.
+- Fixed (2026-12-24): a number worked out from an old copy that is kept in a thing that is worked on (`Look { trades: QuarterTrades; }`, `Order(5 MW - L.trades.total)`) is reported; it was silent.
+- Decided (the designer, 2026-12-24): only what a number was worked out from has to be current, a field or one entry of a `Dict`; a number worked out in time, kept, and sent after the original changed (`P.want`) is a decision made, and is not reported.
+- Not covered by it: a trade that is not in the table yet, because the import has not run. No check can see that from the table; the design needs a rule of its own for it.

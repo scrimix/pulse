@@ -18,6 +18,12 @@ export function clockText(time: number): string {
   return [...(days ? [`${days}d`] : []), `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`, ...(seconds ? [`${seconds}s`] : [])].join(' + ');
 }
 
+/** The moment that `clockText` wrote, or undefined for any other text. */
+export function clockOf(text: string): number | undefined {
+  const found = /^(?:(\d+)d \+ )?(\d+):(\d\d)(?: \+ ([\d.]+)s)?$/.exec(text);
+  return found ? Number(found[1] ?? 0) * day + Number(found[2]) * 3600 + Number(found[3]) * 60 + Number(found[4] ?? 0) : undefined;
+}
+
 /** `17:00..19:00`, and `1d + 17:00..19:00` within one day. */
 export function intervalText([start, end]: [number, number]): string {
   const days = Math.floor(round(start) / day);

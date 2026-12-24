@@ -90,6 +90,14 @@ Such a gap is hard to see, because you know the relationship and read it into th
 
 **To test it, imagine every name replaced by A, B and C.** What you can no longer tell was only in the names. Then ask whether the design depends on it. If it does, write it down: as a field, a key, a calculated value, a message or a scene.
 
+### The reality
+
+**Make it real.** A model has two halves. One is the world: people, machines, weather, deadlines, other companies. The other is your design: who knows what, who decides, who tells whom. Work on both, in any order, and make each more real and more correct as you go. The design shows what you need to find out about the world, and the world shows where the design doesn't hold. It is like a rehearsal of production, where you choose the bad day.
+
+Be most precise where the two touch: what a machine can really do, what is really measured, when it is really too late. A battery sells energy and also helps to keep the grid's frequency. As two contracts they look separate. But the battery has only one power and one meter, so who can say which contract got what? Nobody had to know this problem in advance. It shows once the battery is described as it is.
+
+**Don't bend the world to save the design.** Change the world in the model when you learn that it really works differently, not because the design would fit better. If everything fits at once, ask what you left out or made too convenient.
+
 ### The correctness
 
 Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
@@ -114,7 +122,7 @@ People were running systems long before software: a shop, a post office, a resta
 
 **Start with an LLM, but don't trust its first design.** LLMs fail in typical ways. They produce a lot of plausible words that mean nothing for the system. They also miss things you have already told them. Tell one not to split modules by technology, and it may still give you "browser" and "server". That split describes 90% of all systems, so it says nothing about yours.
 
-**Complexify.** Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.
+**Complexify.** Keep adding examples and system requirements. Each one asks more of the design. See where it breaks.
 
 **Look at the knowledge.** Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.
 

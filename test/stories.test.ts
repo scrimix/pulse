@@ -272,8 +272,8 @@ describe('stories', () => {
   test('a number can be worked out in place, from numbers only', () => {
     const energy = (to: string) => staticProblems(runModel('energy/scenarios/summer-day-goes-wrong.pulse', undefined, (s) => s.replace('ChargeReading(BigBattery, BigBattery.charge, now())', to)));
     expect(energy('ChargeReading(BigBattery, -55, 1d + 14h)')).toEqual([]);
-    expect(energy('ChargeReading(BigBattery, -55, 1d + BigBattery)')).toEqual(['ChargeReading.readAt is Time; given a word']);
-    expect(energy('ChargeReading(BigBattery, -BigBattery, 1d + 14h)')).toEqual(['ChargeReading.charge is MWh; given a word']);
+    expect(energy('ChargeReading(BigBattery, -55, 1d + BigBattery)')).toEqual(['ChargeReading.readAt is Time; cannot tell what 1d + BigBattery is']);
+    expect(energy('ChargeReading(BigBattery, -BigBattery, 1d + 14h)')).toEqual(['ChargeReading.charge is MWh; cannot tell what -BigBattery is']);
   });
 
   test('a forgotten refund is found by a constraint', () => {

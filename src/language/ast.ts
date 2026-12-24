@@ -38,6 +38,10 @@ export type Expr = (
   | { k: 'tuple'; items: Expr[] }
   | { k: 'list'; items: Expr[] }
   | { k: 'record'; fields: { name: string; value: Expr }[] }
+  /** `{14:00: -1, 14:15: 2}`: a value for each key, `keys[n]` and `values[n]`. A record given where a `Dict` goes becomes one. */
+  | { k: 'dict'; keys: Expr[]; values: Expr[] }
+  /** `power[14:00]: -1;` in a `change` line: the dict in that field (`target`), with these entries. */
+  | { k: 'put'; target: Expr; keys: Expr[]; values: Expr[] }
 ) & { src: string };
 
 export type BinaryOp = '+' | '-' | '*' | '/' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '~=' | 'and' | 'or' | '=>' | 'in';
@@ -55,7 +59,9 @@ export type TypeRef =
   /** `EUR / MWh`: worked out from units. One unit on its own is `named`. */
   | { t: 'unit'; times: string[]; per: string[] }
   /** A bare word: a status, or a name that stands for nothing known. No field can be declared as one. */
-  | { t: 'word' };
+  | { t: 'word' }
+  /** What the checks cannot tell. No field can be declared as one. */
+  | { t: 'unknown' };
 
 export type Step = (
   | { s: 'move'; target: Expr; to: Expr; along?: Expr; over: Expr }

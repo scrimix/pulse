@@ -297,39 +297,113 @@ export function splitNamed(model: Model, name: string): Split | undefined {
   return decl?.d === 'type' ? decl.split : undefined;
 }
 
-const listOf = (type: TypeRef | undefined) => (type?.t === 'list' ? type.of : undefined);
+/** The type behind an alias (`type Trades = List<Trade>`) and a `?`. */
+function behind(model: Model, type: TypeRef): TypeRef {
+  if (type.t === 'optional') return behind(model, type.of);
+  const decl = type.t === 'named' ? model.types.get(type.name) : undefined;
+  return decl?.d === 'type' && decl.alias && !decl.split ? behind(model, decl.alias) : type;
+}
+
+const listOf = (model: Model, type: TypeRef): TypeRef | undefined => { const list = behind(model, type); return list.t === 'list' ? list.of : undefined; };
+
+/** Names set inside a value: `t` in `map(t in Trade: t.power)`. */
+type Vars = Map<string, TypeRef>;
+
+/** The names inside a `map`: an item of its source, and the item's place. */
+function itemVars(model: Model, e: Expr & { k: 'map' }, vars: Vars): Vars {
+  const source = e.source.k === 'name' && !vars.has(e.source.name) && model.kinds.has(e.source.name) ? undefined : behind(model, valueType(model, e.source, vars));
+  const item: TypeRef = e.type !== undefined ? { t: 'named', name: e.type }
+    : !source ? { t: 'named', name: (e.source as { name: string }).name }
+    : source.t === 'list' ? source.of : source.t === 'dict' ? source.value : { t: 'unknown' };
+  const inner = new Map([...vars, [e.name, item]]);
+  if (e.place) inner.set(e.place, { t: 'named', name: 'Number' });
+  return inner;
+}
+
+/** `[]` and `none`: they fit beside a value of any type, and say nothing about it. */
+const isNothing = (e: Expr) => e.k === 'none' || (e.k === 'list' && !e.items.length);
+
+/** The one type of several values, when they have one: of the branches of an `if`, of the items of a list. */
+function commonType(model: Model, values: Expr[], vars: Vars): TypeRef {
+  const types = values.filter((value) => !isNothing(value)).map((value) => valueType(model, value, vars));
+  return types.find((type) => types.every((other) => fits(model, type, other))) ?? { t: 'unknown' };
+}
 
 /** Type of a value in a story: the kind of the thing it names, or what a number or text is. */
-function valueType(model: Model, value: Expr): TypeRef {
-  if (value.k === 'num') return { t: 'named', name: 'Number' };
-  if (value.k === 'str') return { t: 'named', name: 'Text' };
-  // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
-  if ((value.k === 'unary' && value.op === '-') || (value.k === 'binary' && ['+', '-', '*', '/'].includes(value.op))) {
-    const number: TypeRef = { t: 'named', name: 'Number' };
-    return (value.k === 'unary' ? [value.e] : [value.left, value.right]).every((part) => measureKey(model, valueType(model, part)) !== undefined) ? number : { t: 'word' };
+function valueType(model: Model, value: Expr, vars: Vars = new Map()): TypeRef {
+  const named = (name: string): TypeRef => ({ t: 'named', name });
+  const unknown: TypeRef = { t: 'unknown' };
+  const typeOf = (e: Expr) => valueType(model, e, vars);
+  const isNumber = (e: Expr) => measureKey(model, typeOf(e)) !== undefined;
+  switch (value.k) {
+    case 'num': case 'count': return named('Number');
+    case 'str': return named('Text');
+    case 'bool': case 'is': case 'quant': case 'for': return named('Bool');
+    case 'range': return named('Interval');
+    case 'lookup': return { t: 'list', of: named(value.kind) };
+    // Worked out in place: `-90`, `1d + 4h`, `Sale.power + Call.power`.
+    case 'unary': return value.op === 'not' ? named('Bool') : isNumber(value.e) ? named('Number') : unknown;
+    case 'binary': {
+      if (!['+', '-', '*', '/'].includes(value.op)) return named('Bool');
+      const sides = [value.left, value.right];
+      // `trades + [T2]`, `trades + T2`: a list with more in it.
+      if (value.op === '+' && sides.some((side) => listOf(model, typeOf(side)))) {
+        const items = sides.filter((side) => !isNothing(side)).map((side) => listOf(model, typeOf(side)) ?? typeOf(side));
+        return { t: 'list', of: items.find((type) => items.every((other) => fits(model, type, other))) ?? unknown };
+      }
+      const dict = sides.map((side) => behind(model, typeOf(side))).find((type) => type.t === 'dict');
+      if (dict) return dict;
+      return sides.every(isNumber) ? named('Number') : unknown;
+    }
+    case 'list': return { t: 'list', of: commonType(model, value.items, vars) };
+    case 'dict': return { t: 'dict', key: commonType(model, value.keys, vars), value: commonType(model, value.values, vars) };
+    case 'map': return { t: 'list', of: valueType(model, value.body, itemVars(model, value, vars)) };
+    case 'if': return commonType(model, [value.then, value.else], vars);
+    case 'let': return valueType(model, value.body, new Map([...vars, [value.name, typeOf(value.value)]]));
+    case 'call': {
+      if (splitNamed(model, value.fn)) return named(value.fn);
+      if (['overlap', 'now', 'abs', 'floor', 'sum', 'length', 'distance', 'pathLength'].includes(value.fn)) return named('Number');
+      if (value.fn === 'became') return named('Bool');
+      if (value.fn === 'lyingAt' && value.args[0].k === 'name') return named(value.args[0].name);
+      const [first] = value.args;
+      if (first && (['first', 'last', 'one'].includes(value.fn) || (['min', 'max'].includes(value.fn) && value.args.length === 1))) return listOf(model, typeOf(first)) ?? unknown;
+      if (['min', 'max', 'clamp'].includes(value.fn)) return commonType(model, value.args, vars);
+      return unknown;
+    }
+    case 'index': {
+      if (value.target.k === 'name' && !vars.has(value.target.name) && model.kinds.get(value.target.name)?.per) return named(value.target.name);
+      const target = behind(model, typeOf(value.target));
+      return target.t === 'list' ? target.of : target.t === 'dict' ? target.value : target.t === 'word' ? target : unknown;
+    }
+    case 'slice': return typeOf(value.target);
+    // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
+    case 'member': {
+      const target = typeOf(value.target);
+      const range = behind(model, target);
+      if (range.t === 'range' && ['min', 'max'].includes(value.field)) return range.of;
+      const of = refersTo(target);
+      // `q.start` is a moment, `q.next` another one of the same.
+      if (of === 'Interval' || splitNamed(model, of)) return named(['previous', 'next'].includes(value.field) ? of : 'Number');
+      if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return named('Node');
+      // `chariot.deck`: a place too, where what is put down lies on it.
+      if (model.kinds.get(of)?.fields.some((field) => field.name === value.field && field.element)) return named('Location');
+      return (of ? fieldType(model, of, value.field) : undefined) ?? (of || target.t === 'word' ? { t: 'word' } : unknown);
+    }
+    case 'name': {
+      const own = vars.get(value.name);
+      if (own) return own;
+      // `AddProduct.price`, in a thing made from that message.
+      const kind = instanceKind(model, value.name) ?? (model.messages.has(value.name) ? value.name : undefined);
+      if (kind) return named(kind);
+      const choices = [...model.types.values()].filter((type) => type.d === 'enum' && type.values.includes(value.name));
+      return choices.length === 1 ? named(choices[0].name) : { t: 'word' };
+    }
+    default: return unknown;
   }
-  if (value.k === 'range') return { t: 'named', name: 'Interval' };
-  if (value.k === 'count') return { t: 'named', name: 'Number' };
-  if (value.k === 'lookup') return { t: 'list', of: { t: 'named', name: value.kind } };
-  if (value.k === 'call' && splitNamed(model, value.fn)) return { t: 'named', name: value.fn };
-  if (value.k === 'call' && ['overlap', 'now', 'abs', 'floor', 'sum', 'length'].includes(value.fn)) return { t: 'named', name: 'Number' };
-  if (value.k === 'index' && value.target.k === 'name' && model.kinds.get(value.target.name)?.per) return { t: 'named', name: value.target.name };
-  if (value.k === 'index') return listOf(valueType(model, value.target)) ?? { t: 'word' };
-  if (value.k === 'slice') return valueType(model, value.target);
-  // `LampStock.availability`: what that thing's record says. `belt.end`: a node of the belt.
-  if (value.k === 'member') {
-    const of = refersTo(valueType(model, value.target));
-    // `q.start` is a moment, `q.next` another one of the same.
-    if (of === 'Interval' || splitNamed(model, of)) return { t: 'named', name: ['previous', 'next'].includes(value.field) ? of : 'Number' };
-    if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return { t: 'named', name: 'Node' };
-    // `chariot.deck`: a place too, where what is put down lies on it.
-    if (model.kinds.get(of)?.fields.some((field) => field.name === value.field && field.element)) return { t: 'named', name: 'Location' };
-    return (of ? fieldType(model, of, value.field) : undefined) ?? { t: 'word' };
-  }
-  // `AddProduct.price`, in a thing made from that message.
-  const kind = value.k === 'name' ? instanceKind(model, value.name) ?? (model.messages.has(value.name) ? value.name : undefined) : undefined;
-  return kind ? { t: 'named', name: kind } : { t: 'word' };
 }
+
+/** Does the type leave something open: `List<…>` of what nobody can tell? */
+const isUnknown = (type: TypeRef): boolean => type.t === 'unknown' || ((type.t === 'list' || type.t === 'optional') && isUnknown(type.of)) || (type.t === 'dict' && isUnknown(type.value));
 
 /** The kind of a thing in the layout, the scenario or a story. */
 /** What a story line gives values to: something new, or something that changes. */
@@ -500,6 +574,14 @@ function sameType(model: Model, a: TypeRef, b: TypeRef): boolean {
 
 /** Can a value of this type stand there? A `Location` is any node, or something that carries. */
 function fits(model: Model, expected: TypeRef, given: TypeRef): boolean {
+  if (isUnknown(given)) return false;
+  // Whether it is the right number, or interval, is checked with the units.
+  const measured = (t: TypeRef) => measureKey(model, t) !== undefined || (t.t === 'named' && (t.name === 'Interval' || Boolean(splitNamed(model, t.name))));
+  if (measured(expected) && measured(given)) return true;
+  const [list, items] = [listOf(model, expected), listOf(model, given)];
+  if (list && items) return fits(model, list, items);
+  const [dict, other] = [behind(model, expected), behind(model, given)];
+  if (dict.t === 'dict' && other.t === 'dict') return fits(model, dict.key, other.key) && fits(model, dict.value, other.value);
   if (sameType(model, expected, given)) return true;
   const [to, kind] = [refersTo(expected), refersTo(given)];
   return Boolean(to && kind) && (isSubtype(model, kind, to) || (kind === 'Node' && to === 'Location'));
@@ -614,7 +696,7 @@ function typeNames(model: Model, type: TypeRef, into: Set<string>, seen = new Se
     case 'optional': case 'list': case 'range': return typeNames(model, type.of, into, seen);
     case 'dict': typeNames(model, type.key, into, seen); return typeNames(model, type.value, into, seen);
     case 'tuple': type.items.forEach((item) => typeNames(model, item, into, seen)); return into;
-    case 'word': case 'id': case 'unit': return into;
+    case 'word': case 'id': case 'unit': case 'unknown': return into;
     case 'named': {
       if (model.units.has(type.name)) return into;
       if (builtinTypes.has(type.name) && !['Node', 'Location'].includes(type.name)) return into;
@@ -988,6 +1070,7 @@ function checkGiven(model: Model, report: (subject: string, detail: string) => v
 function strayWords(model: Model, kind: string, type: TypeRef, value: Expr): string[] {
   if (type.t === 'optional') return strayWords(model, kind, type.of, value);
   if (type.t === 'list') return value.k === 'list' ? value.items.flatMap((item) => strayWords(model, kind, type.of, item)) : [];
+  if (type.t === 'dict') return value.k === 'dict' || value.k === 'put' ? [...value.keys.flatMap((key) => strayWords(model, kind, type.key, key)), ...value.values.flatMap((item) => strayWords(model, kind, type.value, item))] : [];
   if (type.t !== 'named') return [];
   const decl = model.types.get(type.name);
   if (decl?.d === 'type' && decl.alias) return strayWords(model, kind, decl.alias, value);
@@ -1271,24 +1354,46 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
     const enough = line.values.length <= fields.length && fields.slice(line.values.length).every((field) => field.type.t === 'optional');
     if (!enough) report(where, `${line.message} carries ${fields.map((f) => f.name).join(', ') || 'nothing'}; given ${line.values.length} value${line.values.length === 1 ? '' : 's'}`);
     else fields.slice(0, line.values.length).forEach((field, k) => {
-      const label = (type: TypeRef): string => (type.t === 'word' ? 'a word' : type.t === 'unit' ? [type.times.join('*'), ...type.per].join('/') : type.t === 'range' ? `Range<${label(type.of)}>` : refersTo(type));
-      const check = (type: TypeRef, value: Expr) => {
-        if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value); return; }
-        if (value.k === 'none') { report(where, `${line.message}.${field.name} is ${label(type)}; given none`); return; }
-        // A list that is written out (`[lower, upper]`) is checked one by one.
-        if (type.t === 'list' && value.k === 'list') { value.items.forEach((item) => check(type.of, item)); return; }
+      const label = (type: TypeRef): string => {
+        switch (type.t) {
+          case 'word': return 'a word';
+          case 'unit': return [type.times.join('*'), ...type.per].join('/');
+          case 'range': return `Range<${label(type.of)}>`;
+          case 'list': return `List<${label(type.of)}>`;
+          case 'dict': return `Dict<${label(type.key)}, ${label(type.value)}>`;
+          case 'tuple': return `(${type.items.map(label).join(', ')})`;
+          default: return refersTo(type);
+        }
+      };
+      const check = (type: TypeRef, value: Expr, vars: Vars = new Map()): void => {
+        if (value.k === 'if') { check(type, value.then, vars); check(type, value.else, vars); return; }
+        if (value.k === 'let') { check(type, value.body, new Map([...vars, [value.name, valueType(model, value.value, vars)]])); return; }
+        if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value, vars); return; }
+        const wanted = `${line.message}.${field.name} is ${label(type)}`;
+        if (value.k === 'none') { report(where, `${wanted}; given none`); return; }
+        // What is put into a list is checked one by one: `[lower, upper]`, `trades + [T2]`, `map(t in Trade: t)`.
+        const item = listOf(model, type);
+        if (item && value.k === 'list') { value.items.forEach((one) => check(item, one, vars)); return; }
+        if (item && value.k === 'map') { check(item, value.body, itemVars(model, value, vars)); return; }
+        const isList = (e: Expr) => Boolean(listOf(model, valueType(model, e, vars)));
+        if (item && value.k === 'binary' && value.op === '+' && isList(value)) {
+          for (const side of [value.left, value.right]) check({ t: 'optional', of: isList(side) ? type : item }, side, vars);
+          return;
+        }
+        // `{14:00: -1}`: each key and each value.
+        const dict = behind(model, type);
+        if (dict.t === 'dict' && value.k === 'dict') { value.keys.forEach((key, k) => { check(dict.key, key, vars); check(dict.value, value.values[k], vars); }); return; }
+        if (dict.t === 'dict' && value.k === 'binary' && ['+', '-'].includes(value.op)) { check(type, value.left, vars); check(type, value.right, vars); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
-        if (choices?.d === 'enum' && value.k === 'name') {
+        if (choices?.d === 'enum' && value.k === 'name' && !vars.has(value.name)) {
           if (!choices.values.includes(value.name)) report(where, `${line.message}.${field.name} is ${choices.values.join(', ')}; given ${value.name}`);
           return;
         }
         // From one quantity to another: its units are checked with the units.
         if (type.t === 'range' && value.k === 'range') return;
-        const given = valueType(model, value);
-        // Whether it is the right number, or interval, is checked with the units.
-        const measured = (t: TypeRef) => measureKey(model, t) !== undefined || (t.t === 'named' && (t.name === 'Interval' || Boolean(splitNamed(model, t.name))));
-        if (measured(type) && measured(given)) return;
-        if (!fits(model, type, given)) report(where, `${line.message}.${field.name} is ${label(type)}; given ${label(given)}`);
+        const given = valueType(model, value, vars);
+        if (isUnknown(given)) report(where, `${wanted}; cannot tell what ${value.src} is`);
+        else if (!fits(model, type, given)) report(where, `${wanted}; given ${label(given)}`);
       };
       if (!skipped.has(line.values[k])) check(field.type, line.values[k]);
     });

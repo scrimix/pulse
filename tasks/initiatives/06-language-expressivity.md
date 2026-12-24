@@ -18,6 +18,7 @@ A value keeps its unit through the run, and a type says what a value can be: `Li
 - ✅ units in the run's calculations; a mixture stops the run
 - ✅ every calculated field and constraint worked out after every event; a moment shown as written (`1d + 17:00`); two different values never shown the same
 - ✅ `List<…>`, `Dict<…>`, `Range<…>`; `?` belongs to what it follows; `map` is `Dict`
+- 👀 a `Dict` can be written (`{14:00: -1, 14:15: 2}`, in a field and a message), changed in one entry (`power[14:00]: 3;`), added, subtracted and compared, with the keys at which two differ; a list in a `Dict` field is an error (2026-12-24, a bug report). In `==` a missing quarter is not the same as 0: nobody said, or zero (the designer agreed, 2026-12-24)
 - 👀 bounds on a field: `state charge: MWh in lowest..capacity;`, a constraint on each thing, checked and never kept; the energy battery has one
 - 💤 types with a parameter, defined by a model
 

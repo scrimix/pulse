@@ -23,6 +23,6 @@ The plan of work: how it is written down, and the initiatives. Tasks outside an 
 | [06](initiatives/06-language-expressivity.md) | Language expressivity: units and types, a module per key, `new or change` | 🔨 |
 | [07](initiatives/07-organising-a-model.md) | Organising a model: where knowledge, modules, devices, people and entities go, and a guideline | 🔨 |
 
-[Tasks outside an initiative](tasks.md): the release 0.6.0, two stories at one moment, the example models, the views, the skill, reviewing the old decisions.
+[Tasks outside an initiative](tasks.md): the release 0.6.0, two stories at one moment, the example models, the views, the skill, reviewing the old decisions, a list that is out of date.
 
 Ideas that are not planned: [docs/ideas.md](../docs/ideas.md).

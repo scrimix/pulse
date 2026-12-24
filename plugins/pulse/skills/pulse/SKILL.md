@@ -49,6 +49,10 @@ Scenarios show the data flow, and with it how the modules depend on each other. 
 
 **The symptom doesn't name the cause.** When the knowledge is spread badly, something in the design is wrong, but it may not be clear what. Maybe a module should be split, a message should carry less, or a concept is missing. Working that out is the design work.
 
+### The reality
+
+**Make it real.** A model has the world (people, machines, deadlines, other companies) and the design. Work on both, in any order, and make each more real and more correct as you go. Be most precise where they touch: what a device can really do, what is really measured, when it is really too late. Change the world only when you learn that it really works differently, never to save the design. When everything fits at once, ask what you left out or made too convenient.
+
 ### The correctness
 
 Pulse does not guarantee correctness. It gives you a formal, constrained way to define a system and run it in the abstract. Correctness also depends on how well the design matches reality, so do the research: similar existing systems, your current codebase, the people who do the work. The design has to be real but simplified: distilled requirements.
@@ -73,7 +77,7 @@ People were running systems long before software: a shop, a post office, a resta
 
 **Distrust your first design.** LLMs fail in typical ways: a lot of plausible words that mean nothing for the system, and missing things the designer has already said. The commonest is a split by technology, such as "browser" and "server". It describes 90% of all systems, so it says nothing about this one. Before you show a design, go back through what the designer told you and check each point against it.
 
-**Complexify.** Keep adding examples and system requirements. Each one makes the design more real. See where it breaks.
+**Complexify.** Keep adding examples and system requirements. Each one asks more of the design. See where it breaks.
 
 **Look at the knowledge.** Check how much each module knows. Sometimes one module is too big. Sometimes a module is disconnected from everything: nobody tells it anything, and it tells nobody.
 

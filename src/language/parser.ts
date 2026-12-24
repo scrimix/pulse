@@ -908,18 +908,35 @@ class Parser {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;
     }
-    change.fields = this.recordFields(change.from);
+    change.fields = this.recordFields(change.from, true);
     return change;
   }
 
   /** `from`: what a `new` or `change` line is made from; a name alone takes the field of that name from it. */
-  private recordFields(from?: string[]): { name: string; value: Expr }[] {
+  private recordFields(from?: string[], changes = false): { name: string; value: Expr }[] {
     this.punct('{');
     const fields: { name: string; value: Expr }[] = [];
     while (!this.isP('}')) {
       if (this.isP('...')) this.fail('name what is taken: { price; description; }');
       const start = this.i;
       const name = this.ident();
+      // `power[14:00]: -1;`: that entry, and the others stay.
+      if (this.isP('[')) {
+        if (!changes) this.fail(`one entry is changed in a story: change … { ${name}[…]: …; }. Here give the whole ${name}: { key: value, … }`);
+        this.punct('[');
+        const key = this.nested(() => this.expr());
+        this.punct(']');
+        this.punct(':');
+        const value = this.expr();
+        const before = fields.find((field) => field.name === name);
+        if (before?.value.k === 'put') { before.value.keys.push(key); before.value.values.push(value); before.value.src += `; ${this.src(start)}`; }
+        else {
+          const target = { k: 'member', target: { k: 'name', name: 'self', src: 'self' }, field: name, src: `self.${name}` } as Expr;
+          fields.push({ name, value: this.node(start, { k: 'put', target, keys: [key], values: [value] }) });
+        }
+        if (!this.optP(';')) break;
+        continue;
+      }
       // `price;` is `price: AddProduct.price;`: taken as it is from what the line is made from.
       if (this.isP(';') || this.isP('}')) {
         if (from?.length !== 1) this.fail(from ? `say which one it is taken from: ${name}: ${from[0]}.${name}` : `give ${name} a value: ${name}: …, or say what it is taken from: from a message or a thing`);
@@ -1488,6 +1505,35 @@ class Parser {
     return { name, ...(type ? { type } : {}), ...(place ? { place } : {}), source: this.range() };
   }
 
+  /** `{14:00: 1}` and `{Left01: 1, Right01: 2}` are dicts, `{ a: 1; b: 2; }` is a record: its names are fields. */
+  private isDict(): boolean {
+    if (this.isP('}', 1) || this.isP('...', 1)) return false;
+    if (this.peek()?.kind !== 'name' || !(this.isP(':', 2) || this.isP(';', 2) || this.isP('}', 2))) return true;
+    for (let depth = 0, k = 0; this.peek(k); k++) {
+      if (['(', '[', '{'].some((open) => this.isP(open, k))) depth++;
+      if ([')', ']', '}'].some((close) => this.isP(close, k)) && --depth === 0) return false;
+      if (depth === 1 && this.isP(',', k)) return true;
+      if (depth === 1 && this.isP(';', k)) return false;
+    }
+    return false;
+  }
+
+  private dict(): Expr {
+    const start = this.i;
+    this.punct('{');
+    const [keys, values]: [Expr[], Expr[]] = [[], []];
+    this.nested(() => {
+      while (!this.isP('}')) {
+        keys.push(this.additive());
+        this.punct(':');
+        values.push(this.expr());
+        if (!this.optP(',')) break;
+      }
+    });
+    this.punct('}');
+    return this.node(start, { k: 'dict', keys, values });
+  }
+
   private primary(): Expr {
     const start = this.i;
     const token = this.current;
@@ -1531,6 +1577,7 @@ class Parser {
       this.punct(']');
       return this.node(start, { k: 'list', items });
     }
+    if (this.isP('{') && this.isDict()) return this.dict();
     if (this.isP('{')) return this.node(start, { k: 'record', fields: this.nested(() => this.recordFields()) });
     if (token.kind !== 'name') this.fail(`unexpected ${this.describe()}`);
     switch (token.text) {

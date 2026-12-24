@@ -1,6 +1,6 @@
 # Designing a system well
 
-The main points (shape, level of detail, knowledge asymmetry, correctness, noise, iteration, history) are in "Design guidelines" in [SKILL.md](../SKILL.md). This file has the details.
+The main points (shape, level of detail, knowledge asymmetry, reality, correctness, noise, iteration, history) are in "Design guidelines" in [SKILL.md](../SKILL.md). This file has the details.
 
 Guidelines for the design itself, not the notation. Each was learned by getting it wrong in a model and being corrected. They are questions to ask of a sketch, not rules to apply blindly: the designer may have a reason, and then the reason is worth writing down. What goes wrong when an LLM writes the model is in [mistakes.md](mistakes.md); a worked example is in [shop.md](shop.md).
 
@@ -84,6 +84,7 @@ A module is worth having when it takes care of something, so that the others do 
 - Two lists of the same thing, each right about what it was told, can disagree for ever if nobody compares them. Say who does, or that nobody does.
 - For everything that can be deleted, ask what hangs on it, who owns that, and how they hear of it. Some of it goes too; a record of what happened (time spent, money paid) often has to stay.
 - Remember what went wrong with a thing. A record that forgets a failure offers the same thing again, and it fails again.
+- **A list that others rely on is a thing with an owner.** The desk sends the agent the trades of 14:30, and then one more is made. A list that is only a value in a message belongs to nobody, so nothing says that it changed, and the run cannot tell that the agent's is old. Give it a name and an owner, for one quarter (`entity QuarterTrades[quarter: Quarter] { trades: List<Trade>; }`) or for all of them (`entity TradeBook { trades: Dict<Quarter, List<Trade>>; }`, changed with `trades[14:30]: [T1, T2];`). Then using an old copy is reported as use after change. A cart is such a thing already: it is Ann's, and holds what she chose.
 
 ## 5. Data flow and messages
 

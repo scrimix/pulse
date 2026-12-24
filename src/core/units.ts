@@ -3,11 +3,11 @@
 // (seconds, and the units a model does not make of others), so 4 MW * 15min is 1 MWh without a factor.
 
 import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
-import { keysIn } from '../language/keys.ts';
+import { keysIn, keyText } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import { innerSteps, type Expr, type FieldDecl, type Instance, type Step, type TypeRef } from '../language/ast.ts';
 import { fieldType, givenIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
-import { Amount, isAmount, isInterval, isMotion, isObject, isPoint, isRef, isSpan, show, showAmountsWith, type Value } from './values.ts';
+import { Amount, isAmount, isDict, isInterval, isMotion, isObject, isPoint, isRef, isSpan, show, showAmountsWith, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
 type Powers = Record<string, number>;
@@ -32,7 +32,7 @@ export interface Quantity {
 }
 
 /** What is known of a value; nothing when it is not a number, a thing or a list of them. */
-export type Known = { quantity: Quantity } | { span: Quantity } | { interval: true; /** Of a type with a split: its name, and the split. */ of?: string; split?: Split } | { list: Known } | { map: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
+export type Known = { quantity: Quantity } | { span: Quantity } | { interval: true; /** Of a type with a split: its name, and the split. */ of?: string; split?: Split } | { list: Known } | { map: Known; key?: Known } | { thing: string; /** Only which one: `id Order`. */ id?: boolean } | { kind: string } | undefined;
 
 const number: Quantity = { powers: {}, form: {}, size: 1, label: 'Number' };
 const duration: Quantity = { powers: { s: 1 }, form: { s: 1 }, size: 1, label: 'Duration' };
@@ -124,7 +124,7 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   if (!type) return undefined;
   if (type.t === 'optional') return known(model, type.of);
   if (type.t === 'list') return { list: known(model, type.of) };
-  if (type.t === 'dict') return { map: known(model, type.value) };
+  if (type.t === 'dict') return { map: known(model, type.value), key: known(model, type.key) };
   if (type.t === 'id') return { thing: type.of, id: true };
   if (type.t === 'range') { const of = known(model, type.of); return of && 'quantity' in of ? { span: of.quantity } : undefined; }
   const quantity = measure(model, type);
@@ -206,6 +206,7 @@ export function showAs(model: Model, value: unknown, as: Known, places = 3): str
     if (items?.length && items.every((x) => typeof x === 'number' || isAmount(x) || x === null)) return `[${items.map((x) => (x === null ? 'none' : one(isAmount(x) ? x.n : (x as number)))).join(', ')}]${suffix}`;
     if (isPoint(value) && 'list' in as!) return `[${value.map(one).join(', ')}]${suffix}`;
   }
+  if (as && 'map' in as && isDict(value)) return `{${Object.entries(value).map(([k, x]) => `${k}: ${showAs(model, x, as.map, places)}`).join(', ')}}`;
   // A record shows each of its values in its own unit.
   const record = as && 'thing' in as ? model.types.get(as.thing) : undefined;
   if (record?.d === 'type' && record.fields && isObject(value) && !isRef(value) && !Object.keys(value).some((k) => model.keyFields.has(k))) {
@@ -365,6 +366,8 @@ class UnitCheck {
   private where = '';
   /** Is this a value somebody works out? Then it cannot look through an `id`. */
   private reading = false;
+  /** Is this a value of a message? */
+  private telling = false;
   /** Every name has to mean something. A bare word in a message is checked in `model.ts`. */
   private naming = true;
   private readonly model: Model;
@@ -451,11 +454,13 @@ class UnitCheck {
         this.where = lineOf(story, line.at);
         const fields = model.messages.get(line.message)?.fields;
         const fits = (fields?.length ?? 0) >= line.values.length;
+        this.telling = true;
         line.values.forEach((value, k) => {
-          this.naming = !['name', 'member', 'list', 'record'].includes(value.k);
+          this.naming = !['name', 'member', 'list', 'record', 'dict'].includes(value.k);
           this.give(value, fits ? known(model, fields![k].type) : undefined, nothing(), fits ? `${line.message}.${fields![k].name}` : undefined);
           this.naming = true;
         });
+        this.telling = false;
       }
     }
   }
@@ -577,6 +582,7 @@ class UnitCheck {
       this.give(e.body, expected.list, inner, what);
       return;
     }
+    if ('map' in expected && this.giveDict(e, expected, scope, what)) return;
     if ('interval' in expected) { this.giveInterval(e, expected, scope, what); return; }
     if ('thing' in expected && e.k === 'record') {
       for (const { name, value } of e.fields) this.give(value, knownField(this.model, expected.thing, name), scope);
@@ -587,8 +593,35 @@ class UnitCheck {
     const given = this.infer(e, scope);
     this.keep(e, expected);
     if ('quantity' in expected && given && 'interval' in given) this.say(`${what ? `${what} ` : ''}is ${this.name(expected.quantity)}; given ${given.of ?? 'Interval'}${what ? '' : ` (${e.src})`}: take its start, end or length`);
+    // What a message carries is checked in `model.ts`.
+    if ('map' in expected && given && !('map' in given) && !this.telling) this.say(`${what ? `${what} ` : ''}is a Dict, a value for each key ({ key: value, … }); given ${'list' in given ? 'a list, whose items have no key' : e.src}`);
+    if (!('map' in expected) && given && 'map' in given && !this.telling) this.say(`${what ? `${what} ` : ''}is no Dict; given ${e.src}`);
     const [want, got] = [inside(expected), inside(given)];
     if (want && got && ('list' in expected) === ('list' in given!) && !this.fits(want, got) && !(want.moment && got.written && isTime(got))) this.say(`${what ? `${what} ` : ''}is ${this.name(want)}; given ${this.name(got)}${what ? '' : ` (${e.src})`}`);
+  }
+
+  /** `{14:00: -1}`, `power[14:00]: -1;` and two dicts added: each key and each value has its type. False for any other value. */
+  private giveDict(e: Expr, expected: Extract<Known, { map: Known; key?: Known }>, scope: Scope, what: string): boolean {
+    if (e.k === 'record') {
+      const keys = e.fields.map(({ name }): Expr => (expected.key && 'thing' in expected.key && expected.key.thing === 'Text' ? { k: 'str', value: name, src: name } : { k: 'name', name, src: name }));
+      Object.assign(e, { k: 'dict', keys, values: e.fields.map((field) => field.value), fields: undefined });
+    }
+    if (e.k === 'binary' && (e.op === '+' || e.op === '-')) {
+      this.give(e.left, expected, scope, what);
+      this.give(e.right, expected, scope, what);
+      return true;
+    }
+    if (e.k === 'put') this.infer(e.target, scope);
+    if (e.k !== 'dict' && e.k !== 'put') return false;
+    const seen = new Set<string>();
+    e.keys.forEach((key, k) => {
+      this.give(key, expected.key, scope);
+      const text = keyText(key);
+      if (text !== undefined && seen.has(text)) this.say(`${what ? `${what} ` : ''}has ${text} twice`);
+      if (text !== undefined) seen.add(text);
+      this.give(e.values[k], expected.map, scope);
+    });
+    return true;
   }
 
   /** `period: 12:53..13:20`, and `quarter: 12:45`: one of a split is written by its start. */
@@ -622,7 +655,7 @@ class UnitCheck {
 
   /** Two values that stand for the same kind of thing: compared, added, or one instead of the other. */
   private alike(e: Expr, a: Known, b: Known, verb: string): Known {
-    if (!a || !b || !('quantity' in a) || !('quantity' in b)) return a && b && 'list' in a && 'list' in b ? a : undefined;
+    if (!a || !b || !('quantity' in a) || !('quantity' in b)) return a && b && (('list' in a && 'list' in b) || ('map' in a && 'map' in b)) ? a : undefined;
     const [x, y] = [a.quantity, b.quantity];
     if (x.zero) return b;
     if (y.zero) return a;
@@ -703,8 +736,8 @@ class UnitCheck {
           return { thing: kind.name };
         }
         const target = one(e.target);
+        if (target && 'map' in target) { this.give(e.index, target.key, scope); return target.map; }
         const index = one(e.index);
-        if (target && 'map' in target) return target.map;
         if (!target || !('list' in target)) return undefined;
         if (index && 'quantity' in index && !isNumber(index.quantity)) this.say(`${e.src}: a place in a list is a Number, not ${this.name(index.quantity)}`);
         return target.list;
@@ -769,6 +802,16 @@ class UnitCheck {
         return { list: items.length ? items.reduce((a, b) => this.alike(e, a, b, 'holds')) : undefined };
       }
       case 'record': e.fields.forEach((f) => one(f.value)); return undefined;
+      case 'dict': {
+        const [keys, values] = [e.keys.map(one), e.values.map(one)];
+        return { map: values.length ? values.reduce((a, b) => this.alike(e, a, b, 'holds')) : undefined, key: keys[0] };
+      }
+      case 'put': {
+        const target = one(e.target);
+        if (target && !('map' in target)) this.say(`${e.src}: ${e.target.src} is no Dict, so it has no entry to change`);
+        this.giveDict(e, target && 'map' in target ? target : { map: undefined }, scope, '');
+        return target;
+      }
       case 'call': return this.call(e, scope);
       default: return undefined;
     }
@@ -787,6 +830,11 @@ class UnitCheck {
       const b = this.infer(e.right, scope);
       if (!this.chosen(e, e.left, this.choices(e.right, b, scope), scope)) this.infer(e.left, scope);
       return undefined;
+    }
+    // A dict that is written out takes the types of the one beside it: `power == {14:00: 5}`.
+    for (const [written, other] of [[e.left, e.right], [e.right, e.left]]) if (written.k === 'dict' || written.k === 'record') {
+      const type = this.infer(other, scope);
+      if (type && 'map' in type) this.give(written, type, scope);
     }
     const a = this.infer(e.left, scope);
     if (['+', '-', '*', '/', '<', '<=', '>', '>='].includes(e.op)) for (const side of [e.left, e.right]) if (this.naming && this.isChoice(side, scope)) this.say(`${e.src}: ${this.notValue(side.name, scope)}`);
@@ -813,6 +861,12 @@ class UnitCheck {
       return undefined;
     }
     if (e.op === 'and' || e.op === 'or' || e.op === '=>' || e.op === 'in') return undefined;
+    if (a && b && ('map' in a || 'map' in b)) {
+      if (!('map' in a && 'map' in b)) this.say(`${e.src}: a Dict goes with another Dict; ${'map' in a ? e.right.src : e.left.src} is none`);
+      else if (!['+', '-', '==', '!='].includes(e.op)) this.say(`${e.src}: two Dicts can be added, subtracted, and compared with == and !=`);
+      else { this.alike(e, a.map, b.map, e.op === '+' ? 'adds' : e.op === '-' ? 'subtracts' : 'compares'); return e.op === '+' || e.op === '-' ? a : undefined; }
+      return undefined;
+    }
     if (!a || !b || !('quantity' in a) || !('quantity' in b)) return undefined;
     const [x, y] = [a.quantity, b.quantity];
     const written = x.written && y.written;

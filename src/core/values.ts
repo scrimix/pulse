@@ -1,6 +1,6 @@
 // Runtime values shared by the evaluator, the runtime and the player.
 
-import { intervalText } from '../language/clock.ts';
+import { clockOf, intervalText } from '../language/clock.ts';
 import type { Quantity } from './units.ts';
 
 export type Point = [number, number];
@@ -55,11 +55,27 @@ export const isObject = (v: unknown): v is Record<string, Value> => typeof v ===
 export const isRef = (v: unknown): v is Ref => isObject(v) && typeof v.ref === 'string' && (Object.keys(v).length === 1 || isCopy(v));
 export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref === 'string' && isObject(v.copy) && typeof v.at === 'number';
 /** Is it the same thing? A copy of a product is still that product. */
-export const sameThing = (a: Value, b: Value): boolean => (isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b));
+export const sameThing = (a: Value, b: Value): boolean => {
+  if (isRef(a) && isRef(b)) return a.ref === b.ref;
+  return isDict(a) && isDict(b) ? !unlike(a, b).length : deepEqual(a, b);
+};
+/** The keys at which two dicts differ. A key that is missing reads as none. */
+export const unlike = (a: Record<string, Value>, b: Record<string, Value>): string[] => inOrder([...new Set([...Object.keys(a), ...Object.keys(b)])]).filter((key) => !sameThing(a[key] ?? null, b[key] ?? null));
+/** Times in their order; other keys as they came. */
+export const inOrder = (keys: string[]): string[] => (keys.every((key) => clockOf(key) !== undefined) ? [...keys].sort((a, b) => clockOf(a)! - clockOf(b)!) : keys);
+/** A dict from its entries, in order. */
+export const dictOf = (entries: [string, Value][]): Record<string, Value> => {
+  const all = new Map(entries);
+  return Object.fromEntries(inOrder([...all.keys()]).map((key) => [key, all.get(key)!]));
+};
 export const isMotion = (v: unknown): v is Motion => isObject(v) && 'motion' in v;
 export const isInterval = (v: unknown): v is Interval => isObject(v) && Array.isArray(v.interval);
 export const isSpan = (v: unknown): v is Span => isObject(v) && Array.isArray(v.span);
 export const isKind = (v: unknown): v is KindValue => isObject(v) && 'kindOf' in v;
+/** A value for each key; a record looks the same. */
+export const isDict = (v: unknown): v is Record<string, Value> => isObject(v) && !isRef(v) && !isMotion(v) && !isInterval(v) && !isSpan(v) && !isKind(v);
+/** What a list or a dict holds, also inside another; a value on its own is itself. */
+export const inside = (v: Value): Value[] => (Array.isArray(v) ? v.flatMap(inside) : isDict(v) ? Object.values(v).flatMap(inside) : [v]);
 export const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number');
 
 export const tolerance = 0.001;

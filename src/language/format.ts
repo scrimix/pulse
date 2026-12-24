@@ -151,7 +151,8 @@ class Structure {
       const token = this.tokens[this.i];
       if (token.kind === 'comment') this.fail('comments inside a statement are not supported by the formatter', token);
       if (!stack.length && isPunct(token, '}')) break;
-      if (!stack.length && isPunct(token, '{')) {
+      // `power: {14:00: 1} + self.power;`: a value that goes on after it.
+      if (!stack.length && isPunct(token, '{') && !this.goesOn() && !this.isDict(parts.at(-1))) {
         parts.push(this.block(isName(parts[parts.length - 1], 'formula')));
         if (isPunct(this.tokens[this.i], ';')) parts.push(this.tokens[this.i++]);
         break;
@@ -163,6 +164,20 @@ class Structure {
       else if (!stack.length && isPunct(token, ';')) break;
     }
     return parts;
+  }
+
+  /** `power: {14:00: -1, 14:15: 2};`: a dict is a value, written in one piece. `{ a: 1; b: 2; }` is a record. */
+  private isDict(before: Part | undefined): boolean {
+    if (!before || before.kind === 'block' || !isPunct(before, ':')) return false;
+    const inner = this.tokens.slice(this.i + 1, closing(this.tokens, this.i));
+    if (!inner.length || inner.some((token) => token.kind === 'comment')) return false;
+    return inner[0].kind !== 'name' || !isPunct(inner[1], ':') || (topLevel(inner, (t) => isPunct(t, ',')) > 0 && topLevel(inner, (t) => isPunct(t, ';')) < 0);
+  }
+
+  /** Does the formula go on after the `{ … }` that starts here? */
+  private goesOn(): boolean {
+    const next = this.tokens[closing(this.tokens, this.i) + 1];
+    return next?.kind === 'punct' && ['+', '-', '==', '!='].includes(next.text);
   }
 
   /** `A -> Message(…) -> B, C`: not a status transition (`A -> B on …`) or a map edge. */
@@ -605,14 +620,17 @@ function inline(tokens: Tok[]): Doc {
     if (token.kind === 'punct' && token.text in opens) {
       const close = closing(tokens, k);
       const [open, end] = [printed(token), tokens[close] ? printed(tokens[close]) : opens[token.text]];
-      const { pieces, separators } = splitTop(tokens.slice(k + 1, close), token.text === '{' ? ';' : ',');
+      const within = tokens.slice(k + 1, close);
+      // `{14:00: -1, 14:15: 2}` is a dict, `{ a: 1; b: 2; }` a record.
+      const isDict = token.text === '{' && within.length > 0 && topLevel(within, (t) => isPunct(t, ';')) < 0 && (within[0].kind !== 'name' || topLevel(within, (t) => isPunct(t, ',')) > 0);
+      const { pieces, separators } = splitTop(within, token.text === '{' && !isDict ? ';' : ',');
       const separated = (layout: (piece: Tok[]) => Doc) => pieces.map((piece, n): Doc => [layout(piece), separators[n] ? printed(separators[n]) : '']);
       if (!pieces.length) docs.push(open, end);
       else if (token.text === '[' && pieces.every((piece) => piece.length === 1) && !tokens.slice(k, close).some(hasComment)) {
         // A list of plain words fills its lines.
         docs.push(group([open, indent([softline, { t: 'fill', parts: join(line, separated(inline)) }]), softline, end]));
       } else {
-        const edge = token.text === '{' ? line : softline;
+        const edge = token.text === '{' && !isDict ? line : softline;
         docs.push(group([open, indent([edge, join(line, separated(expression))]), edge, end]));
       }
       previous = tokens[close] ?? token;

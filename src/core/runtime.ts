@@ -12,8 +12,8 @@ import {
   splitNamed, writtenAt,
 } from './model.ts';
 import {
-  Amount, baseOf, type Copy, deepEqual, distance, isAmount, isCopy, isInterval, isKind, isSpan, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
-  sameThing, show, tolerance, type Moment, type Point, type Value,
+  Amount, baseOf, type Copy, deepEqual, dictOf, distance, inside, isAmount, isCopy, isDict, isInterval, isKind, isSpan, isMotion, isObject, isPoint, isRef, motionAt, motionValue, ref,
+  sameThing, show, tolerance, unlike, type Moment, type Point, type Value,
 } from './values.ts';
 import { Amounts, type Known, known, knownField, showAs, showField } from './units.ts';
 
@@ -88,7 +88,7 @@ export interface Violation {
 
 /** Which things a value names: a copy is compared as the thing it is a copy of. */
 const which = (v: Value): Value => (Array.isArray(v) ? v.map(which) : isCopy(v) ? ref(v.ref) : v);
-const holdsCopy = (v: Value | undefined): boolean => isCopy(v) || (Array.isArray(v) && v.some(holdsCopy));
+const holdsCopy = (v: Value | undefined): boolean => isCopy(v) || (Array.isArray(v) && v.some(holdsCopy)) || (isDict(v) && Object.values(v).some(holdsCopy));
 
 export interface KnowledgeViolation {
   module: string;
@@ -300,8 +300,14 @@ class Runtime {
   private speaker: string | undefined;
   /** The last copy of each thing a party was sent, in any story: what it knows of it. */
   private readonly kept = new Map<string, Map<string, Copy>>();
-  /** Copies kept from earlier that the line uses: they may be old. */
+  /** Copies that the line passes on, or is made `from`: they may be old. */
   private keptUsed: Copy[] = [];
+  /** A value of a line is being worked out: what it reads of a copy is used. */
+  private using = false;
+  /** Copies the line came to that have to be current, and what holds each. Those in a record keep how things were. */
+  private followed = new Map<Copy, string>();
+  /** What the line read of them: a field, or one entry of a Dict. The rest may be old. */
+  private partsUsed: { copy: Copy; field: string; key?: string }[] = [];
   private readonly copiedIn = new WeakMap<Copy, number>();
   /** Things of somebody else that the line copies, though its speaker was never sent them. */
   private notSent = new Set<string>();
@@ -899,12 +905,16 @@ class Runtime {
   private heardCopy(name: string, heard: Map<string, Value>, party = this.speaker): Copy | undefined {
     const owner = this.keeperOf(name);
     if (owner !== undefined && owner === this.speaker) return undefined;
-    for (const said of [...heard.values()].reverse()) if (isObject(said) && !isRef(said)) {
-      for (const value of Object.values(said)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && item.ref === name) return item;
-    }
-    const kept = party === undefined ? undefined : this.kept.get(party)?.get(name);
-    if (kept && !this.keptUsed.includes(kept)) this.keptUsed.push(kept);
-    return kept;
+    const inStory = [...heard.values()].reverse().flatMap((said) => (isObject(said) && !isRef(said) ? Object.values(said).flatMap(inside) : [])).find((item): item is Copy => isCopy(item) && item.ref === name);
+    const copy = inStory ?? (party === undefined ? undefined : this.kept.get(party)?.get(name));
+    // What is used of it is looked at when the line is done, also for what was heard in the same story.
+    if (copy && this.using) this.followed.set(copy, '');
+    return copy;
+  }
+
+  /** The copies in a value have to be current, if what is read of them is used. */
+  private mustBeCurrent(value: Value, holder: string): void {
+    if (this.using) for (const item of inside(value)) if (isCopy(item)) this.followed.set(item, holder);
   }
 
   /** Who made it, or else who writes it. */
@@ -927,10 +937,12 @@ class Runtime {
       this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems, kind: 'reads' });
     }
     this.notSent.clear();
-    if (this.speaker !== undefined && this.keptUsed.length) this.checkStale(this.speaker, rule, this.keptUsed);
+    if (this.speaker !== undefined) this.checkStale(this.speaker, rule, this.keptUsed.filter((copy) => !this.partsUsed.some((part) => part.copy === copy)), '', this.partsUsed);
     this.hearing = new Map();
     this.speaker = undefined;
     this.keptUsed = [];
+    this.followed = new Map();
+    this.partsUsed = [];
   }
 
   /** Who reads what for a line: a module or a person. A device says what it says, and needs no checking. */
@@ -972,6 +984,7 @@ class Runtime {
       if (this.hearing.has(source)) continue;
       // A thing it was sent is read in the copy it has.
       const copy = this.heardCopy(source, this.hearing);
+      if (copy) this.keptUsed.push(copy);
       if (this.model.messages.has(source)) problems.push(`${does} ${name} from ${source}, which it has not heard`);
       else if (!thing) problems.push(`${does} ${name} from ${source}, which is not there yet`);
       else for (const field of this.model.kinds.get(thing.kind)?.fields ?? []) if (ctx && !field.lifecycle && !isCalculated(field)) {
@@ -1079,7 +1092,7 @@ class Runtime {
     // Copied from a message under the same name: the value is enough.
     if (k === 'member' && field.value.target.k === 'name' && this.hearing.has(field.value.target.name)) return field.value.field === field.name ? value : `${src} = ${value}`;
     if (k === 'name' || k === 'str' || value === src) return src;
-    return k === 'num' || k === 'list' ? value : `${src} = ${value}`;
+    return k === 'num' || k === 'list' || k === 'dict' || k === 'put' ? value : `${src} = ${value}`;
   }
 
   /** What a copy says: what it was given, and what is calculated, worked out over it (`total` of a copy of a cart). */
@@ -1088,6 +1101,10 @@ class Runtime {
     if (field && isCalculated(field)) return this.eval(field.init!, { ...env, vars: new Map(), self: undefined, copy });
     const value = copy.copy[name] ?? null;
     const kind = this.state.get(copy.ref)?.kind;
+    if (this.using && this.followed.has(copy)) {
+      this.partsUsed.push({ copy, field: name });
+      if (this.working.has(`${kind}.${name}`)) this.mustBeCurrent(value, copy.ref);
+    }
     if (env.ctx && kind) env.ctx.reads.push({ entity: copy.ref, kind, field: name, value, copy: true });
     return value;
   }
@@ -1097,6 +1114,7 @@ class Runtime {
     // Only copies are shown by what is in them; anything else in the unit of its field.
     if (!holdsCopy(v)) return this.showField(id, field, v);
     if (Array.isArray(v)) return `[${v.map((item) => (isCopy(item) ? this.showCopies(id, field, item) : show(item))).join(', ')}]`;
+    if (isDict(v)) return `{${Object.entries(v).map(([key, item]) => `${key}: ${holdsCopy(item) ? this.showCopies(id, field, item) : show(item)}`).join(', ')}}`;
     if (!isCopy(v)) return show(v);
     const kind = this.state.get(v.ref)?.kind ?? '';
     const fields = (this.model.kinds.get(kind)?.fields ?? []).filter((f) => !f.lifecycle && !isCalculated(f) && f.name in v.copy);
@@ -1109,16 +1127,13 @@ class Runtime {
     return Boolean(def && def.tag === 'entity' && !def.located && !def.carries && kind !== 'Transit');
   }
 
-  /** A value for a field of this type. Naming a thing where only its id goes (`AskForProducts([Lamp])`) uses nothing of the copy one has of it. */
+  /** A value for a field of this type. What it is worked out from is used; naming a thing where only its id goes (`AskForProducts([Lamp])`) uses nothing of the copy one has of it. */
   private givenTo(type: TypeRef | undefined, value: Expr, self?: string, ctx?: Ctx): Value {
-    const used = this.keptUsed.length;
     const as = type && known(this.model, type);
+    this.using = this.speaker !== undefined;
     const worked = this.workOut(value, self, ctx, true);
-    const given = this.copyOf(as ? this.amounts.fit(worked, as, value.src) : worked, type);
-    const onlyNames = (e: Expr): boolean => e.k === 'name' || (e.k === 'list' && e.items.every(onlyNames));
-    const onlyId = (t: TypeRef | undefined): boolean => t?.t === 'id' || ((t?.t === 'list' || t?.t === 'optional') && onlyId(t.of));
-    if (onlyId(type) && onlyNames(value)) this.keptUsed.length = used;
-    return given;
+    this.using = false;
+    return this.copyOf(as ? this.amounts.fit(worked, as, value.src) : worked, type);
   }
 
   /** A whole thing put into a field or a message becomes a copy, made now; a copy stays the copy it is. */
@@ -1126,6 +1141,7 @@ class Runtime {
     if (!type || value === null) return value;
     if (type.t === 'optional') return this.copyOf(value, type.of);
     if (type.t === 'list') return Array.isArray(value) ? value.map((item) => this.copyOf(item, type.of)) : value;
+    if (type.t === 'dict') return isDict(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.copyOf(item, type.value)])) : value;
     // An id is only which one: what a copy says is not kept.
     if (type.t === 'id') return isCopy(value) ? ref(value.ref) : value;
     if (type.t !== 'named' || !this.model.kinds.has(type.name) || !isRef(value) || isCopy(value)) return value;
@@ -1150,32 +1166,40 @@ class Runtime {
    * A working thing (one that a story changes after it is made) that is sent, copied or given to something new
    * holds copies made at other moments: each that says another value than its original now is reported, once.
    * A copy given on its own is compared too. Records keep how things were, and are not looked into.
+   * `parts`: what a value was worked out from. Only that is compared.
    */
-  private checkStale(who: string, rule: string, values: Value[], holder = ''): void {
+  private checkStale(who: string, rule: string, values: Value[], holder = '', parts: { copy: Copy; field: string; key?: string }[] = []): void {
     const copies: StaleCopy['copies'] = [];
     const same = (a: Value, b: Value): boolean => {
       if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, k) => same(item, b[k]));
+      if (isDict(a) && isDict(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key] ?? null, b[key] ?? null));
       return isRef(a) && isRef(b) ? a.ref === b.ref : deepEqual(a, b);
+    };
+    const compare = (copy: Copy, field: string, holder: string, key?: string): void => {
+      const original = this.state.get(copy.ref);
+      if (!original) return;
+      const part = (value: Value | undefined): Value => (key === undefined || !isDict(value ?? null) ? value ?? null : Object.fromEntries(Object.entries(value as Record<string, Value>).filter(([name]) => name === key)));
+      const [then, now] = [part(copy.copy[field]), part(original.fields[field])];
+      const whole = `${copy.ref}.${field}@${copy.at}`;
+      const said = key === undefined ? whole : `${whole}[${key}]`;
+      if (same(then, now) || this.reported.has(whole) || this.reported.has(said)) return;
+      this.reported.add(said);
+      copies.push({ holder, thing: copy.ref, field, copied: this.showField(copy.ref, field, then), now: this.showField(copy.ref, field, now), at: copy.at,
+        copiedIn: this.copiedIn.get(copy), changedIn: this.events.findLast((e) => e.time >= copy.at && e.writes.some((w) => w.entity === copy.ref && w.field === field && !same(part(w.before), part(w.after))))?.index });
     };
     const look = (value: Value, holder: string, seen: Set<Value>): void => {
       if (Array.isArray(value)) { for (const item of value) look(item, holder, seen); return; }
+      if (isDict(value)) { for (const item of Object.values(value)) look(item, holder, seen); return; }
       if (!isCopy(value) || seen.has(value)) return;
       seen.add(value);
       const original = this.state.get(value.ref);
       if (!original) return;
-      for (const field of this.model.kinds.get(original.kind)?.fields ?? []) {
-        if (field.lifecycle || isCalculated(field) || !(field.name in value.copy)) continue;
-        const [then, now] = [value.copy[field.name] ?? null, original.fields[field.name] ?? null];
-        const key = `${value.ref}.${field.name}@${value.at}`;
-        if (same(then, now) || this.reported.has(key)) continue;
-        this.reported.add(key);
-        copies.push({ holder, thing: value.ref, field: field.name, copied: this.showField(value.ref, field.name, then), now: this.showField(value.ref, field.name, now), at: value.at,
-          copiedIn: this.copiedIn.get(value), changedIn: this.events.findLast((e) => e.time >= value.at && e.writes.some((w) => w.entity === value.ref && w.field === field.name && !same(w.before, w.after)))?.index });
-      }
+      for (const field of this.model.kinds.get(original.kind)?.fields ?? []) if (!field.lifecycle && !isCalculated(field) && field.name in value.copy) compare(value, field.name, holder);
       for (const [field, inside] of Object.entries(value.copy)) if (this.working.has(`${original.kind}.${field}`)) look(inside, value.ref, seen);
     };
     const seen = new Set<Value>();
     for (const value of values) look(value, holder, seen);
+    for (const { copy, field, key } of parts) if (field in copy.copy) compare(copy, field, this.followed.get(copy) ?? '', key);
     if (copies.length) this.staleCopies.push({ who, rule, copies, time: this.now, event: this.current!.index });
   }
 
@@ -1208,12 +1232,12 @@ class Runtime {
       if (!said) line.values.forEach((value, k) => { payload[def?.fields[k]?.name ?? `value${k + 1}`] = this.givenTo(def?.fields[k]?.type, value, undefined, quoted); });
       this.doneHearing(line.src);
       // Who hears it keeps the copies it carries.
-      if (!alone) for (const receiver of to) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item)) {
+      if (!alone) for (const receiver of to) for (const value of Object.values(payload)) for (const item of inside(value)) if (isCopy(item)) {
         if (!this.kept.has(receiver)) this.kept.set(receiver, new Map());
         this.kept.get(receiver)!.set(item.ref, item);
       }
       // Who copied it without being sent it has that copy from then on, also in its later stories.
-      if (!alone && ctx) for (const value of Object.values(payload)) for (const item of Array.isArray(value) ? value : [value]) if (isCopy(item) && this.fresh.has(item)) {
+      if (!alone && ctx) for (const value of Object.values(payload)) for (const item of inside(value)) if (isCopy(item) && this.fresh.has(item)) {
         const owner = this.keeperOf(item.ref);
         if (owner === undefined || owner === from || this.issueFor(from, this.state.get(item.ref)!.kind)) continue;
         if (!this.kept.has(from)) this.kept.set(from, new Map());
@@ -1350,7 +1374,7 @@ class Runtime {
       const one = carried.t === 'list' ? carried.of : carried;
       if (one.t !== 'named') continue;
       const value = payload[name];
-      for (const item of Array.isArray(value) ? value : [value]) {
+      for (const item of inside(value)) {
         if (!isRef(item) || !this.state.has(item.ref)) continue;
         const whole = this.state.get(item.ref)!;
         const fields = isCopy(item) ? item.copy : whole.fields;
@@ -1421,7 +1445,7 @@ class Runtime {
 
   /** The things a message names. */
   private things(payload: Record<string, Value>): string[] {
-    return Object.values(payload).flatMap((v) => (Array.isArray(v) ? v : [v])).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
+    return Object.values(payload).flatMap(inside).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
   }
 
   /**
@@ -2342,7 +2366,7 @@ class Runtime {
         ...base,
         update: (v) => {
           if (Array.isArray(current) && typeof key === 'number') return current.map((x, k) => (k === key ? v : x));
-          return base.update({ ...(isObject(current) ? current : {}), [show(key)]: v });
+          return base.update({ ...(isObject(current) ? current : {}), [this.dictKey(key, expr.index)]: v });
         },
       };
     }
@@ -2440,6 +2464,13 @@ class Runtime {
           }
           if (e.op === '=>') return this.explain(e.right, env);
           if (e.op === 'or') return `${this.explain(e.left, env)}; ${this.explain(e.right, env)}`;
+          const [a, b] = [this.eval(e.left, env), this.eval(e.right, env)];
+          if (e.op === '==' && isDict(a) && isDict(b)) {
+            const type = this.model.measures.get(e.left) ?? this.model.measures.get(e.right);
+            const said = (v: Value | undefined) => showAs(this.model, v ?? null, type && 'map' in type ? type.map : undefined);
+            const keys = unlike(a, b);
+            return `${e.src}: ${keys.slice(0, 5).map((key) => `at ${key}, ${said(a[key])} and ${said(b[key])}`).join('; ')}${keys.length > 5 ? `; and ${keys.length - 5} more` : ''}`;
+          }
           const [left, right] = this.showBoth(e.left, e.right, env);
           return `${e.src}: ${left} ${e.op} ${right} is false`;
         }
@@ -2666,7 +2697,28 @@ class Runtime {
       }
     }
     if (env.ctx && entity.kind !== 'Transit') env.ctx.reads.push({ entity: id, kind: entity.kind, field, value });
+    if (this.using) {
+      // A thing that is worked on (`Look.trades`) holds copies that have to be current; a calculated field uses what it is calculated from.
+      if (this.working.has(`${entity.kind}.${field}`)) this.mustBeCurrent(value, id);
+      const decl = this.calculatedOf(entity.kind, field);
+      if (decl?.init) this.useOf(decl.init, id, env);
+    }
     return value;
+  }
+
+  /** Works out a calculated field again, only to see which copies it uses. */
+  private useOf(init: Expr, self: string, env: Env): void {
+    const { reading, branches } = this;
+    this.reading = undefined;
+    this.branches = undefined;
+    try {
+      this.eval(init, { view: env.view, prev: env.prev, vars: new Map(), self });
+    } catch (error) {
+      if (!(error instanceof EvalError)) throw error;
+    } finally {
+      this.reading = reading;
+      this.branches = branches;
+    }
   }
 
   private resolve(name: string, env: Env): Value {
@@ -2755,6 +2807,10 @@ class Runtime {
       // A point on the floor is two lengths.
       case 'tuple': return e.items.map((item) => { const v = this.eval(item, env); return isAmount(v) && v.measure === 'Length^1' ? v.n : v; });
       case 'list': return e.items.map((item) => this.eval(item, env));
+      case 'dict': case 'put': {
+        const there = e.k === 'put' ? this.eval(e.target, env) : null;
+        return dictOf([...(isDict(there) ? Object.entries(there) : []), ...e.keys.map((key, k): [string, Value] => [this.dictKey(this.eval(key, env), key), this.eval(e.values[k], env)])]);
+      }
       case 'record': return Object.fromEntries(e.fields.map((f) => [f.name, this.eval(f.value, env)]));
       case 'member': {
         // `self.items`: the thing's own field.
@@ -2771,7 +2827,11 @@ class Runtime {
           const parts: Record<string, Value> = { start: this.amounts.moment(start), end: this.amounts.moment(end), length: this.amounts.duration(length), previous: { interval: [start - length, start] }, next: { interval: [end, end + length] } };
           return parts[e.field] ?? null;
         }
-        if (isObject(target)) return target[e.field] ?? null;
+        if (isObject(target)) {
+          // What a message said (`Told.trades`) is a copy too.
+          this.mustBeCurrent(target[e.field] ?? null, '');
+          return target[e.field] ?? null;
+        }
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }
       case 'named': throw new EvalError(`${e.src}: a key by name is for a thing known by its key`);
@@ -2785,13 +2845,17 @@ class Runtime {
           return keys.includes(null) || !env.view.state.has(name) ? null : this.resolve(name, env);
         }
         const reads = env.ctx?.reads.length ?? 0;
+        const parts = this.partsUsed.length;
         const target = this.eval(e.target, env);
         const read = env.ctx && e.target.k === 'member' && env.ctx.reads.length === reads + 1 ? env.ctx.reads[reads] : undefined;
         const key = this.eval(e.index, env);
-        if (read) read.key = show(key);
+        const text = this.dictKey(key, e.index);
+        if (read) read.key = text;
+        // One entry of a copied Dict: the others may be old.
+        if (isDict(target) && e.target.k !== 'index' && this.partsUsed[parts]?.copy.copy[this.partsUsed[parts].field] === target) this.partsUsed[parts].key = text;
         if (target === null) return null;
         if (Array.isArray(target) && typeof key === 'number') return target[key] ?? null;
-        if (isObject(target)) return target[show(key)] ?? null;
+        if (isObject(target)) return target[text] ?? null;
         throw new EvalError(`cannot index ${e.target.src}`);
       }
       case 'slice': {
@@ -2975,6 +3039,7 @@ class Runtime {
     }
     // `items + [Lamp]`: a list with one more; none is an empty list.
     if (op === '+' && (Array.isArray(a) || Array.isArray(b))) return [...(Array.isArray(a) ? a : a === null ? [] : [a]), ...(Array.isArray(b) ? b : b === null ? [] : [b])];
+    if ((op === '+' || op === '-') && isDict(a) && isDict(b)) return this.together(op, a, b, `${left.src} ${op} ${right.src}`);
     // Worked out from something that is not there yet is not there either.
     if (a === null || b === null) return ['+', '-', '*', '/'].includes(op) ? null : false;
     const src = `${left.src} ${op} ${right.src}`;
@@ -2990,6 +3055,27 @@ class Runtime {
       case '>=': return x >= y;
     }
     throw new EvalError(`unknown operator ${op}`);
+  }
+
+  /** Two dicts, key by key: a key that only one of them has counts as nothing in the other. */
+  private together(op: '+' | '-', a: Record<string, Value>, b: Record<string, Value>, src: string): Value {
+    const one = (x: Value | undefined, y: Value | undefined): Value => {
+      if (x === undefined && Array.isArray(y)) return op === '+' ? y : [];
+      if (x === undefined) return op === '+' || y === null || y === undefined ? y ?? null : isDict(y) ? this.together(op, {}, y, src) : this.amounts.negate(y);
+      if (y === undefined) return x;
+      if (x === null || y === null) return null;
+      if (op === '+' && Array.isArray(x) && Array.isArray(y)) return [...x, ...y];
+      return isDict(x) && isDict(y) ? this.together(op, x, y, src) : this.amounts.add(op, x, y, src);
+    };
+    return dictOf([...new Set([...Object.keys(a), ...Object.keys(b)])].map((key) => [key, one(a[key], b[key])]));
+  }
+
+  /** A key of a dict as text: a quarter by its start, a moment as it is written. */
+  private dictKey(key: Value, e: Expr): string {
+    const as = this.model.measures.get(e);
+    if (isInterval(key) && as && 'interval' in as && as.split) return clockText(key.interval[0]);
+    const moment = as && 'quantity' in as && as.quantity.moment ? baseOf(key) : undefined;
+    return moment === undefined ? show(key) : clockText(moment);
   }
 
   /** The smaller or the larger of two values that measure the same. */
