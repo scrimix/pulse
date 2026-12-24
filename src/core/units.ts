@@ -576,7 +576,14 @@ class UnitCheck {
       return;
     }
     if ('list' in expected && e.k === 'list') { e.items.forEach((item) => this.give(item, expected.list, scope, what)); return; }
-    if ('list' in expected && e.k === 'map') {
+    if ('map' in expected && e.k === 'map' && e.key) {
+      const inner = this.bound(scope, e);
+      if (e.where) this.infer(e.where, inner);
+      if (expected.key) this.give(e.key, expected.key, inner, `the key ${e.name}`); else this.infer(e.key, inner);
+      this.give(e.body, expected.map, inner, what);
+      return;
+    }
+    if ('list' in expected && e.k === 'map' && !e.key) {
       const inner = this.bound(scope, e);
       if (e.where) this.infer(e.where, inner);
       this.give(e.body, expected.list, inner, what);
@@ -704,6 +711,11 @@ class UnitCheck {
           this.say(`${e.src}: ${target.of ?? 'an Interval'} has no ${e.field}; it has start, end, length${target.of ? ', previous, next' : ''}`);
           return undefined;
         }
+        if (target && 'quantity' in target) {
+          const a = target.quantity.moment ? 'a moment' : isNumber(target.quantity) ? 'a Number' : this.name(target.quantity);
+          this.say(`${e.src}: ${e.target.src} is ${a}, which has no ${e.field}${target.quantity.moment && ['previous', 'next', 'start', 'end', 'length'].includes(e.field) ? `. Say what starts then: Quarter(${e.target.src}).${e.field}, and in a scene its type: scene S(q: Quarter)` : ''}`);
+          return undefined;
+        }
         if (target && 'thing' in target && !this.hasField(target.thing, e.field)) this.unknown(`${e.src}: ${target.thing} has no ${e.field}`);
         if (target && 'kind' in target) this.unknown(`${e.src}: ${target.kind} is a kind, not one thing`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
@@ -760,6 +772,7 @@ class UnitCheck {
         if (e.where) this.infer(e.where, inner);
         if (e.k === 'count') return { quantity: number };
         const body = this.infer(e.body, inner);
+        if (e.k === 'map' && e.key) return { map: body, key: this.infer(e.key, inner) };
         return e.k === 'map' ? { list: body } : undefined;
       }
       case 'let':
@@ -895,7 +908,11 @@ class UnitCheck {
     const split = splitNamed(this.model, e.fn);
     if (split) {
       if (e.args.length !== 1) this.say(`${e.src}: ${e.fn}(…) is the one that a moment falls in`);
-      else this.give(e.args[0], { quantity: moment }, scope);
+      else {
+        // `Quarter(q)` of a quarter is that quarter.
+        const given = this.infer(e.args[0], scope);
+        if (!given || !('interval' in given) || given.of !== e.fn) this.give(e.args[0], { quantity: moment }, scope);
+      }
       return { interval: true, of: e.fn, split };
     }
     const args = e.args.map((arg) => this.infer(arg, scope));

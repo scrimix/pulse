@@ -357,7 +357,11 @@ function valueType(model: Model, value: Expr, vars: Vars = new Map()): TypeRef {
     }
     case 'list': return { t: 'list', of: commonType(model, value.items, vars) };
     case 'dict': return { t: 'dict', key: commonType(model, value.keys, vars), value: commonType(model, value.values, vars) };
-    case 'map': return { t: 'list', of: valueType(model, value.body, itemVars(model, value, vars)) };
+    case 'map': {
+      const inner = itemVars(model, value, vars);
+      const of = valueType(model, value.body, inner);
+      return value.key ? { t: 'dict', key: valueType(model, value.key, inner), value: of } : { t: 'list', of };
+    }
     case 'if': return commonType(model, [value.then, value.else], vars);
     case 'let': return valueType(model, value.body, new Map([...vars, [value.name, typeOf(value.value)]]));
     case 'call': {
@@ -756,9 +760,10 @@ export function isAbout(model: Model, message: MessageDef, kind: string): boolea
 
 /**
  * Where a message has the value of a key field: in its own field of that name and type (`quarter: Quarter`), or else in
- * the one thing it names that has such a field (`of`: a trade, for its quarter). Undefined when it has none.
+ * the one thing it names that has such a field (`of`: a trade, for its quarter), or else as the keys of a Dict (`dicts`:
+ * `power: Dict<Quarter, MW>`), which is about each of them. Undefined when it has none.
  */
-export function keySource(model: Model, message: MessageDef, kind: string, key: string): { of?: string } | undefined {
+export function keySource(model: Model, message: MessageDef, kind: string, key: string): { of?: string; dicts?: string[] } | undefined {
   const wanted = plainType(model, fieldType(model, kind, key)!);
   const same = (field: FieldDecl): boolean => {
     const type = field.name === key ? plainType(model, field.type) : undefined;
@@ -766,7 +771,13 @@ export function keySource(model: Model, message: MessageDef, kind: string, key: 
   };
   if (message.fields.some(same)) return {};
   const through = message.fields.filter((field) => field.type.t !== 'list' && model.kinds.get(refersTo(field.type))?.fields.some(same));
-  return through.length === 1 ? { of: through[0].name } : undefined;
+  if (through.length === 1) return { of: through[0].name };
+  const dicts = message.fields.filter((field) => {
+    const type = behind(model, field.type);
+    const by = type.t === 'dict' ? plainType(model, type.key) : undefined;
+    return by !== undefined && by === wanted;
+  });
+  return dicts.length ? { dicts: dicts.map((field) => field.name) } : undefined;
 }
 
 /** The parts of the key of `kind` that the message does not say. */
@@ -1374,7 +1385,7 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
         // What is put into a list is checked one by one: `[lower, upper]`, `trades + [T2]`, `map(t in Trade: t)`.
         const item = listOf(model, type);
         if (item && value.k === 'list') { value.items.forEach((one) => check(item, one, vars)); return; }
-        if (item && value.k === 'map') { check(item, value.body, itemVars(model, value, vars)); return; }
+        if (item && value.k === 'map' && !value.key) { check(item, value.body, itemVars(model, value, vars)); return; }
         const isList = (e: Expr) => Boolean(listOf(model, valueType(model, e, vars)));
         if (item && value.k === 'binary' && value.op === '+' && isList(value)) {
           for (const side of [value.left, value.right]) check({ t: 'optional', of: isList(side) ? type : item }, side, vars);
@@ -1383,6 +1394,7 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
         // `{14:00: -1}`: each key and each value.
         const dict = behind(model, type);
         if (dict.t === 'dict' && value.k === 'dict') { value.keys.forEach((key, k) => { check(dict.key, key, vars); check(dict.value, value.values[k], vars); }); return; }
+        if (dict.t === 'dict' && value.k === 'map' && value.key) { const inner = itemVars(model, value, vars); check(dict.key, value.key, inner); check(dict.value, value.body, inner); return; }
         if (dict.t === 'dict' && value.k === 'binary' && ['+', '-'].includes(value.op)) { check(type, value.left, vars); check(type, value.right, vars); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
         if (choices?.d === 'enum' && value.k === 'name' && !vars.has(value.name)) {

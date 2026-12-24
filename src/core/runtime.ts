@@ -308,6 +308,12 @@ class Runtime {
   private followed = new Map<Copy, string>();
   /** What the line read of them: a field, or one entry of a Dict. The rest may be old. */
   private partsUsed: { copy: Copy; field: string; key?: string }[] = [];
+  /** What the value being worked out needed and was none (`sides[buy]`): none is not 0. */
+  private nothing: string[] = [];
+  /** Why a value of a line came out as none. */
+  private readonly whyNone = new WeakMap<Expr, string>();
+  /** The same for values that came out, or may be none: nothing else says it. */
+  private unsaid: string[] = [];
   private readonly copiedIn = new WeakMap<Copy, number>();
   /** Things of somebody else that the line copies, though its speaker was never sent them. */
   private notSent = new Set<string>();
@@ -929,14 +935,16 @@ class Runtime {
       const kind = this.state.get(id)?.kind;
       const issue = this.speaker !== undefined && kind ? this.issueFor(this.speaker, kind) : undefined;
       if (!issue) continue;
-      this.silence(issue, this.speaker!, id, this.makers.get(id) ?? 'somebody else', rule);
+      this.silence(issue, this.speaker!, id, this.keeperOf(id) ?? 'somebody else', rule);
       this.notSent.delete(id);
     }
     if (this.speaker !== undefined && this.notSent.size) {
-      const problems = [...this.notSent].map((id) => `copies ${id}, which is ${this.makers.get(id)}'s: it is sent a copy, or asks`);
+      const problems = [...this.notSent].map((id) => `copies ${id}, which is ${this.keeperOf(id)}'s: it is sent a copy, or asks`);
       this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems, kind: 'reads' });
     }
     this.notSent.clear();
+    if (this.speaker !== undefined && this.unsaid.length) this.knowledgeViolations.push({ module: this.speaker, rule, time: this.now, event: this.current!.index, problems: this.unsaid });
+    this.unsaid = [];
     if (this.speaker !== undefined) this.checkStale(this.speaker, rule, this.keptUsed.filter((copy) => !this.partsUsed.some((part) => part.copy === copy)), '', this.partsUsed);
     this.hearing = new Map();
     this.speaker = undefined;
@@ -956,7 +964,7 @@ class Runtime {
   /** A value that turned out to be nothing, for a field that cannot be without (`address: PlaceOrder.address`, when none was said). */
   private checkNothing(module: string, rule: string, kind: string, name: string, given: (readonly [{ name: string; value: Expr }, Value])[]): void {
     const problems = given.filter(([field, value]) => value === null && this.model.kinds.get(kind)?.fields.some((f) => f.name === field.name && f.type.t !== 'optional' && !isCalculated(f)))
-      .map(([field]) => `gives ${name} no ${field.name}: ${field.value.src} is none`);
+      .map(([field]) => `gives ${name} no ${field.name}: ${field.value.src} is none${this.whyNone.get(field.value) ?? ''}`);
     if (problems.length) this.knowledgeViolations.push({ module, rule, time: this.now, event: this.current!.index, problems });
   }
 
@@ -1029,6 +1037,8 @@ class Runtime {
     for (const message of from ?? []) {
       const said = this.hearing.get(message);
       if (!isObject(said)) continue;
+      const lacks = this.lacksKey(message, said, kind, name);
+      if (lacks) { odd(`changes ${name} from ${message}, which has nothing for ${lacks}`); continue; }
       const about = this.subjectOf(message, said, kind);
       if (about && about !== name) odd(`changes ${name} from ${message}, which is about ${about}`);
     }
@@ -1131,8 +1141,14 @@ class Runtime {
   private givenTo(type: TypeRef | undefined, value: Expr, self?: string, ctx?: Ctx): Value {
     const as = type && known(this.model, type);
     this.using = this.speaker !== undefined;
+    this.nothing = [];
     const worked = this.workOut(value, self, ctx, true);
     this.using = false;
+    if (this.nothing.length) {
+      const missing = [...new Set(this.nothing)];
+      this.whyNone.set(value, `, because ${missing.join(' and ')} is none, and none is not 0`);
+      if (worked !== null || type?.t === 'optional') this.unsaid.push(...missing.map((src) => `works out ${value.src} with ${src}, which is none, and none is not 0: say what it means (if ${src} == none then … else …)`));
+    } else this.whyNone.delete(value);
     return this.copyOf(as ? this.amounts.fit(worked, as, value.src) : worked, type);
   }
 
@@ -1153,7 +1169,8 @@ class Runtime {
       if (!this.keptUsed.includes(held)) this.keptUsed.push(held);
       return held;
     }
-    const maker = this.makers.get(value.ref);
+    // What is there from the start is of who writes it.
+    const maker = this.keeperOf(value.ref);
     if (this.speaker !== undefined && maker !== undefined && maker !== this.speaker) this.notSent.add(value.ref);
     const kind = this.model.kinds.get(entity.kind)!;
     const copy = { ref: value.ref, copy: Object.fromEntries(Object.entries(entity.fields).filter(([name]) => !kind.fields.some((f) => f.name === name && isCalculated(f)))), at: this.now };
@@ -1273,7 +1290,7 @@ class Runtime {
       const commands = to.filter((receiver) => { const kind = model.kinds.get(this.state.get(receiver)?.kind ?? ''); return kind && takes(kind, type); });
       if (!said && !def?.actor && commands.length < to.length) line.values.forEach((value, k) => {
         const field = def?.fields[k];
-        if (field && field.type.t !== 'optional' && value.k !== 'none' && value.k !== 'name' && (payload[field.name] ?? null) === null) problems.push(`says ${type} without ${field.name}: ${value.src} is none`);
+        if (field && field.type.t !== 'optional' && value.k !== 'none' && value.k !== 'name' && (payload[field.name] ?? null) === null) problems.push(`says ${type} without ${field.name}: ${value.src} is none${this.whyNone.get(value) ?? ''}`);
       });
       // What a device reports, and what somebody does with their own hands, needs no telling.
       const told = new Set([...this.changesFrom(telling.story, line), ...[...this.makesFrom(telling.story, line)].flatMap((kind) => [...this.state.values()].filter((e) => e.kind === kind).map((e) => e.id))]);
@@ -1443,6 +1460,19 @@ class Runtime {
     return keyed(kind, keys.map((key, k) => (isInterval(key) ? clockText(key.interval[0]) : isTime(k) && typeof key === 'number' ? clockText(key) : show(key))));
   }
 
+  /** The part of the thing's key that a message with a Dict by it says nothing about: `14:45`. */
+  private lacksKey(type: string, payload: Record<string, Value>, kind: string, name: string): string | undefined {
+    const def = this.model.messages.get(type);
+    for (const key of def ? this.model.kinds.get(kind)?.per ?? [] : []) {
+      const dicts = keySource(this.model, def!, kind, key)?.dicts;
+      if (!dicts) continue;
+      const value = this.state.get(name)?.fields[key] ?? null;
+      const text = isInterval(value) ? clockText(value.interval[0]) : show(value);
+      if (!dicts.some((field) => { const dict = payload[field] ?? null; return isDict(dict) && text in dict; })) return text;
+    }
+    return undefined;
+  }
+
   /** The things a message names. */
   private things(payload: Record<string, Value>): string[] {
     return Object.values(payload).flatMap(inside).filter(isRef).map((v) => v.ref).filter((id) => this.state.has(id));
@@ -1453,6 +1483,9 @@ class Runtime {
    * What is known by a key is the one with the values that the message has, even if there is no such thing.
    */
   private subjectOf(type: string, payload: Record<string, Value>, kind: string): string | undefined {
+    // A message with a Dict is about each of its keys, not one.
+    const of = this.model.messages.get(type);
+    if (of && this.model.kinds.get(kind)?.per?.some((key) => keySource(this.model, of, kind, key)?.dicts)) return undefined;
     const named = this.things(payload);
     const per = this.model.kinds.get(kind)?.per;
     const def = this.model.messages.get(type);
@@ -2708,7 +2741,8 @@ class Runtime {
 
   /** Works out a calculated field again, only to see which copies it uses. */
   private useOf(init: Expr, self: string, env: Env): void {
-    const { reading, branches } = this;
+    const { reading, branches, nothing } = this;
+    this.nothing = [];
     this.reading = undefined;
     this.branches = undefined;
     try {
@@ -2718,7 +2752,15 @@ class Runtime {
     } finally {
       this.reading = reading;
       this.branches = branches;
+      this.nothing = nothing;
     }
+  }
+
+  /** A line works something out with a value that is none. What a copy or a calculated field works out says so itself, by its type. */
+  private none(value: Value, e: Expr, env: Env): void {
+    // Worked out itself: what it was missing is said already.
+    if (!this.using || value !== null || env.copy || (e.k === 'binary' && ['+', '-', '*', '/'].includes(e.op) && this.nothing.length)) return;
+    this.nothing.push(e.src);
   }
 
   private resolve(name: string, env: Env): Value {
@@ -2871,6 +2913,7 @@ class Runtime {
       }
       case 'unary': {
         const v = this.eval(e.e, env);
+        if (e.op !== 'not') this.none(v, e.e, env);
         return e.op === 'not' ? !this.truthy(v) : v === null ? null : this.amounts.negate(v);
       }
       case 'binary': return this.binary(e.op, e.left, e.right, env);
@@ -2891,6 +2934,7 @@ class Runtime {
       }
       case 'count': case 'map': {
         const chosen = this.bound(e, env).filter(([, inner]) => !e.where || this.truthy(this.eval(e.where, inner)));
+        if (e.k === 'map' && e.key) return dictOf(chosen.map(([, inner]) => [this.dictKey(this.eval(e.key!, inner), e.key!), this.eval(e.body, inner)]));
         return e.k === 'count' ? chosen.length : chosen.map(([, inner]) => this.eval(e.body, inner));
       }
       case 'let':
@@ -3041,6 +3085,8 @@ class Runtime {
     if (op === '+' && (Array.isArray(a) || Array.isArray(b))) return [...(Array.isArray(a) ? a : a === null ? [] : [a]), ...(Array.isArray(b) ? b : b === null ? [] : [b])];
     if ((op === '+' || op === '-') && isDict(a) && isDict(b)) return this.together(op, a, b, `${left.src} ${op} ${right.src}`);
     // Worked out from something that is not there yet is not there either.
+    this.none(a, left, env);
+    this.none(b, right, env);
     if (a === null || b === null) return ['+', '-', '*', '/'].includes(op) ? null : false;
     const src = `${left.src} ${op} ${right.src}`;
     switch (op) {
@@ -3104,10 +3150,15 @@ class Runtime {
       // One that is not there makes the whole not there, and not smaller.
       case 'sum': {
         const values = this.items(arg(0), env);
+        if (values.includes(null) && !this.nothing.length) this.none(null, args[0].k === 'map' ? args[0].body : args[0], env);
         return values.includes(null) ? null : values.reduce<Value>((total, v) => this.amounts.add('+', total, v, `sum(${args[0].src})`), 0);
       }
       case 'min': case 'max': {
         const values = args.length === 1 ? this.items(arg(0), env) : args.map((_, k) => arg(k));
+        if (values.includes(null) && !this.nothing.length) {
+          const which = args.length === 1 ? args[0] : args[values.indexOf(null)];
+          this.none(null, which.k === 'map' ? which.body : which, env);
+        }
         if (!values.length || values.includes(null)) return null;
         return values.slice(1).reduce<Value>((a, b) => this.lessOf(a, b, fn, `${fn}(${args.map((x) => x.src).join(', ')})`), values[0]);
       }
@@ -3156,7 +3207,8 @@ class Runtime {
     const split = splitNamed(this.model, fn);
     if (split) {
       const time = arg(0);
-      return time === null ? null : { interval: around(split, this.seconds(time)) };
+      // `Quarter(q)` of a quarter is that quarter.
+      return time === null ? null : { interval: around(split, isInterval(time) ? time.interval[0] : this.seconds(time)) };
     }
     throw new EvalError(`unknown function ${fn}`);
   }

@@ -98,6 +98,8 @@ const moduleName = (party: string) => party.replace(/^(\w+)\[.+\]$/, '$1');
 function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], broken?: string): Problem[] {
   const listing = system.decls.flatMap((decl) => (decl.d === 'module' && decl.receives.length + decl.sends.length ? [decl] : []));
   if (!listing.length) return [];
+  // A set-up that others start from plays nothing itself: what it leaves out is not looked for.
+  if (!all[0].scenarios.some((scenario) => scenario.stories.some((story) => story.lines.some((line) => line.l === 'message')))) return [];
   if (broken !== undefined) return [{ kind: 'error', subject: broken, detail: 'does not parse, so messages that no scenario plays are not looked for' }];
   const played = { sends: new Set<string>(), receives: new Set<string>() };
   for (const file of all) for (const scenario of file.scenarios) for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'message') {

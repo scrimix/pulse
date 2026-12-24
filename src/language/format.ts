@@ -368,6 +368,7 @@ function entryDoc(tokens: Tok[], colon: number): Doc {
   const values = splitTop(tokens.slice(colon + 1, semicolon ? -1 : undefined), ',').pieces;
   const end = semicolon ? ';' : '';
   if (!values.length) return [inline(tokens.slice(0, colon)), ':', end];
+  if (values.length === 1 && isBraced(values[0])) return [inline(tokens.slice(0, colon)), ': ', inline(values[0]), end];
   const contents = values.map((value, k): Doc => [inline(value), k < values.length - 1 ? ',' : end]);
   return [inline(tokens.slice(0, colon)), ': ', indent({ t: 'fill', parts: join(line, contents) })];
 }
@@ -465,7 +466,8 @@ function bareExpression(tokens: Tok[]): Doc {
   if (equals > 0) return assignment(tokens, equals);
   // `name: value`, in the brackets of a message or a record.
   if (isName(tokens[0]) && isPunct(tokens[1], ':') && tokens.length > 2) {
-    return [inline(tokens.slice(0, 2)), ' ', indent(expression(tokens.slice(2)))];
+    const value = tokens.slice(2);
+    return [inline(tokens.slice(0, 2)), ' ', isBraced(value) ? inline(value) : indent(expression(value))];
   }
   const binder = topLevel(tokens, (t) => t.kind === 'name' && binders.has(t.text));
   const unbound = binder < 0 ? tokens : tokens.slice(0, binder);
@@ -609,6 +611,9 @@ function needsSpace(previous: Tok, next: Tok): boolean {
   return true;
 }
 
+/** `{ … }` and nothing else. */
+const isBraced = (tokens: Tok[]) => isPunct(tokens[0], '{') && closing(tokens, 0) === tokens.length - 1;
+
 /** Tokens on one logical line; bracketed lists may break. */
 function inline(tokens: Tok[]): Doc {
   const docs: Doc[] = [];
@@ -629,6 +634,12 @@ function inline(tokens: Tok[]): Doc {
       else if (token.text === '[' && pieces.every((piece) => piece.length === 1) && !tokens.slice(k, close).some(hasComment)) {
         // A list of plain words fills its lines.
         docs.push(group([open, indent([softline, { t: 'fill', parts: join(line, separated(inline)) }]), softline, end]));
+      } else if (isDict && !within.some((t) => t.kind === 'punct' && t.text in opens) && !tokens.slice(k, close).some(hasComment)) {
+        // So does a dict of plain values.
+        docs.push(group([open, indent([softline, { t: 'fill', parts: join(line, separated(inline)) }]), softline, end]));
+      } else if (token.text === '(' && isBraced(within)) {
+        // `OrderBooks({ … })`: the only value breaks inside its own braces.
+        docs.push(open, inline(within), end);
       } else {
         const edge = token.text === '{' && !isDict ? line : softline;
         docs.push(group([open, indent([edge, join(line, separated(expression))]), edge, end]));

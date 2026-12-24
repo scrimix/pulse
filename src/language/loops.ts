@@ -37,7 +37,7 @@ function isBound(tokens: Token[], k: number): boolean {
   if (is(before, 'forall', 'exists', 'for')) return is(after, 'in');
   if (!is(before, '(')) return false;
   const opener = tokens[first - 2];
-  return is(opener, 'for') ? is(after, ')') && is(tokens[last + 2], 'in') : is(opener, 'map', 'sum', 'count') && is(after, 'in');
+  return is(opener, 'for') ? is(after, ')') && is(tokens[last + 2], 'in') : is(opener, 'map', 'sum', 'count', 'dict') && is(after, 'in');
 }
 
 /** The tokens with a value in the place of each variable. They keep the place they are written at. `clash`: a variable is named again inside. */

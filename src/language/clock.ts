@@ -59,7 +59,9 @@ export function knownTime(e: Expr, splitOf: (type: string) => Split | undefined,
     if (time !== undefined) return time;
     if (x.k === 'call' && x.args.length === 1) {
       const split = splitOf(x.fn);
-      const at = split && whole(x.args[0]);
+      // `Quarter(q)` of a quarter is that quarter.
+      const given = split && part(x.args[0]);
+      const at = Array.isArray(given) ? given[0] : given;
       return split && at !== undefined ? around(split, at) : undefined;
     }
     if (x.k === 'member') {

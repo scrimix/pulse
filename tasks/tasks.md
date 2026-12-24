@@ -17,6 +17,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - ✅ 0.6.1, its first two bug reports: a 0 that is multiplied keeps its unit (an empty `sum` of MW times 15min is 0 MWh), and `receives` and `sends` of a module for each count what `Monitor[North]` plays
 - ✅ 0.6.2, three more: a loop inside a loop over quarters (`for r: Quarter in q..q + 30min`), use after change across two stories for who copied a thing without being sent it, and `q.next` as a key
 - 👀 0.6.3 (the extension 0.7.5): dicts by the quarter written, changed, added and compared; a number worked out from an old copy is a use of it, also from one kept in a thing that is worked on, and only what it was worked out from is compared; and the check before the run knows the type of a value worked out inside a message (`map`, `if`, `last`, `min`, `+` on lists), sees a list of the wrong things, and says "cannot tell what … is" where it does not know
+- 👀 0.6.4 (the extension 0.7.6), what the project found in 0.6.3: `none` is not 0, and a story line that works something out with it is reported; `dict(q: Quarter in …: e)`; a change `from` a message with a `Dict`; the quarter before, in a scene; copies of what is there from the start; a set-up file checked alone; the layout of a `Dict` in a message
 - ⬜ the designer's review
 
 </details>

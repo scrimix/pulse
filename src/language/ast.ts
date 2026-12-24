@@ -28,7 +28,8 @@ export type Expr = (
   /** `type`: `q: Quarter in evening` goes through the quarters of an interval. */
   | { k: 'quant'; q: 'forall' | 'exists'; name: string; type?: string; place?: string; source: Expr; where?: Expr; body: Expr }
   | { k: 'count'; name: string; type?: string; place?: string; source: Expr; where?: Expr }
-  | { k: 'map'; name: string; type?: string; place?: string; source: Expr; where?: Expr; body: Expr }
+  /** `key`: a Dict and not a list, `dict(q: Quarter in evening: 1 MW)`; the key is the name itself. */
+  | { k: 'map'; name: string; type?: string; place?: string; source: Expr; where?: Expr; body: Expr; key?: Expr }
   | { k: 'let'; name: string; value: Expr; body: Expr }
   | { k: 'if'; cond: Expr; then: Expr; else: Expr }
   /** `l.status == Closed for 30d`: it has been so without a break for that long. */

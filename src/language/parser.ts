@@ -1623,7 +1623,7 @@ class Parser {
           return this.node(start, { k: 'call', fn: 'one', args: [each] });
         }
         break;
-      case 'count': case 'map': case 'sum':
+      case 'count': case 'map': case 'sum': case 'dict':
         if (this.isP('(', 1) && this.isBinder(2)) {
           this.i += 2;
           const bound = this.binder();
@@ -1633,7 +1633,7 @@ class Parser {
             result = this.node(start, { k: 'count', ...bound, where });
           } else {
             this.punct(':');
-            const each = this.node(start, { k: 'map', ...bound, where, body: this.expr() });
+            const each = this.node(start, { k: 'map', ...bound, where, body: this.expr(), ...(token.text === 'dict' && { key: { k: 'name' as const, name: bound.name, src: bound.name } }) });
             // `sum(x in S: e)` is short for `sum(map(x in S: e))`.
             result = token.text === 'sum' ? this.node(start, { k: 'call', fn: 'sum', args: [each] }) : each;
           }
