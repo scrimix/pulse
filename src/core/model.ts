@@ -8,6 +8,7 @@ import { innerSteps } from '../language/ast.ts';
 import type { Split } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { placeKeys, plainType } from './keys.ts';
+import { workOutKeys } from './storykeys.ts';
 import { checkBoundaries } from './boundaries.ts';
 import { checkOwnParts, moduleOf, placeParties } from './parties.ts';
 import { checkUnits, measureKey, type Known } from './units.ts';
@@ -230,6 +231,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
     model.problems.push({ kind: 'error', subject: `${kind.name}.status`, detail: `there is no \`lifecycle ${kind.name} { … }\`` });
   }
   changeStart(model);
+  workOutKeys(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   placeKeys(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
   for (const story of scenario.stories) for (const line of story.lines) if (line.l === 'new') model.created.set(line.instance.name, line.instance.kind);
   placeParties(model, (subject, detail) => model.problems.push({ kind: 'error', subject, detail }));
@@ -1178,7 +1180,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       for (const odd of notCarried(model, value)) report('error', lineOf(story, line.l === 'message' ? line.at : thing!.loc), odd);
     }
     if (!thing?.by) continue;
-    const { by, from = [], kind, name, fields, loc } = thing;
+    const { by, from = [], keyFrom = [], kind, name, fields, loc } = thing;
     const changes = line.l === 'change';
     // `new or change` is either, so it passes the checks of both.
     const either = line.l === 'new' && Boolean(line.orChange);
@@ -1189,7 +1191,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
         if (!instanceKind(model, source)) report('error', lineOf(story, loc), `${name} is ${changes ? 'changed' : 'made'} from ${source}, which is not a message or a thing`);
       } else if (!heardBefore(before, source, by)) report('unheard', lineOf(story, loc), `${by} ${changes ? 'changes' : 'makes'} ${name} from ${source}, which it has not heard`);
     }
-    for (const message of new Set(fields.flatMap((part) => messagesIn(model, part.value)))) {
+    for (const message of new Set([...keyFrom, ...fields.flatMap((part) => messagesIn(model, part.value))])) {
       if (!from.includes(message) && !heardBefore(before, message, by)) report('unheard', lineOf(story, loc), `${by} uses ${message}, which it has not heard or said in this story`);
     }
     const given = fields.map((field) => field.name);

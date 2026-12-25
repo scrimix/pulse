@@ -6,7 +6,7 @@ import type {
 } from './ast.ts';
 import { isSign, lex, PulseSyntaxError, type SourceLocation, type Token } from './lexer.ts';
 import { around, clockText, isOn, knownTime, type Split, writtenTime } from './clock.ts';
-import { keyed, keyText } from './keys.ts';
+import { keyed, keyText, usesValue } from './keys.ts';
 import { seenFrom } from './files.ts';
 import { withValues } from './loops.ts';
 
@@ -853,10 +853,10 @@ class Parser {
     const loc = this.loc();
     const start = this.i;
     const kind = this.ident();
-    const known = this.isP('[') ? (this.i = start, this.byKey()) : undefined;
+    const known = this.isP('[') ? (this.i = start, this.byKey(made)) : undefined;
     const instance: Instance = { kind, name: known?.name ?? this.ident(), ...(known ? { keys: known.keys } : {}), fields: [], loc };
     if (made && this.optW('by')) instance.by = this.party();
-    if (instance.by && this.optW('from')) instance.from = this.list(() => this.thing());
+    if (instance.by && this.optW('from')) instance.from = this.list(() => this.thing(true));
     if (this.optW('at')) instance.at = this.additive();
     // `Spot R2S4 at (120, 40) size (40, 30)`: in the map, the area the node names, around its point.
     if (this.optW('size')) instance.size = this.additive();
@@ -866,8 +866,8 @@ class Parser {
     return instance;
   }
 
-  /** A thing by its key: `StoredPart[Right01]`. */
-  private byKey(): { name: string; keys: Expr[] } {
+  /** A thing by its key: `StoredPart[Right01]`. `told`: in a story, where a key can come from a message (`Energy[q, CheckSetpoint.direction]`). */
+  private byKey(told = false): { name: string; keys: Expr[] } {
     const kind = this.ident();
     this.punct('[');
     // `q.next` in a loop is a time that is known before the run.
@@ -878,7 +878,7 @@ class Parser {
     const texts = keys.map((key) => {
       const text = keyText(key);
       // A scene that is only looked at has no values yet.
-      if (text === undefined && !this.checking) this.fail(`a key is written out here, a thing, a choice, a number, a text or a time: not ${key.src}`);
+      if (text === undefined && !this.checking && !(told && usesValue(key))) this.fail(`a key is written out here, a thing, a choice, a number, a text or a time${told ? ', or comes from a message (CheckPower.side)' : ''}: not ${key.src}`);
       return text ?? key.src;
     });
     this.punct(']');
@@ -892,18 +892,18 @@ class Parser {
   }
 
   /** The name of a thing, its own or by its key. */
-  private thing(): string { return this.isP('[', 1) ? this.byKey().name : this.ident(); }
+  private thing(told = false): string { return this.isP('[', 1) ? this.byKey(told).name : this.ident(); }
 
   /** `change Lamp by Catalog from ChangeProduct { price: 60; }` */
   private change(): Change {
     const loc = this.loc();
     this.word('change');
-    const name = this.thing();
+    const name = this.thing(true);
     // A world changes by itself; the model says whether this is one.
     const byItself = !this.isW('by');
     if (!byItself) this.word('by');
     const change: Change = { name, by: byItself ? name : this.party(), fields: [], loc, ...(byItself ? { byItself } : {}) };
-    if (this.optW('from')) change.from = this.list(() => this.thing());
+    if (this.optW('from')) change.from = this.list(() => this.thing(true));
     if (this.optP(';')) {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;

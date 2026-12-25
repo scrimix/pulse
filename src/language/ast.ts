@@ -150,12 +150,14 @@ export interface Instance {
   /** `size (40, 30)`: a map node's area, around its point. */
   size?: Expr;
   in?: Expr;
+  /** The messages that its key, or that of what it is made from, comes from. */
+  keyFrom?: string[];
   fields: { name: string; value: Expr }[];
   loc: SourceLocation;
 }
 
 /** What a story says happens to a thing that is there. `by`, `from` and `fields` are as for a new one. */
-export interface Change { name: string; by: string; from?: string[]; fields: { name: string; value: Expr }[]; loc: SourceLocation; /** `change Weather { … }`: a world changes by itself, and nobody is named. */ byItself?: boolean }
+export interface Change { name: string; by: string; from?: string[]; keyFrom?: string[]; fields: { name: string; value: Expr }[]; loc: SourceLocation; /** `change Weather { … }`: a world changes by itself, and nobody is named. */ byItself?: boolean }
 
 /** `a, b -> c, d by device;` in a layout `map`: device moves things from each `from` to each `to`. */
 export interface Edge { from: Expr[]; to: Expr[]; by: Expr; src: string; at: SourceLocation }

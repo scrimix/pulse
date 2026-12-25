@@ -6,6 +6,10 @@ import { clockText, writtenTime } from './clock.ts';
 /** `Command[BigBattery, 3]`. */
 export const keyed = (kind: string, keys: string[]): string => `${kind}[${keys.join(', ')}]`;
 
+/** `Energy[14:30, CheckSetpoint.direction]`: a value of a message is in the key, which is worked out from the story (`core/storykeys.ts`). */
+export const usesValue = (e: unknown): boolean => (Array.isArray(e) ? e.some(usesValue)
+  : typeof e === 'object' && e !== null && (((e as Expr).k === 'member' && (e as Expr & { k: 'member' }).target.k === 'name') || Object.values(e).some(usesValue)));
+
 /** What is in the brackets, one or several. */
 export const keysIn = (index: Expr): Expr[] => (index.k === 'tuple' ? index.items : [index]);
 

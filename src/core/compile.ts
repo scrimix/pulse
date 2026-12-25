@@ -67,12 +67,15 @@ export function compile({ files, scenarioFile }: Sources, scenarioName?: string)
     ...workedOn(model).keys(),
     ...all.flatMap((file) => {
       const here = kindsIn([file]);
-      return file.scenarios.flatMap((scenario) => [...workedOn(model, scenario.stories, (name) => here.get(name) ?? created.get(name)).keys()]);
+      return file.scenarios.flatMap((scenario) => [...workedOn(model, scenario.stories, (name) => here.get(name) ?? created.get(name) ?? keyedKind(model, name)).keys()]);
     }),
   ]);
   model.problems.push(...neverPlayed(system, model, all, broken));
   return model;
 }
+
+/** `Energy[14:30, CheckSetpoint.direction]`, whose key is worked out from its story: an Energy. */
+const keyedKind = (model: Model, name: string) => { const kind = name.split('[')[0]; return kind !== name && model.kinds.get(kind)?.per ? kind : undefined; };
 
 /** The things that scenarios name, by name → kind. */
 const kindsIn = (files: ScenarioFile[]) => new Map(files.flatMap((file) => file.scenarios).flatMap(({ instances, stories }) => [

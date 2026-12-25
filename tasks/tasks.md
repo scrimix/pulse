@@ -20,6 +20,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - 👀 0.6.4 (the extension 0.7.6), what the project found in 0.6.3: `none` is not 0, and a story line that works something out with it is reported; `dict(q: Quarter in …: e)`; a change `from` a message with a `Dict`; the quarter before, in a scene; copies of what is there from the start; a set-up file checked alone; the layout of a `Dict` in a message
 - 👀 0.6.5, what the project found in 0.6.4: a scene with a type, in a file in another folder; the keys of a `Dict` (`q: Quarter in sold`); `sum` of dicts; messages that no scenario plays are looked for in every folder of the system, and are one line for a module
 - 👀 0.6.6 (the extension 0.7.7), the layout of dicts: a `Dict` inside a `Dict` is `{buy: 1}` everywhere, and has a line for each key when it is longer than 60 characters (the LLM's number); a long `dict(…)` after `else` keeps its indentation
+- 👀 0.6.7: a key in a story can come from a message (`new Energy[q, CheckPower.direction]`), so that a scene is not told again what a message says; worked out before the run, so not from what only the run knows (the LLM's decision)
 - ⬜ the designer's review
 
 </details>
