@@ -40,7 +40,8 @@ export interface Sources {
 
 export function compile({ files, scenarioFile }: Sources, scenarioName?: string): Model {
   const read = (name: string) => {
-    const text = files[name];
+    // The same file can be named in other ways: `./shop.pulse`.
+    const text = files[name] ?? files[Object.keys(files).find((other) => seenFrom('', other) === seenFrom('', name)) ?? ''];
     if (text === undefined) throw new Error(`missing file ${name}`);
     return text;
   };
@@ -78,14 +79,19 @@ const kindsIn = (files: ScenarioFile[]) => new Map(files.flatMap((file) => file.
   ...instances, ...stories.flatMap((story) => story.lines).flatMap((line) => (line.l === 'new' ? [line.instance] : [])),
 ]).map(({ name, kind }) => [name, kind]));
 
+/** Is it a scenario file of this system, even one that does not parse? `name` and `system` as seen from the same place. */
+export function playsSystem(text: string, name: string, system: string): boolean {
+  const named = /(?:^|;)\s*scenarios\s+for\s+"([^"]+)"/m.exec(text)?.[1];
+  return named !== undefined && seenFrom(name, named) === seenFrom('', system);
+}
+
 /** All the scenario files of the system that are there, and the first one that does not parse. */
 function scenarioFiles(files: Sources['files'], scenarios: ScenarioFile, scenarioFile: string, splits: Map<string, Split>, others: OtherFiles): { all: ScenarioFile[]; broken?: string } {
   const all = [scenarios];
   let broken: string | undefined;
-  for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && /^\s*scenarios\s+for\b/m.test(text)) {
+  for (const [name, text] of Object.entries(files)) if (name !== scenarioFile && playsSystem(text, name, seenFrom(scenarioFile, scenarios.system))) {
     try {
-      const file = parseScenarios(text, name, () => splits, others);
-      if (seenFrom(name, file.system) === seenFrom(scenarioFile, scenarios.system)) all.push(file);
+      all.push(parseScenarios(text, name, () => splits, others));
     } catch { broken ??= name; }
   }
   return { all, broken };
@@ -106,9 +112,11 @@ function neverPlayed(system: SystemFile, model: Model, all: ScenarioFile[], brok
     played.sends.add(`${moduleName(line.from)} ${line.message}`);
     for (const to of line.to) played.receives.add(`${moduleName(to)} ${line.message}`);
   }
-  return listing.flatMap((module) => (['receives', 'sends'] as const).flatMap((verb) => module[verb]
-    .filter((message) => model.messages.has(message) && !played[verb].has(`${module.name} ${message}`))
-    .map((message): Problem => ({ kind: 'error', subject: module.name, detail: `${verb} ${message}, which no scenario plays` }))));
+  // One line for each module, so that other errors are not lost among them.
+  return listing.flatMap((module) => (['receives', 'sends'] as const).flatMap((verb): Problem[] => {
+    const missing = module[verb].filter((message) => model.messages.has(message) && !played[verb].has(`${module.name} ${message}`));
+    return missing.length ? [{ kind: 'error', subject: module.name, detail: `${verb} ${missing.join(', ')}, which no scenario plays` }] : [];
+  }));
 }
 
 export function scenarioNames({ files, scenarioFile }: Sources): string[] {

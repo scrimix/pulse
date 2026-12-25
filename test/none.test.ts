@@ -100,3 +100,51 @@ test('a Dict that is the only value of a message keeps its braces at the message
   expect(once).toMatch(/baseline: \{\n {10}13:00.*\n(.*\n)* {8}\};/);
   expect(formatPulse(once)).toBe(once);
 });
+
+test('the keys of a Dict are gone through by their type', () => {
+  const orders = system.replace('message Ask', 'message Orders { filled: Dict<Mtu, Dict<Side, MW>>; } message Ask');
+  const run = (value: string) => simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': orders, 's.pulse': `scenarios for "x.pulse" { scenario A { run until 15:00; story S at 13:00 {
+    Validator -> Orders({14:00: {buy: 1}, 14:15: {sell: 2}, 14:30: {buy: 1, sell: 4}}) -> Trades
+    Trades -> Filled(${value}) -> Validator } } }` } }));
+  const net = run('dict(q: Mtu in Orders.filled: sum(s: Side in Orders.filled[q]: if s == sell then Orders.filled[q][s] else -Orders.filled[q][s]))');
+  expect(net.model.problems.filter((p) => p.kind === 'error')).toEqual([]);
+  expect(net.knowledgeViolations).toEqual([]);
+  expect(base(net.messages[1].payload.power)).toEqual({ '14:00': -1, '14:15': 2, '14:30': 3 });
+  const wrong = (value: string) => run(value).model.problems.filter((p) => p.kind === 'error').map((p) => p.detail).join('\n');
+  expect(wrong('dict(q in Orders.filled: 1 MW)')).toContain('q in Orders.filled goes through its values: for its keys, say their type (q: Mtu in Orders.filled)');
+  expect(wrong('dict(q: Side in Orders.filled: 1 MW)')).toContain('its keys are not Side');
+});
+
+test('sum adds dicts key by key, as + does', () => {
+  const all = 'new Plan P by Trades { baseline: {14:00: 1}; } new Plan R by Trades { baseline: {14:00: 2, 14:15: 3}; }';
+  expect(said(`${all} Trades -> Filled(sum(p in Plan: p.baseline)) -> Validator`)).toEqual([{ '14:00': 3, '14:15': 3 }]);
+  expect(said(`${all} Trades -> Filled(sum(p in [P, R] where p.baseline == {}: p.baseline)) -> Validator`)).toEqual([{}]);
+});
+
+test('a constraint asks what was sold in a quarter', () => {
+  const rule = system.replace(/\}$/, 'constraint Little { kind: resource; formula { forall p in Plan: forall q: Mtu in p.baseline: p.baseline[q] <= 2 MW } } }');
+  const r = simulate(compile({ scenarioFile: 's.pulse', files: { 'x.pulse': rule, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 15:00; story S at 13:00 { new Plan P by Trades { baseline: {14:00: 1, 14:15: 3}; } } } }' } }));
+  expect(r.model.problems.filter((p) => p.kind === 'error')).toEqual([]);
+  expect(r.violations).toHaveLength(1);
+});
+
+test('a scene with a type, in a file in another folder', () => {
+  const files = {
+    '../../x.pulse': system,
+    '../setup/scenes.pulse': 'scenarios for "../../x.pulse" { scene Before(q: Mtu) { Trades -> Ask(q.previous) -> Validator } }',
+    '../common/more.pulse': 'import Before from "../setup/scenes.pulse"; scenarios for "../../x.pulse" { scene Twice(q: Mtu) { play Before(q) play Before(q.next) } }',
+    's.pulse': 'import Twice from "../common/more.pulse"; scenarios for "../../x.pulse" { scenario A { run until 15:00; story S at 13:00 { play Twice(14:30) } } }',
+  };
+  const r = simulate(compile({ scenarioFile: 's.pulse', files }));
+  expect(r.model.problems.filter((p) => p.kind === 'error')).toEqual([]);
+  expect(r.messages.map((m) => (m.payload.mtu as { interval: number[] }).interval[0] / 3600)).toEqual([14.25, 14.5]);
+  // Another way to write the same path.
+  const other = Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replace('for "../../x.pulse"', 'for "./../../x.pulse"')]));
+  expect(simulate(compile({ scenarioFile: 's.pulse', files: other })).messages).toHaveLength(2);
+});
+
+test('what no scenario plays is one line for a module', () => {
+  const listed = system.replace('writes: Look;', 'writes: Look; receives: Net, Ask, Maybe;');
+  const files = { 'x.pulse': listed, 's.pulse': 'scenarios for "x.pulse" { scenario A { run until 15:00; story S at 13:00 { Trades -> Net(1) -> Validator } } }' };
+  expect(compile({ scenarioFile: 's.pulse', files }).problems.filter((p) => p.kind === 'error').map((p) => p.detail)).toEqual(['receives Ask, Maybe, which no scenario plays']);
+});

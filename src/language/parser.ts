@@ -887,7 +887,7 @@ class Parser {
 
   /** A time that is known before the run. While the system is not read yet, any split will do: enough to see what a file is about. */
   private timeOf(e: Expr, loose = false): number | undefined {
-    const splits = this.splitsOf?.(this.plays);
+    const splits = this.splitsOf?.(this.systemPath);
     return knownTime(e, (type) => (splits ? splits.get(type) : { every: 900, from: 0 }), loose);
   }
 
@@ -1036,8 +1036,11 @@ class Parser {
     parser.sceneLines();
   }
 
+  /** The system file, as seen from the file that is played: this one can be in another folder. */
+  private get systemPath(): string { return seenFrom(this.name, this.plays); }
+
   private inScene(tokens: Token[], scene: Scene): Parser {
-    const parser = new Parser(tokens, scene.outline.name, this.splitsOf, this.plays);
+    const parser = new Parser(tokens, scene.outline.name, this.splitsOf, scene.outline.system);
     parser.outline = scene.outline;
     parser.within = [...this.within, scene];
     return parser;
@@ -1263,7 +1266,7 @@ class Parser {
     const name = this.ident();
     if (!this.optP(':')) return { name };
     const type = this.ident();
-    if (this.splitsOf && !this.splitsOf(this.plays).has(type)) { this.i--; this.fail(`${type} is not a type with a split (type Quarter = Interval every 15min); say only the name: ${name}`); }
+    if (this.splitsOf && !this.splitsOf(this.systemPath).has(type)) { this.i--; this.fail(`${type} is not a type with a split (type Quarter = Interval every 15min); say only the name: ${name}`); }
     return { name, type };
   }
 
@@ -1273,7 +1276,7 @@ class Parser {
     const range = this.expr();
     const [from, to] = range.k === 'range' ? [this.timeOf(range.from, true), this.timeOf(range.to, true)] : [];
     if (from === undefined || to === undefined) { this.i = at; this.fail(`say from when until when, written out: 12:00..13:00, or a list: [12:00, 12:15]`); }
-    const split = this.splitsOf?.(this.plays).get(type);
+    const split = this.splitsOf?.(this.systemPath).get(type);
     if (!split) return [clockText(from)];
     for (const end of [from, to]) if (!isOn(split, end)) { this.i = at; this.fail(`${clockText(end)} is not where a ${type} starts or ends`); }
     const starts: string[] = [];

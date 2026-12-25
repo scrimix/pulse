@@ -137,6 +137,15 @@ export function known(model: Model, type: TypeRef | undefined): Known {
   return { thing: type.name };
 }
 
+/** Is this the type of a Dict's keys? A key with a unit cannot be gone through. */
+function keyFits(type: Known, key: Known): boolean {
+  if (!key) return true;
+  if (!type) return false;
+  if ('interval' in key) return 'interval' in type && type.of === key.of;
+  if ('thing' in key) return 'thing' in type && type.thing === key.thing;
+  return 'quantity' in key && 'quantity' in type && ((Boolean(key.quantity.moment) && Boolean(type.quantity.moment)) || (isNumber(key.quantity) && isNumber(type.quantity)));
+}
+
 export const knownField = (model: Model, kind: string | undefined, field: string): Known => (kind ? known(model, fieldType(model, kind, field)) : undefined);
 
 /** What a number type measures, as text to compare: `MW^1 s^1`. Nothing for other types. */
@@ -547,6 +556,14 @@ class UnitCheck {
     if (e.place) this.unlikeField(e.place, scope);
     const source = this.infer(e.source, scope);
     const split = e.type === undefined ? undefined : splitNamed(this.model, e.type);
+    // `q: Quarter in sold`: the keys of a Dict, by their type.
+    if (e.type !== undefined && source && 'map' in source) {
+      const key = known(this.model, { t: 'named', name: e.type });
+      if (!keyFits(key, source.key)) this.say(`${e.name}: ${e.type} in ${e.source.src}: its keys are not ${e.type}`);
+      const inner = this.bind(scope, e.name, source.key ?? key);
+      return e.place ? this.bind(inner, e.place, { quantity: number }) : inner;
+    }
+    if (e.k === 'map' && e.key && !e.type && source && 'map' in source) this.say(`${e.name} in ${e.source.src} goes through its values: for its keys, say their type (${e.name}: ${source.key && 'interval' in source.key ? source.key.of : source.key && 'thing' in source.key ? source.key.thing : 'Quarter'} in ${e.source.src})`);
     if (e.type !== undefined) {
       if (!split) this.say(`${e.name}: ${e.type}: ${e.type} is not a type with a split (type Quarter = Interval every 15min;)`);
       if (source && !('interval' in source)) this.say(`${e.name}: ${e.type} in ${e.source.src}: ${e.source.src} is not an Interval`);
@@ -941,6 +958,8 @@ class UnitCheck {
       }
       case 'sum': {
         const item = this.item(args[0]);
+        // Dicts are added key by key, as with +.
+        if (item && 'map' in item) return item;
         if (!item || !('quantity' in item)) return undefined;
         if (item.quantity.moment) this.say(`${e.src}: adds moments`);
         return item;

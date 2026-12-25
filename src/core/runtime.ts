@@ -2,7 +2,7 @@
 // decisions on one virtual clock. Constraints and module knowledge are checked, never enforced.
 
 import { isModule, keyOfParty, moduleOf } from './parties.ts';
-import { around, clockText } from '../language/clock.ts';
+import { around, clockOf, clockText } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
 import { keyed, keysIn } from '../language/keys.ts';
 import { plainType } from './keys.ts';
@@ -2951,7 +2951,7 @@ class Runtime {
         }
         return false;
       }
-      case 'call': return this.call(e.fn, e.args, env);
+      case 'call': return this.call(e.fn, e.args, env, e);
     }
   }
 
@@ -3026,7 +3026,9 @@ class Runtime {
     // `q: Quarter in evening`: each quarter that has a part of it.
     const parts: Value[] = [];
     if (split && isInterval(source)) for (let [start, end] = around(split, source.interval[0]); start < source.interval[1] - 1e-6; [start, end] = around(split, end)) parts.push({ interval: [start, end] });
-    return (split ? parts : this.items(source, env)).map((item, place) => {
+    // `q: Quarter in sold`: the keys of a Dict.
+    const keys = e.type !== undefined && isDict(source) ? Object.keys(source).map((key) => this.keyValue(key, e.type!)) : undefined;
+    return (keys ?? (split ? parts : this.items(source, env))).map((item, place) => {
       const vars = new Map([...env.vars, [e.name, item]]);
       if (e.place) vars.set(e.place, place);
       const lets = env.lets && new Map([...env.lets].filter(([name]) => name !== e.name && name !== e.place));
@@ -3117,6 +3119,16 @@ class Runtime {
   }
 
   /** A key of a dict as text: a quarter by its start, a moment as it is written. */
+  /** A key of a Dict as the value it was: the quarter that starts at `14:30`, a choice, a thing. */
+  private keyValue(key: string, type: string): Value {
+    const split = splitNamed(this.model, type);
+    const at = clockOf(key);
+    if (split && at !== undefined) return { interval: around(split, at) };
+    const as = known(this.model, { t: 'named', name: type });
+    if (as && 'quantity' in as) return as.quantity.moment && at !== undefined ? this.amounts.moment(at) : Number(key);
+    return this.state.has(key) ? ref(key) : key;
+  }
+
   private dictKey(key: Value, e: Expr): string {
     const as = this.model.measures.get(e);
     if (isInterval(key) && as && 'interval' in as && as.split) return clockText(key.interval[0]);
@@ -3136,7 +3148,7 @@ class Runtime {
     return as && 'quantity' in as && !as.quantity.zero ? this.amounts.of(0, as.quantity) : v;
   }
 
-  private call(fn: string, args: Expr[], env: Env): Value {
+  private call(fn: string, args: Expr[], env: Env, e?: Expr): Value {
     const arg = (k: number) => this.eval(args[k], env);
     switch (fn) {
       case 'point': return this.pointOrNone(arg(0), env);
@@ -3151,6 +3163,8 @@ class Runtime {
       case 'sum': {
         const values = this.items(arg(0), env);
         if (values.includes(null) && !this.nothing.length) this.none(null, args[0].k === 'map' ? args[0].body : args[0], env);
+        const as = e && this.model.measures.get(e);
+        if (!values.includes(null) && (values.length ? values.every(isDict) : as && 'map' in as)) return (values as Record<string, Value>[]).reduce((total, v) => this.together('+', total, v, `sum(${args[0].src})`) as Record<string, Value>, {});
         return values.includes(null) ? null : values.reduce<Value>((total, v) => this.amounts.add('+', total, v, `sum(${args[0].src})`), 0);
       }
       case 'min': case 'max': {

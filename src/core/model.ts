@@ -366,6 +366,10 @@ function valueType(model: Model, value: Expr, vars: Vars = new Map()): TypeRef {
     case 'let': return valueType(model, value.body, new Map([...vars, [value.name, typeOf(value.value)]]));
     case 'call': {
       if (splitNamed(model, value.fn)) return named(value.fn);
+      if (value.fn === 'sum' && value.args[0]) {
+        const item = listOf(model, typeOf(value.args[0]));
+        if (item && behind(model, item).t === 'dict') return item;
+      }
       if (['overlap', 'now', 'abs', 'floor', 'sum', 'length', 'distance', 'pathLength'].includes(value.fn)) return named('Number');
       if (value.fn === 'became') return named('Bool');
       if (value.fn === 'lyingAt' && value.args[0].k === 'name') return named(value.args[0].name);
