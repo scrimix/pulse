@@ -19,6 +19,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - 👀 0.6.3 (the extension 0.7.5): dicts by the quarter written, changed, added and compared; a number worked out from an old copy is a use of it, also from one kept in a thing that is worked on, and only what it was worked out from is compared; and the check before the run knows the type of a value worked out inside a message (`map`, `if`, `last`, `min`, `+` on lists), sees a list of the wrong things, and says "cannot tell what … is" where it does not know
 - 👀 0.6.4 (the extension 0.7.6), what the project found in 0.6.3: `none` is not 0, and a story line that works something out with it is reported; `dict(q: Quarter in …: e)`; a change `from` a message with a `Dict`; the quarter before, in a scene; copies of what is there from the start; a set-up file checked alone; the layout of a `Dict` in a message
 - 👀 0.6.5, what the project found in 0.6.4: a scene with a type, in a file in another folder; the keys of a `Dict` (`q: Quarter in sold`); `sum` of dicts; messages that no scenario plays are looked for in every folder of the system, and are one line for a module
+- 👀 0.6.6 (the extension 0.7.7), the layout of dicts: a `Dict` inside a `Dict` is `{buy: 1}` everywhere, and has a line for each key when it is longer than 60 characters (the LLM's number); a long `dict(…)` after `else` keeps its indentation
 - ⬜ the designer's review
 
 </details>

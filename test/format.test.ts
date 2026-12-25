@@ -208,3 +208,30 @@ describe('Pulse formatter', () => {
     expect(() => formatPulse('system S { # }')).toThrow(/unexpected character/);
   });
 });
+
+test('a Dict inside a Dict has the braces of a Dict, and a long one a line for each key', () => {
+  const story = (line: string) => {
+    const once = formatPulse(`scenarios for "x.pulse" {\nscenario A {\nstory S at 13:00 {\n${line} } } }`);
+    expect(formatPulse(once)).toBe(once);
+    return once.split('\n').slice(3, -4).map((l) => l.slice(6));
+  };
+  expect(story('play First({14:00: {buy: 1}, 14:15: {sell: 2, buy: 3}}, Ann)')).toEqual(['play First({14:00: {buy: 1}, 14:15: {sell: 2, buy: 3}}, Ann)']);
+  const long = '{14:00: {buy: 1 MW}, 14:15: {sell: 2 MW}, 14:30: {buy: 1 MW}}';
+  const lines = ['  14:00: {buy: 1 MW},', '  14:15: {sell: 2 MW},', '  14:30: {buy: 1 MW}'];
+  expect(story(`play First(${long})`)).toEqual(['play First({', ...lines, '})']);
+  expect(story(`A -> First(${long}) -> B`)).toEqual(['A -> First({', ...lines, '}) -> B']);
+  expect(story(`new P by A { net = ${long}; }`)).toEqual(['new P by A {', '  net = {', ...lines.map((l) => `  ${l}`), '  };', '}']);
+});
+
+test('a long call after else breaks inside, from the line of the else', () => {
+  const call = 'dict(q: Mtu in trade.power: sum(s: Side in filled[q]: if s == sell then filled[q][s] else -filled[q][s]))';
+  const once = formatPulse(`scenarios for "x.pulse" { scenario A { story S at 13:00 { change P by A { sold: if trade.first then trade.power else ${call}; } } } }`);
+  expect(formatPulse(once)).toBe(once);
+  expect(once.split('\n').slice(4, -5).map((l) => l.slice(8))).toEqual([
+    'sold: if trade.first then trade.power',
+    '  else dict(',
+    '    q: Mtu in trade.power:',
+    '      sum(s: Side in filled[q]: if s == sell then filled[q][s] else -filled[q][s])',
+    '  );',
+  ]);
+});

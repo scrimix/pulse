@@ -13,6 +13,7 @@
 // - `name: Type = value`, `target = value` and `let name = value` break after `=` when too long, and keep
 //   a line break there when the source has one. A `[…]` or `{…}` literal stays on the line of the `=`, and
 //   so does a single call `sum(…)` that would not fit on the next line either.
+// - A Dict of Dicts longer than 60 characters has a line for each key.
 // - Comments inside a `formula { … }` stay with the token they precede, or follow on its line.
 // - Rules (`Module: trigger => decision`) keep a line break before `=>` when the source has one;
 //   otherwise they break there only when too long. A long `on Message(…) when condition` breaks
@@ -168,7 +169,7 @@ class Structure {
 
   /** `power: {14:00: -1, 14:15: 2};`: a dict is a value, written in one piece. `{ a: 1; b: 2; }` is a record. */
   private isDict(before: Part | undefined): boolean {
-    if (!before || before.kind === 'block' || !isPunct(before, ':')) return false;
+    if (!before || before.kind === 'block' || !(isPunct(before, ':') || isPunct(before, '='))) return false;
     const inner = this.tokens.slice(this.i + 1, closing(this.tokens, this.i));
     if (!inner.length || inner.some((token) => token.kind === 'comment')) return false;
     return inner[0].kind !== 'name' || !isPunct(inner[1], ':') || (topLevel(inner, (t) => isPunct(t, ',')) > 0 && topLevel(inner, (t) => isPunct(t, ';')) < 0);
@@ -369,6 +370,11 @@ function entryDoc(tokens: Tok[], colon: number): Doc {
   const end = semicolon ? ';' : '';
   if (!values.length) return [inline(tokens.slice(0, colon)), ':', end];
   if (values.length === 1 && isBraced(values[0])) return [inline(tokens.slice(0, colon)), ': ', inline(values[0]), end];
+  // A choice or a call breaks from where the entry starts.
+  if (values.length === 1 && (isName(values[0][0], 'if') || isCall(values[0]))) {
+    const value = expression(values[0]);
+    return [inline(tokens.slice(0, colon)), ': ', isCall(values[0]) ? value : indent(value), end];
+  }
   const contents = values.map((value, k): Doc => [inline(value), k < values.length - 1 ? ',' : end]);
   return [inline(tokens.slice(0, colon)), ': ', indent({ t: 'fill', parts: join(line, contents) })];
 }
@@ -499,8 +505,7 @@ function assignment(tokens: Tok[], equals: number): Doc {
   if (rest[0].newlines > 0) return group([head, indent([hardline, body])]);
   const isLiteral = (isPunct(value[0], '[') || isPunct(value[0], '{')) && closing(value, 0) === value.length - 1;
   if (isLiteral) return [head, ' ', body];
-  const isCall = isName(value[0]) && isPunct(value[1], '(') && closing(value, 1) === value.length - 1;
-  return isCall && suffix <= 0 ? [head, { t: 'hug', doc: body, broken: false }] : group([head, indent([line, body])]);
+  return isCall(value) && suffix <= 0 ? [head, { t: 'hug', doc: body, broken: false }] : group([head, indent([line, body])]);
 }
 
 /** The `in` that ends the value of the `let` at the start; a quantifier or `let` in the value has its own. */
@@ -548,7 +553,11 @@ function ifDoc(tokens: Tok[]): Doc {
 function branchDoc(tokens: Tok[]): Doc {
   const start = isName(tokens[0], 'else') ? 1 : 0;
   const prefix: Doc[] = start ? [printed(tokens[0])] : [];
-  if (!isName(tokens[start], 'if')) return group([prefix, indent([line, expression(tokens.slice(start))])]);
+  if (!isName(tokens[start], 'if')) {
+    const value = tokens.slice(start);
+    // `else dict(…)`: a call too long for a line of its own starts here and breaks inside.
+    return isCall(value) ? [prefix, { t: 'hug', doc: expression(value), broken: false }] : group([prefix, indent([line, expression(value)])]);
+  }
   const then = ownWord(tokens, start + 1, 'then');
   const condition = [prefix, start ? ' ' : '', printed(tokens[start]), ' ', indent(expression(tokens.slice(start + 1, then)))];
   if (then === tokens.length) return condition;
@@ -614,8 +623,14 @@ function needsSpace(previous: Tok, next: Tok): boolean {
 /** `{ … }` and nothing else. */
 const isBraced = (tokens: Tok[]) => isPunct(tokens[0], '{') && closing(tokens, 0) === tokens.length - 1;
 
+/** `sum(…)` and nothing else. */
+const isCall = (tokens: Tok[]) => isName(tokens[0]) && isPunct(tokens[1], '(') && closing(tokens, 1) === tokens.length - 1;
+
+/** A Dict of Dicts longer than this has a line for each key. */
+const nestedWidth = 60;
+
 /** Tokens on one logical line; bracketed lists may break. */
-function inline(tokens: Tok[]): Doc {
+function inline(tokens: Tok[], inDict = false): Doc {
   const docs: Doc[] = [];
   const joined = (a: Tok, b: Tok) => (isPunct(a, '..') || isPunct(b, '..')) && !apart(tokens);
   let previous: Tok | undefined;
@@ -627,7 +642,7 @@ function inline(tokens: Tok[]): Doc {
       const [open, end] = [printed(token), tokens[close] ? printed(tokens[close]) : opens[token.text]];
       const within = tokens.slice(k + 1, close);
       // `{14:00: -1, 14:15: 2}` is a dict, `{ a: 1; b: 2; }` a record.
-      const isDict = token.text === '{' && within.length > 0 && topLevel(within, (t) => isPunct(t, ';')) < 0 && (within[0].kind !== 'name' || topLevel(within, (t) => isPunct(t, ',')) > 0);
+      const isDict = token.text === '{' && within.length > 0 && topLevel(within, (t) => isPunct(t, ';')) < 0 && (inDict || within[0].kind !== 'name' || topLevel(within, (t) => isPunct(t, ',')) > 0);
       const { pieces, separators } = splitTop(within, token.text === '{' && !isDict ? ';' : ',');
       const separated = (layout: (piece: Tok[]) => Doc) => pieces.map((piece, n): Doc => [layout(piece), separators[n] ? printed(separators[n]) : '']);
       if (!pieces.length) docs.push(open, end);
@@ -640,8 +655,14 @@ function inline(tokens: Tok[]): Doc {
       } else if (token.text === '(' && isBraced(within)) {
         // `OrderBooks({ … })`: the only value breaks inside its own braces.
         docs.push(open, inline(within), end);
+      } else if (isDict) {
+        const entries = separated((piece) => dictEntry(piece));
+        const whole = group([open, indent([softline, join(line, entries)]), softline, end]);
+        const nested = pieces.length > 1 && pieces.some((piece) => isPunct(piece.at(-1), '}'));
+        if (nested && render(whole, Infinity).length > nestedWidth) docs.push([open, indent([hardline, join(hardline, entries)]), hardline, end]);
+        else docs.push(whole);
       } else {
-        const edge = token.text === '{' && !isDict ? line : softline;
+        const edge = token.text === '{' ? line : softline;
         docs.push(group([open, indent([edge, join(line, separated(expression))]), edge, end]));
       }
       previous = tokens[close] ?? token;
@@ -652,6 +673,13 @@ function inline(tokens: Tok[]): Doc {
     previous = token;
   }
   return docs;
+}
+
+/** `14:00: {buy: 1}`: braces in a Dict are a Dict too, also with one name in them. */
+function dictEntry(tokens: Tok[]): Doc {
+  const colon = topLevel(tokens, (t) => isPunct(t, ':'));
+  const value = tokens.slice(colon + 1);
+  return colon > 0 && isBraced(value) ? [inline(tokens.slice(0, colon + 1)), ' ', inline(value, true)] : expression(tokens);
 }
 
 type Mode = 'flat' | 'break';
