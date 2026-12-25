@@ -57,6 +57,14 @@ describe('a thing that is a list', () => {
     expect(r.run.views.at(-1)!.state.get('Staged[14:00]')!.fields).toMatchObject({ list: [], synced: false });
   });
 
+  test('gives what is added the type of its items', () => {
+    const r = play(`new Orders[14:00] by Agent = []; change Orders[14:00] by Agent = self + [${one}]; Agent -> SendPlain(Orders[14:00] + [${one}]) -> Bot`);
+    expect(r.errors).toEqual([]);
+    expect(r.labels.find((l) => l.startsWith('Orders[14:00] {') && l.includes('was []'))).toContain('power: 1 MW; price: 50 EUR');
+    expect(r.labels.find((l) => l.includes('SendPlain'))).not.toMatch(/ = .*power: 1;/);
+    expect(play(`new Orders[14:00] by Agent = []; change Orders[14:00] by Agent = self + [{ sde: buy; power: 1; price: 5; }];`).errors.join()).toContain('Order, which has no sde');
+  });
+
   test('is a list in every formula', () => {
     const it = 'Staged[14:00]';
     const all = [`sum(t in ${it}: t.power)`, `${it}[1].power`, `first(${it}).power`, `sum(t in ${it}[1..]: t.power)`, `count(t in ${it}) * 1 MW`, `length(${it}) * 1 MW`,

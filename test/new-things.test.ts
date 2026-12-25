@@ -175,6 +175,18 @@ describe('a message with the whole key is about that thing', () => {
     expect(made('14:15').odd).toEqual(['changes Command[14:00] from TradeMade, which is about Command[14:15]']);
   });
 
+  test('or through the one record it carries that has it, also inside another', () => {
+    const record = (type: string) => (s: string) => s.replace('message TradesChanged { mtu: Mtu; }', `type Deal { mtu: Mtu; power: MW; } type Same = Deal; type Row { deal: Same; } message TradesChanged { ${type} }`);
+    const deal = (quarter: string) => `{ mtu: ${quarter}; power: 1; }`;
+    const one = (quarter: string) => change(`Exchange -> TradesChanged(${deal(quarter)}) -> Commands`, '14:00', record('deal: Same;'));
+    expect([one('14:00').errors, one('14:00').odd]).toEqual([[], []]);
+    expect(one('14:15').odd).toEqual(['changes Command[14:00] from TradesChanged, which is about Command[14:15]']);
+    const inside = change(`Exchange -> TradesChanged({ deal: ${deal('14:15')}; }) -> Commands`, '14:00', record('row: Row;'));
+    expect([inside.errors, inside.odd]).toEqual([[], ['changes Command[14:00] from TradesChanged, which is about Command[14:15]']]);
+    const two = change(`Exchange -> TradesChanged(${deal('14:00')}, ${deal('14:15')}) -> Commands`, '14:00', record('sold: Deal; bought: Deal;'));
+    expect(two.errors).toEqual(['Command[14:00] is changed from TradesChanged, which does not say which Command it is about: it has sold.mtu and bought.mtu']);
+  });
+
   test('a part of the key is not enough', () => {
     const fleet = (fields: string) => (s: string) => s.replace('Command[mtu: Mtu]', 'Command[battery: id Battery, mtu: Mtu]').replace('TradesChanged { mtu: Mtu; }', `TradesChanged { ${fields} }`);
     expect(change('Exchange -> TradesChanged(North) -> Commands', 'North, 14:00', fleet('battery: id Battery;')).errors).toEqual(['Command[North, 14:00] is changed from TradesChanged, which does not say which Command it is about: it has no mtu (Mtu)']);

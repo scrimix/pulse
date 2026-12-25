@@ -8,7 +8,7 @@ import { keyed, keysIn, keyText } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Step, Story, StoryLine } from '../language/ast.ts';
 import {
-  fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, takes, itemFor, keySource, moduleItems, partyOf, refersTo, type Model,
+  behind, fieldType, instanceKind, isAbout, isCalculated, isLocated, isSubtype, isWaitedFor, issueFor, takes, itemFor, keySource, moduleItems, partyOf, refersTo, type Model,
   splitNamed, writtenAt,
 } from './model.ts';
 import {
@@ -1519,9 +1519,19 @@ class Runtime {
     const keys = per && def ? per.map((key): Value => {
       const source = keySource(this.model, def, kind, key);
       if (!source?.of) return (source && payload[key]) ?? null;
-      const thing = payload[source.of];
-      if (isCopy(thing)) return thing.copy[key] ?? null;
-      return isRef(thing) ? this.state.get(thing.ref)?.fields[key] ?? null : null;
+      let fields = def.fields;
+      let of: string | undefined;
+      let at: Value = payload;
+      const step = (field: string) => (isObject(at) ? this.recordField(at, of, field, this.latest()) : null);
+      for (const field of source.of) {
+        at = step(field);
+        const type = fields.find((f) => f.name === field)?.type;
+        of = type && refersTo(behind(this.model, type));
+        const record = of === undefined ? undefined : this.model.types.get(of);
+        fields = record?.d === 'type' ? record.fields ?? [] : [];
+      }
+      if (isCopy(at)) return at.copy[key] ?? null;
+      return isRef(at) ? this.state.get(at.ref)?.fields[key] ?? null : step(key);
     }) : [];
     if (keys.length && !keys.includes(null)) return this.keyedName(kind, keys);
     const links = (id: string, but: string[] = []) => {

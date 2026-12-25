@@ -623,6 +623,17 @@ class UnitCheck {
       this.give(e.else, expected, scope, what);
       return;
     }
+    // `self + [{ side: buy; power: 1; }]`: what is added is of the list's type too.
+    if ('list' in expected && e.k === 'binary' && e.op === '+') {
+      const item = expected.list;
+      for (const side of [e.left, e.right]) {
+        const isWhole = side.k === 'list' || side.k === 'map' || (side.k === 'binary' && side.op === '+');
+        const given = isWhole || side.k === 'record' ? undefined : this.infer(side, scope);
+        const isOne = item && 'thing' in item && given && 'thing' in given && given.thing === item.thing;
+        this.give(side, isWhole || (given && 'list' in given) || (this.isListThing(given) && !isOne) ? expected : item, scope, what);
+      }
+      return;
+    }
     if ('list' in expected && e.k === 'list') { e.items.forEach((item) => this.give(item, expected.list, scope, what)); return; }
     if ('map' in expected && e.k === 'map' && e.key) {
       const inner = this.bound(scope, e);

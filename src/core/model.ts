@@ -772,24 +772,35 @@ export function isAbout(model: Model, message: MessageDef, kind: string): boolea
 
 /**
  * Where a message has the value of a key field: in its own field of that name and type (`quarter: Quarter`), or else in
- * the one thing it names that has such a field (`of`: a trade, for its quarter), or else as the keys of a Dict (`dicts`:
- * `power: Dict<Quarter, MW>`), which is about each of them. Undefined when it has none.
+ * the one thing or record it carries that has such a field (`of`: the way to it, `row`, `trade`), or else as the keys of
+ * a Dict (`dicts`: `power: Dict<Quarter, MW>`), which is about each of them. Undefined when it has none, or several.
  */
-export function keySource(model: Model, message: MessageDef, kind: string, key: string): { of?: string; dicts?: string[] } | undefined {
+export function keySource(model: Model, message: MessageDef, kind: string, key: string): { of?: string[]; dicts?: string[] } | undefined {
+  const { own, through, dicts } = keyPlaces(model, message, kind, key);
+  return own ? {} : through.length === 1 ? { of: through[0] } : dicts.length ? { dicts } : undefined;
+}
+
+function keyPlaces(model: Model, message: MessageDef, kind: string, key: string): { own: boolean; through: string[][]; dicts: string[] } {
   const wanted = plainType(model, fieldType(model, kind, key)!);
   const same = (field: FieldDecl): boolean => {
     const type = field.name === key ? plainType(model, field.type) : undefined;
     return type !== undefined && wanted !== undefined && (type === wanted || (model.kinds.has(type) && isSubtype(model, type, wanted)));
   };
-  if (message.fields.some(same)) return {};
-  const through = message.fields.filter((field) => field.type.t !== 'list' && model.kinds.get(refersTo(field.type))?.fields.some(same));
-  if (through.length === 1) return { of: through[0].name };
+  // A thing has it or not; a record can also hold another one that has it.
+  const ways = (fields: FieldDecl[], seen: string[] = []): string[][] => fields.flatMap((field) => {
+    const type = behind(model, field.type);
+    const name = refersTo(type);
+    if (model.kinds.has(name)) return model.kinds.get(name)!.fields.some(same) ? [[field.name]] : [];
+    const record = type.t === 'named' && !seen.includes(name) ? model.types.get(name) : undefined;
+    if (record?.d !== 'type' || !record.fields) return [];
+    return record.fields.some(same) ? [[field.name]] : ways(record.fields, [...seen, name]).map((way) => [field.name, ...way]);
+  });
   const dicts = message.fields.filter((field) => {
     const type = behind(model, field.type);
     const by = type.t === 'dict' ? plainType(model, type.key) : undefined;
     return by !== undefined && by === wanted;
   });
-  return dicts.length ? { dicts: dicts.map((field) => field.name) } : undefined;
+  return { own: message.fields.some(same), through: ways(message.fields), dicts: dicts.map((field) => field.name) };
 }
 
 /** The parts of the key of `kind` that the message does not say. */
@@ -1248,8 +1259,12 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
         const own = moduleOf(model, by)?.per;
         const ownKey = (key: string) => Boolean(own && fieldType(model, kind, key) && isSubtype(model, refersTo(fieldType(model, kind, key)!), refersTo(own.type)));
         if (own && model.kinds.get(kind)!.per && missingKeys(model, message, kind).every(ownKey)) continue;
-        const missing = model.kinds.get(kind)!.per && missingKeys(model, message, kind).map((key) => `${key} (${plainType(model, fieldType(model, kind, key)!)})`);
-        report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: ${missing ? `it has no ${missing.join(', ')}` : 'it can only make a new one'}`);
+        const missing = model.kinds.get(kind)!.per && missingKeys(model, message, kind).map((key) => {
+          const { through } = keyPlaces(model, message, kind, key);
+          return { several: through.length > 1, text: through.length > 1 ? through.map((way) => [...way, key].join('.')).join(' and ') : `${key} (${plainType(model, fieldType(model, kind, key)!)})` };
+        });
+        const several = missing ? missing.filter((m) => m.several) : [];
+        report('error', lineOf(story, loc), `${name} is changed from ${source}, which does not say which ${kind} it is about: ${several.length ? `it has ${several.map((m) => m.text).join(', ')}` : missing ? `it has no ${missing.map((m) => m.text).join(', ')}` : 'it can only make a new one'}`);
       }
       if (!fields.length) report('error', lineOf(story, loc), `${name} is changed, but the line does not say what changes: { field: value; }`);
       for (const field of given) if (model.lifecycles.get(`${kind}.status`)?.field === field) report('error', lineOf(story, loc), `${name}.${field} goes through its lifecycle: the messages move it`);
