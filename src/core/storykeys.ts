@@ -6,10 +6,10 @@ import { clockText, knownTime, writtenTime } from '../language/clock.ts';
 import { keyed, keysIn, keyText } from '../language/keys.ts';
 import { parseExpression } from '../language/parser.ts';
 import { plainType } from './keys.ts';
-import { fieldType, lineOf, splitNamed, type Model } from './model.ts';
+import { behind, fieldType, lineOf, splitNamed, type Model } from './model.ts';
 
-/** A value that is known before the run, with its type when a field says it. */
-interface Known { value: Expr; type?: TypeRef }
+/** A value that is known before the run, with its type when a field says it. `record`: what is known of each of its fields. */
+interface Known { value: Expr; type?: TypeRef; record?: Values }
 type Values = Map<string, Known | string>;
 
 /** Why a value is not known before the run. */
@@ -17,6 +17,16 @@ class Unknown extends Error {}
 
 const bool = (value: boolean): Known => ({ value: { k: 'bool', value, src: String(value) } });
 const number = (value: number): Known => ({ value: { k: 'num', value, src: String(value) } });
+
+interface Field { name: string; value: Expr; type?: TypeRef }
+
+/** Each field with its value, or why that is not known. */
+const known = (fields: Field[], work: (value: Expr) => Known): Values => new Map(fields.map(({ name, value, type }): [string, Known | string] => {
+  try { return [name, { ...work(value), ...(type ? { type } : {}) }]; } catch (error) {
+    if (error instanceof Unknown) return [name, error.message];
+    throw error;
+  }
+}));
 
 export function workOutKeys(model: Model, report: (subject: string, detail: string) => void): void {
   const { stories } = model.scenario;
@@ -28,9 +38,9 @@ export function workOutKeys(model: Model, report: (subject: string, detail: stri
   // Every change first. One whose key is not worked out yet can be of any thing of its kind.
   for (const story of stories) for (const line of story.lines) if (line.l === 'new' || line.l === 'change') {
     const thing = line.l === 'new' ? line.instance : line.change;
-    const known = written(thing.name);
-    if (line.l === 'change' || madeAlready.has(thing.name) || (!known && line.orChange)) {
-      for (const f of thing.fields) changed.set(`${known ? thing.name : thing.name.split('[')[0]}.${f.name}`, story.name);
+    const isKnown = written(thing.name);
+    if (line.l === 'change' || madeAlready.has(thing.name) || (!isKnown && line.orChange)) {
+      for (const f of thing.fields) changed.set(`${isKnown ? thing.name : thing.name.split('[')[0]}.${f.name}`, story.name);
     }
     if (line.l === 'new') madeAlready.add(thing.name);
   }
@@ -67,6 +77,25 @@ export function workOutKeys(model: Model, report: (subject: string, detail: stri
       if (e.k === 'unary' && e.op === '-') { const n = count(e.e); return n && { ...n, value: -n.value }; }
       return e.k === 'num' ? { value: e.value, unit: e.time ? 's' : e.unit ?? '' } : undefined;
     };
+    /** The record whose calculated field is worked out: a bare name is one of its fields. */
+    let own: Known | undefined;
+    const typeOf = ({ type }: Known) => {
+      const of = type && behind(model, type);
+      const decl = of?.t === 'named' ? model.types.get(of.name) : undefined;
+      return decl?.d === 'type' && decl.fields ? { name: decl.name, fields: decl.fields } : undefined;
+    };
+    /** A field of a record: what it was given, or what its type works out from that. */
+    const inRecord = (record: Known, name: string, src: string): Known => {
+      const field = typeOf(record)?.fields.find((f) => f.name === name);
+      const given = record.record!.get(name);
+      if (typeof given === 'string') throw new Unknown(given);
+      if (given) return { ...given, ...(field ? { type: field.type } : {}) };
+      if (!field) throw new Unknown(`${typeOf(record)?.name ?? src} has no ${name}`);
+      if (!field.init) throw new Unknown(`${src} is not given`);
+      const before = own;
+      own = record;
+      try { return { ...work(field.init), type: field.type }; } finally { own = before; }
+    };
     const work = (e: Expr): Known => {
       const unknown = () => new Unknown(`${e.src} is not known before the run`);
       if (e.k === 'member') {
@@ -81,6 +110,7 @@ export function workOutKeys(model: Model, report: (subject: string, detail: stri
           return given;
         }
         const target = work(e.target);
+        if (target.record) return inRecord(target, e.field, e.src);
         const name = keyText(target.value);
         if (name !== undefined && kindOf.has(name)) {
           const type = target.type?.t === 'optional' ? target.type.of : target.type;
@@ -125,6 +155,11 @@ export function workOutKeys(model: Model, report: (subject: string, detail: stri
         const name = keyed(e.target.name, keysIn(e.index).map(text));
         return { value: { k: 'name', name, src: name } };
       }
+      if (e.k === 'record') return { value: e, record: known(e.fields, work) };
+      if (own && e.k === 'name') {
+        if (e.name === 'self') return own;
+        if (typeOf(own)?.fields.some((f) => f.name === e.name)) return inRecord(own, e.name, e.name);
+      }
       if (keyText(e) !== undefined || ['num', 'none', 'bool'].includes(e.k) || count(e)) return { value: e };
       throw unknown();
     };
@@ -146,12 +181,7 @@ export function workOutKeys(model: Model, report: (subject: string, detail: stri
   /** Twice: a thing can be made in a story that is written further down. */
   for (const last of [false, true]) for (const story of stories) {
     const said = new Map<string, Values>();
-    const keep = (fields: { name: string; value: Expr; type?: TypeRef }[]): Values => new Map(fields.map(({ name, value, type }): [string, Known | string] => {
-      try { return [name, { ...worker(said, new Set()).work(value), ...(type ? { type } : {}) }]; } catch (error) {
-        if (error instanceof Unknown) return [name, error.message];
-        throw error;
-      }
-    }));
+    const keep = (fields: Field[]): Values => known(fields, (value) => worker(said, new Set()).work(value));
     for (const line of story.lines) {
       if (line.l === 'message') {
         let place = 0;

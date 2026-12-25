@@ -23,6 +23,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - 👀 0.6.7: a key in a story can come from a message (`new Energy[q, CheckPower.direction]`), so that a scene is not told again what a message says; worked out before the run, so not from what only the run knows (the LLM's decision)
 - 👀 0.6.8: the trace shows what came out of every value that a message works out (`max(0, -Reading.energy) = 0.499 MWh`), and not only of a plain field
 - 👀 0.6.9 (the extension 0.7.8): a thing can be a list (`entity Orders[run: Time] = List<Order>;`); a record in a message; calculated fields of a record; what is wrong in a record is said, also commas for `;`
+- 👀 0.6.10: another name for a record (`type Trade = Order;`) has its fields in a message; a key can come from a field of a record in a message (`Free[Enter.order.side]`)
 - ⬜ the designer's review
 
 </details>

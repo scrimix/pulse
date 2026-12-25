@@ -302,7 +302,7 @@ export function splitNamed(model: Model, name: string): Split | undefined {
 }
 
 /** The type behind an alias (`type Trades = List<Trade>`) and a `?`. */
-function behind(model: Model, type: TypeRef): TypeRef {
+export function behind(model: Model, type: TypeRef): TypeRef {
   if (type.t === 'optional') return behind(model, type.of);
   const decl = type.t === 'named' ? model.types.get(type.name) : undefined;
   return decl?.d === 'type' && decl.alias && !decl.split ? behind(model, decl.alias) : type;
@@ -393,7 +393,8 @@ function valueType(model: Model, value: Expr, vars: Vars = new Map()): TypeRef {
       const target = typeOf(value.target);
       const range = behind(model, target);
       if (range.t === 'range' && ['min', 'max'].includes(value.field)) return range.of;
-      const of = refersTo(target);
+      // `type Trade = Order;`: a trade has the fields of an order.
+      const of = refersTo(splitNamed(model, refersTo(target)) ? target : range);
       // `q.start` is a moment, `q.next` another one of the same.
       if (of === 'Interval' || splitNamed(model, of)) return named(['previous', 'next'].includes(value.field) ? of : 'Number');
       if (model.kinds.get(of)?.nodes.some((node) => node.name === value.field)) return named('Node');
@@ -1152,7 +1153,7 @@ function madeOf(model: Model, value: Expr): string[] {
     if (typeof node !== 'object' || node === null) return;
     const e = node as Expr;
     if (e.k === 'member') {
-      const kind = refersTo(valueType(model, e.target));
+      const kind = refersTo(behind(model, valueType(model, e.target)));
       if (model.kinds.has(kind) && fieldType(model, kind, e.field)) found.add(`${kind}.${e.field}`);
     }
     Object.values(e).forEach(visit);
@@ -1440,7 +1441,8 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
         if (dict.t === 'dict' && value.k === 'dict') { value.keys.forEach((key, k) => { check(dict.key, key, vars, what); check(dict.value, value.values[k], vars, what); }); return; }
         if (dict.t === 'dict' && value.k === 'map' && value.key) { const inner = itemVars(model, value, vars); check(dict.key, value.key, inner, what); check(dict.value, value.body, inner, what); return; }
         if (dict.t === 'dict' && value.k === 'binary' && ['+', '-'].includes(value.op)) { check(type, value.left, vars, what); check(type, value.right, vars, what); return; }
-        const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
+        const choice = behind(model, type);
+        const choices = choice.t === 'named' ? model.types.get(choice.name) : undefined;
         if (choices?.d === 'enum' && value.k === 'name' && !vars.has(value.name)) {
           if (!choices.values.includes(value.name)) report(where, `${what} is ${choices.values.join(', ')}; given ${value.name}`);
           return;

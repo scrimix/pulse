@@ -18,6 +18,11 @@ const system = `system Trading {
     message Saw { trade: Trade; }
     message Which { trade: id Trade; }
     message Answer { power: MW; }
+    type Order { quarter: Mtu; side: Side; power: MW; direction: Direction = if side == sell then Generation else Consumption; note: Text?; }
+    type Deal = Order;
+    type Row { deal: Deal; }
+    message Enter { order: Deal; }
+    message Rows { row: Row; }
   }
   module Trades { knows: Market; writes: Trade; }
   module Validator { knows: Market; writes: Energy; }
@@ -61,6 +66,29 @@ describe('a key from a message', () => {
     expect([r.errors, r.odd, r.energy.map(([id]) => id)]).toEqual([[], [], ['Energy[14:30, Generation]']]);
     expect(trade('Which').errors.join()).toContain('Which.trade says only which Trade it is');
     expect(trade('Saw', 'change T by Trades { quarter: 14:45; }').errors.join()).toContain('Saw.trade.quarter changes in story A');
+  });
+});
+
+describe('a record in a message', () => {
+  const order = '{ quarter: 14:30; side: sell; power: 1; }';
+
+  test('says a key: its fields, also inside another record, under another name of the type, and worked out by it', () => {
+    const r = play(`Trades -> Enter(${order}) -> Validator new Energy[Enter.order.quarter.next, Enter.order.direction] by Validator { power: Enter.order.power; }
+      Trades -> Rows({ deal: Enter.order; }) -> Validator new Energy[Rows.row.deal.quarter, if Rows.row.deal.side == sell then Consumption else Generation] by Validator { power: 2; }`);
+    expect([r.errors, r.odd]).toEqual([[], []]);
+    expect(r.energy.map(([id]) => id)).toEqual(['Energy[14:45, Generation]', 'Energy[14:30, Consumption]']);
+  });
+
+  test('gives a field to the next message, and a key comes from that', () => {
+    const r = play(`Olga -> Enter(${order}) -> Trades Trades -> CheckPower(Enter.order.quarter, Enter.order.direction, Enter.order.power) -> Validator ${make.replace('[q', '[14:30')}`);
+    expect([r.errors, r.odd]).toEqual([[], []]);
+    expect(r.energy).toEqual([['Energy[14:30, Generation]', expect.objectContaining({ power: 1 })]]);
+  });
+
+  test('that lacks the field, or has none of that name, says so', () => {
+    const error = (record: string, key: string) => play(`Trades -> Enter(${record}) -> Validator new Energy[14:30, ${key}] by Validator { power: 1; }`).errors.join();
+    expect(error('{ quarter: 14:30; power: 1; }', 'Enter.order.direction')).toContain('side is not given');
+    expect(error(order, 'Enter.order.way')).toContain('Order has no way');
   });
 });
 
