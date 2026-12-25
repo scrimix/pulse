@@ -4,7 +4,7 @@
 import { isModule, keyOfParty, moduleOf } from './parties.ts';
 import { around, clockOf, clockText } from '../language/clock.ts';
 import type { SourceLocation } from '../language/lexer.ts';
-import { keyed, keysIn } from '../language/keys.ts';
+import { keyed, keysIn, keyText } from '../language/keys.ts';
 import { plainType } from './keys.ts';
 import type { Change, FieldDecl, Expr, TypeRef, Step, Story, StoryLine } from '../language/ast.ts';
 import {
@@ -278,6 +278,11 @@ export function simulate(model: Model): Run {
 class EvalError extends Error {}
 /** A formula that mixes what the units keep apart, and that the checks let through: the run stops, never shows a wrong number. */
 export class UnitError extends Error {}
+
+/** `-2 MW`, `Lamp`, `14:30`, `[Lamp, Chair]`, `{14:00: 1}`: the line says it already. Anything else is worked out. */
+const isWritten = (e: Expr): boolean => ['num', 'str', 'name', 'none', 'bool'].includes(e.k) || keyText(e) !== undefined
+  || (e.k === 'unary' && e.op === '-' && isWritten(e.e) && e.e.k === 'num')
+  || (e.k === 'list' || e.k === 'tuple' ? e.items.every(isWritten) : e.k === 'dict' ? e.values.every(isWritten) : e.k === 'record' ? e.fields.every((f) => isWritten(f.value)) : e.k === 'range' && isWritten(e.from) && isWritten(e.to));
 
 class Runtime {
   private readonly model: Model;
@@ -1260,11 +1265,19 @@ class Runtime {
         if (!this.kept.has(from)) this.kept.set(from, new Map());
         this.kept.get(from)!.set(item.ref, item);
       }
-      // `LampStock.availability` in the line: show what it was at that moment.
-      line.values.forEach((value, k) => {
+      // `LampStock.availability` or `max(0, Plan.energy)` in the line: show what it was at that moment. In the order they are written, each after the one before.
+      let at = type.length + this.current!.label.indexOf(type);
+      for (const { value } of line.given) {
+        const k = line.values.indexOf(value);
+        const start = this.current!.label.indexOf(value.src, at);
+        if (k < 0 || start < 0) continue;
+        at = start + value.src.length;
+        if (isWritten(value)) continue;
         const now = showAs(model, payload[def?.fields[k]?.name ?? `value${k + 1}`], def?.fields[k] && known(model, def.fields[k].type));
-        if (value.k === 'member' && now !== value.src) this.current!.label = this.current!.label.replace(value.src, `${value.src} = ${now}`);
-      });
+        if (now === value.src) continue;
+        this.current!.label = `${this.current!.label.slice(0, at)} = ${now}${this.current!.label.slice(at)}`;
+        at += now.length + 3;
+      }
       for (const field of def?.fields.slice(said ? def.fields.length : line.values.length) ?? []) payload[field.name] = null;
       for (const party of new Set([from, ...to])) {
         telling.said.delete(`${type}|${party}`); // said again: the last one

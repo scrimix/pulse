@@ -193,7 +193,7 @@ describe('units', () => {
   });
 
   test('the report shows units, and formatting keeps them', () => {
-    expect(formatRun(simulate(battery({ lines: 'A -> Reading(Big, Big.capacity, now()) -> B' })))).toContain('Reading(Big, Big.capacity = 6 MWh, now())');
+    expect(formatRun(simulate(battery({ lines: 'A -> Reading(Big, Big.capacity, now()) -> B' })))).toContain('Reading(Big, Big.capacity = 6 MWh, now() = 0:00 + 1s)');
     const source = 'system X {\n  unit MWh = MW * h;\n  type T { price: List<EUR / MWh>; left: MWh = 25 MWh + 15min * x; }\n}\n';
     expect(formatPulse(source)).toBe(source);
   });
