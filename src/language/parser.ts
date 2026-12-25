@@ -279,7 +279,7 @@ class Parser {
         return { ...base, d: 'unit', of, count };
       }
       case 'node': case 'device': case 'entity': case 'world':
-        if (keyword === 'entity' && this.isP('=')) return this.union(base, false);
+        if (keyword === 'entity' && this.isP('=') && !this.isW('List', 1)) return this.union(base, false);
         return this.kindDecl(keyword, base);
       // `object RealPart { code: id Part; weight: kg; }`: a physical thing, the world's; it lies at a point or on a carrier.
       case 'object':
@@ -480,7 +480,16 @@ class Parser {
       else if (this.optW('holds')) holds = this.optW('many') ? 'many' : this.names();
       else break;
     }
-    const decl = { ...base, d: tag, located: located || object, ...(object ? { object } : {}), carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], states: [] as DeviceState[] };
+    const decl = { ...base, d: tag, located: located || object, ...(object ? { object } : {}), carries, carryAt, holds, ...(key.length ? { per: key.map((field) => field.name) } : {}), fields: key, nodes: [] as DeviceNodeDecl[], actions: [] as ActionDecl[], handlers: [] as Handler[], states: [] as DeviceState[], list: undefined as boolean | undefined };
+    // `entity Orders[run: Time] = List<Order>;`: the thing is a list, and can have other fields too.
+    if (tag === 'entity' && !object && this.isP('=')) {
+      const at = this.loc();
+      this.i++;
+      const type = this.type();
+      if (type.t !== 'list') this.fail(`an entity is a list (entity ${base.name} = List<Order>;), one of others without a key (entity ${base.name} = Card | Cash;), or has its fields in braces`);
+      decl.fields.push({ name: 'list', type, state: false, at });
+      decl.list = true;
+    }
     if (this.optP(';')) return decl;
     this.punct('{');
     while (!this.isP('}')) {
@@ -552,6 +561,7 @@ class Parser {
         const at = this.i;
         const field = this.field();
         if (decl.fields.some((other) => other.key && other.name === field.name)) { this.i = at; this.fail(`${field.name} is already in the key of ${base.name}`); }
+        if (decl.list && field.name === 'list') { this.i = at; this.fail(`${base.name} is a list itself: give this field another name`); }
         decl.fields.push(field);
       }
     }
@@ -861,9 +871,19 @@ class Parser {
     // `Spot R2S4 at (120, 40) size (40, 30)`: in the map, the area the node names, around its point.
     if (this.optW('size')) instance.size = this.additive();
     if (this.optW('in')) instance.in = this.postfix();
+    if (this.isList(instance)) return instance;
     if (this.optP(';')) return instance;
-    instance.fields = this.recordFields(instance.from);
+    instance.fields.push(...this.recordFields(instance.from));
     return instance;
+  }
+
+  /** `= [T1, T2];`, or `= self + [T3] { synced: false; }`: what a thing that is a list holds. True when nothing follows it. */
+  private isList(thing: { fields: { name: string; value: Expr }[]; listed?: boolean }): boolean {
+    if (!this.optP('=')) return false;
+    thing.fields.push({ name: 'list', value: this.expr() });
+    thing.listed = true;
+    if (!this.isP('{')) { this.punct(';'); return true; }
+    return false;
   }
 
   /** A thing by its key: `StoredPart[Right01]`. `told`: in a story, where a key can come from a message (`Energy[q, CheckSetpoint.direction]`). */
@@ -904,11 +924,12 @@ class Parser {
     if (!byItself) this.word('by');
     const change: Change = { name, by: byItself ? name : this.party(), fields: [], loc, ...(byItself ? { byItself } : {}) };
     if (this.optW('from')) change.from = this.list(() => this.thing(true));
+    if (this.isList(change)) return change;
     if (this.optP(';')) {
       if (!change.from) this.fail(`say what changes: change ${name} by ${change.by} from a message or a thing, or { field: value; }`);
       return change;
     }
-    change.fields = this.recordFields(change.from, true);
+    change.fields.push(...this.recordFields(change.from, true));
     return change;
   }
 
@@ -946,6 +967,7 @@ class Parser {
         this.punct(':');
         fields.push({ name, value: this.expr() });
       }
+      if (this.isP(',')) this.fail(`fields end with ; and not with a comma: { ${fields.map((field) => `${field.name}: …;`).join(' ')} }`);
       if (!this.optP(';')) break;
     }
     this.punct('}');
@@ -1161,7 +1183,7 @@ class Parser {
       const name = this.thing();
       if (this.isW('by') || this.isW('from')) this.fail(`nobody does it: ${name} is like that from the start`);
       const change: StartChange = { name, ...(this.optW('in') && { in: this.postfix() }), fields: [], loc };
-      if (!(change.in && this.optP(';'))) change.fields = this.recordFields();
+      if (!this.isList(change) && !(change.in && this.optP(';'))) change.fields.push(...this.recordFields());
       if (!change.in && !change.fields.length) this.fail(`say what is different: change ${name} { field: value; }`);
       all.push(change);
     }

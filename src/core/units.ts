@@ -6,7 +6,7 @@ import { clockText, isOn, type Split, writtenTime } from '../language/clock.ts';
 import { keysIn, keyText } from '../language/keys.ts';
 import { timeUnits } from '../language/parser.ts';
 import { innerSteps, type Expr, type FieldDecl, type Instance, type Step, type TypeRef } from '../language/ast.ts';
-import { fieldType, givenIn, instanceKind, isSubtype, lineOf, splitNamed, type Model } from './model.ts';
+import { fieldType, givenIn, instanceKind, isCalculated, isSubtype, lineOf, mustBeGiven, splitNamed, type Model } from './model.ts';
 import { Amount, isAmount, isDict, isInterval, isMotion, isObject, isPoint, isRef, isSpan, show, showAmountsWith, type Value } from './values.ts';
 
 /** Base unit → power: MWh is { MW: 1, s: 1 }. A plain number has none. */
@@ -524,7 +524,7 @@ class UnitCheck {
         break;
       }
       case 'forall': {
-        const inner = this.bind(scope, step.name, this.item(this.infer(step.source, scope)));
+        const inner = this.bind(scope, step.name, this.item(this.asList(step.source, this.infer(step.source, scope), scope)));
         if (step.where) this.infer(step.where, inner);
         this.steps(step.body, inner);
         break;
@@ -554,7 +554,7 @@ class UnitCheck {
   private bound(scope: Scope, e: Expr & { k: 'quant' | 'count' | 'map' }): Scope {
     this.unlikeField(e.name, scope);
     if (e.place) this.unlikeField(e.place, scope);
-    const source = this.infer(e.source, scope);
+    const source = this.asList(e.source, this.infer(e.source, scope), scope);
     const split = e.type === undefined ? undefined : splitNamed(this.model, e.type);
     // `q: Quarter in sold`: the keys of a Dict, by their type.
     if (e.type !== undefined && source && 'map' in source) {
@@ -571,6 +571,37 @@ class UnitCheck {
     const inner = this.bind(scope, e.name, split ? { interval: true, of: e.type, split } : this.item(source));
     return e.place ? this.bind(inner, e.place, { quantity: number }) : inner;
   }
+  /** A thing that is a list (`entity Orders = List<Order>;`), where a list goes: from here on the expression is its field `list`. */
+  private asList(e: Expr, value: Known, scope: Scope): Known {
+    if (e.k === 'if' && !value) {
+      const [a, b] = [e.then, e.else].map((branch) => this.asList(branch, this.infer(branch, scope), scope));
+      return a && 'list' in a ? this.keep(e, a) : b && 'list' in b ? this.keep(e, b) : value;
+    }
+    if (!this.isListThing(value)) return value;
+    const target = { ...e };
+    this.keep(target, value);
+    for (const key of Object.keys(e)) if (key !== 'src') delete (e as unknown as Record<string, unknown>)[key];
+    Object.assign(e, { k: 'member', target, field: 'list' });
+    return this.infer(e, scope);
+  }
+  private isListThing = (value: Known): boolean => Boolean(value && 'thing' in value && this.model.kinds.get(value.thing)?.list);
+
+  /** A record, written out where one goes: `{ side: buy; power: 1; }`. */
+  private giveRecord(e: Expr & { k: 'record' }, thing: string, scope: Scope, what: string): void {
+    const type = this.model.types.get(thing);
+    const fields = type?.d === 'type' ? type.fields : undefined;
+    const place = what ? `${what} ` : '';
+    if (this.model.kinds.get(thing)?.tag === 'entity' && !this.telling) this.say(`${place}is ${thing}, a thing that somebody makes (new ${thing} … by …), not a record: name it`);
+    e.fields.forEach(({ name, value }, k) => {
+      const field = fields?.find((f) => f.name === name);
+      if (fields && !field) this.say(`${place}is ${thing}, which has no ${name}; it has ${fields.filter((f) => !isCalculated(f)).map((f) => f.name).join(', ')}`);
+      else if (field && isCalculated(field)) this.say(`${thing}.${name} is calculated (${field.init!.src}); it cannot be given`);
+      if (e.fields.findIndex((f) => f.name === name) < k) this.say(`${place}is given ${name} twice`);
+      this.give(value, knownField(this.model, thing, name), scope, `${thing}.${name}`);
+    });
+    for (const field of fields ?? []) if (mustBeGiven(field) && !e.fields.some((f) => f.name === field.name)) this.say(`${place}is ${thing}, and has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
+  }
+
   private item(source: Known): Known {
     if (!source) return undefined;
     return 'list' in source ? source.list : 'map' in source ? source.map : 'kind' in source ? { thing: source.kind } : undefined;
@@ -609,16 +640,24 @@ class UnitCheck {
     if ('map' in expected && this.giveDict(e, expected, scope, what)) return;
     if ('interval' in expected) { this.giveInterval(e, expected, scope, what); return; }
     if ('thing' in expected && e.k === 'record') {
-      for (const { name, value } of e.fields) this.give(value, knownField(this.model, expected.thing, name), scope);
+      this.giveRecord(e, expected.thing, scope, what);
+      return;
+    }
+    // `{ side: buy, power: 1 }` reads as a Dict.
+    const record = 'thing' in expected && e.k === 'dict' ? this.model.types.get(expected.thing) : undefined;
+    if (record?.d === 'type' && record.fields && e.k === 'dict') {
+      this.say(`${what ? `${what} ` : ''}is ${(expected as { thing: string }).thing}, a record: ${e.keys.every((key) => key.k === 'name') ? `its fields end with ; and not with a comma ({ ${e.keys.map((key, k) => `${key.src}: ${e.values[k].src};`).join(' ')} })` : 'given a Dict'}`);
       return;
     }
     if (this.naming && this.chosen(e, e, this.choices(e, expected, scope), scope)) return;
     if ('quantity' in expected && plain(e)) { scale(e, expected.quantity.size); return; }
-    const given = this.infer(e, scope);
+    const found = this.infer(e, scope);
+    const given = 'list' in expected ? this.asList(e, found, scope) : found;
     this.keep(e, expected);
     if ('quantity' in expected && given && 'interval' in given) this.say(`${what ? `${what} ` : ''}is ${this.name(expected.quantity)}; given ${given.of ?? 'Interval'}${what ? '' : ` (${e.src})`}: take its start, end or length`);
     // What a message carries is checked in `model.ts`.
     if ('map' in expected && given && !('map' in given) && !this.telling) this.say(`${what ? `${what} ` : ''}is a Dict, a value for each key ({ key: value, … }); given ${'list' in given ? 'a list, whose items have no key' : e.src}`);
+    if ('list' in expected && given && !('list' in given) && !('map' in given) && !this.telling) this.say(`${what ? `${what} ` : ''}is a list ([ … ]); given ${e.src}`);
     if (!('map' in expected) && given && 'map' in given && !this.telling) this.say(`${what ? `${what} ` : ''}is no Dict; given ${e.src}`);
     const [want, got] = [inside(expected), inside(given)];
     if (want && got && ('list' in expected) === ('list' in given!) && !this.fits(want, got) && !(want.moment && got.written && isTime(got))) this.say(`${what ? `${what} ` : ''}is ${this.name(want)}; given ${this.name(got)}${what ? '' : ` (${e.src})`}`);
@@ -733,6 +772,7 @@ class UnitCheck {
           this.say(`${e.src}: ${e.target.src} is ${a}, which has no ${e.field}${target.quantity.moment && ['previous', 'next', 'start', 'end', 'length'].includes(e.field) ? `. Say what starts then: Quarter(${e.target.src}).${e.field}, and in a scene its type: scene S(q: Quarter)` : ''}`);
           return undefined;
         }
+        if (this.isListThing(target) && e.field === 'list' && e.src !== e.target.src) this.say(`${e.src}: ${e.target.src} is the list itself: write ${e.target.src}`);
         if (target && 'thing' in target && !this.hasField(target.thing, e.field)) this.unknown(`${e.src}: ${target.thing} has no ${e.field}`);
         if (target && 'kind' in target) this.unknown(`${e.src}: ${target.kind} is a kind, not one thing`);
         return target && 'thing' in target ? knownField(model, target.thing, e.field) : undefined;
@@ -764,7 +804,7 @@ class UnitCheck {
           });
           return { thing: kind.name };
         }
-        const target = one(e.target);
+        const target = this.asList(e.target, one(e.target), scope);
         if (target && 'map' in target) { this.give(e.index, target.key, scope); return target.map; }
         const index = one(e.index);
         if (!target || !('list' in target)) return undefined;
@@ -776,7 +816,7 @@ class UnitCheck {
           const place = side && one(side);
           if (place && 'quantity' in place && !isNumber(place.quantity)) this.say(`${e.src}: a place in a list is a Number, not ${this.name(place.quantity)}`);
         }
-        const target = one(e.target);
+        const target = this.asList(e.target, one(e.target), scope);
         return target && 'list' in target ? target : undefined;
       }
       case 'unary': {
@@ -866,7 +906,7 @@ class UnitCheck {
       const type = this.infer(other, scope);
       if (type && 'map' in type) this.give(written, type, scope);
     }
-    const a = this.infer(e.left, scope);
+    let a = this.infer(e.left, scope);
     if (['+', '-', '*', '/', '<', '<=', '>', '>='].includes(e.op)) for (const side of [e.left, e.right]) if (this.naming && this.isChoice(side, scope)) this.say(`${e.src}: ${this.notValue(side.name, scope)}`);
     if (e.op === '==' || e.op === '!=') for (const [word, other] of [[e.left, e.right], [e.right, e.left]]) {
       const value = this.isChoice(word, scope) ? this.infer(other, scope) : undefined;
@@ -875,7 +915,8 @@ class UnitCheck {
     if (choosing && this.naming && this.chosen(e, e.right, this.choices(e.left, a, scope), scope)) return undefined;
     // `d.quarter == 12:45`: the time is one of the split of the other side.
     if ((e.op === '==' || e.op === '!=') && a && 'interval' in a && writtenTime(e.right) !== undefined) { this.giveInterval(e.right, a, scope, e.src); return undefined; }
-    const b = this.infer(e.right, scope);
+    let b = this.infer(e.right, scope);
+    [a, b] = this.lists(e, a, b, scope);
     if ((e.op === '==' || e.op === '!=') && b && 'interval' in b && writtenTime(e.left) !== undefined) { this.giveInterval(e.left, b, scope, e.src); return undefined; }
     if (e.op === 'in' && b && 'span' in b) {
       if (a && 'quantity' in a) this.alike(e, a, { quantity: b.span }, 'compares');
@@ -921,6 +962,20 @@ class UnitCheck {
     }
   }
 
+  /** `Orders[13:02] + [T3]`, `T1 in Orders[13:02]`, `Orders[13:02] == []`: a thing that is a list, worked with as one. Two of them compared are the same thing or not. */
+  private lists(e: Extract<Expr, { k: 'binary' }>, a: Known, b: Known, scope: Scope): [Known, Known] {
+    if (e.op === 'in') return [a, this.asList(e.right, b, scope)];
+    if (!['+', '==', '!='].includes(e.op)) return [a, b];
+    // Beside a list of such things it is one of them.
+    const beside = (value: Known, other: Known) => {
+      if (!this.isListThing(value)) return false;
+      if (other && 'list' in other) return !(other.list && 'thing' in other.list && value && 'thing' in value && other.list.thing === value.thing);
+      return e.op === '+';
+    };
+    const [left, right] = [beside(a, b), beside(b, a)];
+    return [left ? this.asList(e.left, a, scope) : a, right ? this.asList(e.right, b, scope) : b];
+  }
+
   private call(e: Extract<Expr, { k: 'call' }>, scope: Scope): Known {
     const split = splitNamed(this.model, e.fn);
     if (split) {
@@ -932,7 +987,8 @@ class UnitCheck {
       }
       return { interval: true, of: e.fn, split };
     }
-    const args = e.args.map((arg) => this.infer(arg, scope));
+    const ofList = ['length', 'sum', 'first', 'last', 'one'].includes(e.fn) || (['min', 'max'].includes(e.fn) && e.args.length === 1);
+    const args = e.args.map((arg) => { const given = this.infer(arg, scope); return ofList ? this.asList(arg, given, scope) : given; });
     if (e.fn === 'overlap') {
       args.forEach((arg, k) => { if (arg && !('interval' in arg)) this.say(`${e.src}: ${e.args[k].src} is not an Interval`); });
       if (args.length !== 2) this.say(`${e.src}: how long two intervals overlap; given ${args.length}`);

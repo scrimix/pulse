@@ -22,6 +22,7 @@ A version to try in another project (the designer, 2026-12-23: "I want to test t
 - 👀 0.6.6 (the extension 0.7.7), the layout of dicts: a `Dict` inside a `Dict` is `{buy: 1}` everywhere, and has a line for each key when it is longer than 60 characters (the LLM's number); a long `dict(…)` after `else` keeps its indentation
 - 👀 0.6.7: a key in a story can come from a message (`new Energy[q, CheckPower.direction]`), so that a scene is not told again what a message says; worked out before the run, so not from what only the run knows (the LLM's decision)
 - 👀 0.6.8: the trace shows what came out of every value that a message works out (`max(0, -Reading.energy) = 0.499 MWh`), and not only of a plain field
+- 👀 0.6.9 (the extension 0.7.8): a thing can be a list (`entity Orders[run: Time] = List<Order>;`); a record in a message; calculated fields of a record; what is wrong in a record is said, also commas for `;`
 - ⬜ the designer's review
 
 </details>
@@ -57,7 +58,7 @@ Whether a device's steps must write `self.power` for its own fields, so that a b
 - Why: the designer found `on Limits(power) => limits = power;` unreadable. The check removes the mix-up, but a reader still has to know which names are fields. Against it: an entity's formulas name their fields bare, and the physics lines get long (`self.charge -= self.power * dt`).
 
 ### 👀 11 Report a list that is out of date, by making the list a thing
-An agent is sent the trades of a quarter, `[T1]`. Then `T2` is made, and the agent decides on `[T1]`. The designer (2026-12-24): the trades of 14:30 are one thing, which changed from `[T1]` to `[T1, T2]`; a cart is Ann's and did not change. So the list gets a name and an owner, `entity QuarterTrades[mtu: Quarter] { trades: List<Trade>; }`, and an old copy of it is an ordinary use after change. No new notation is needed.
+An agent is sent the trades of a quarter, `[T1]`. Then `T2` is made, and the agent decides on `[T1]`. The designer (2026-12-24): the trades of 14:30 are one thing, which changed from `[T1]` to `[T1, T2]`; a cart is Ann's and did not change. So the list gets a name and an owner, `entity QuarterTrades[mtu: Quarter] { trades: List<Trade>; }`, and an old copy of it is an ordinary use after change. Since 0.6.9 the thing can be the list itself: `entity QuarterTrades[mtu: Quarter] = List<Trade>;`.
 - Why: a bare list sent in a message belongs to nobody, so nothing can say that it changed. Tried: an agent adds up a bare list after a second trade was made, and the run reports nothing.
 - Fixed (2026-12-24): use after change was not reported when the agent worked something out from its copy later in the same story it was sent in, also for a plain number. No report of the models in the repository changed.
 - The skill advises it, also as a `Dict` of lists (the designer, 2026-12-24).

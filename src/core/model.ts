@@ -25,6 +25,8 @@ export interface Kind {
   knows?: string[];
   /** `object Package = Part | Shield | Stack;`: one of these, and nothing else. */
   union?: string[];
+  /** `entity Orders = List<Order>;`: it is a list, kept in its field `list`. */
+  list?: boolean;
   /** `object`: physical and the world's. It lies at a point or on a carrier; its `location` is the node whose area that point is in, worked out and never written. */
   object?: boolean;
   /** Other entities can be located on it. A carrier is not a place. */
@@ -180,7 +182,7 @@ export function buildModel(system: SystemFile, layout: LayoutFile, scenarios: Sc
         const moded = first ? [{ name: 'mode', type: { t: 'word' }, state: true, states: true, init: { k: 'name', name: first.name, src: first.name }, at: first.at } as FieldDecl] : [];
         if (moded.length && decl.fields.some((f) => f.name === 'mode')) model.problems.push({ kind: 'error', subject: `${decl.name}.mode`, detail: `${decl.name} has states, and its mode is the field that says which: give this field another name` });
         model.kinds.set(decl.name, {
-          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, ...(decl.knows ? { knows: decl.knows } : {}), ...(decl.union ? { union: decl.union } : {}), fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
+          name: decl.name, tag: decl.d, doc: decl.doc, located: Boolean(decl.located), ...(decl.object ? { object: true } : {}), carries: decl.carries, carryAt: decl.carryAt, holds: decl.holds, per: decl.per, ...(decl.knows ? { knows: decl.knows } : {}), ...(decl.union ? { union: decl.union } : {}), ...(decl.list ? { list: true } : {}), fields: [...decl.fields.filter((f) => !moded.length || f.name !== 'mode'), ...moded], nodes: decl.nodes,
           actions: new Map(decl.actions.map((action) => [action.name, action])), handlers: new Map(decl.handlers.map((h) => [h.message, h])),
           states: new Map(decl.states.map((state) => [state.name, state])),
         });
@@ -646,12 +648,14 @@ function resolveScenario(played: ScenarioFile, name: string | undefined, open: O
 }
 
 /** `self.price / 2` in a change is half of what it was: the value that was given stands in the place of `self.price`. */
-function withOld(value: Expr, old: Map<string, Expr>): Expr {
+function withOld(value: Expr, old: Map<string, Expr>, isList = false): Expr {
   const put = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(put);
     if (typeof node !== 'object' || node === null) return node;
     const e = node as Expr;
-    if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self' && old.has(e.field)) return old.get(e.field)!;
+    if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self') return old.get(e.field) ?? node;
+    // `= self + [T3]`: a thing that is a list.
+    if (isList && e.k === 'name' && e.name === 'self' && old.has('list')) return old.get('list')!;
     return Object.fromEntries(Object.entries(node).map(([key, part]) => [key, put(part)]));
   };
   return put(value) as Expr;
@@ -671,11 +675,12 @@ function changeStart(model: Model): void {
       if (before >= 0) model.startsWith.splice(before, 1);
       model.startsWith.push({ name: change.name, field, value: value.src, ...(was && { was: was.src }) });
     };
+    if (change.listed) instance.listed = true;
     if (change.in) { say('location', change.in, instance.in); instance.in = change.in; }
     // All are worked out from what was there, before any is given.
     const old = new Map(instance.fields.map((field) => [field.name, field.value]));
     for (const { name, value: written } of change.fields) {
-      const value = withOld(written, old);
+      const value = withOld(written, old, model.kinds.get(instance.kind)?.list);
       say(name, value, instance.fields.find((field) => field.name === name)?.value);
       const given = instance.fields.some((field) => field.name === name);
       instance.fields = given ? instance.fields.map((field) => (field.name === name ? { name, value } : field)) : [...instance.fields, { name, value }];
@@ -888,6 +893,7 @@ function check(model: Model): void {
   for (const story of model.scenario.stories) for (const line of story.lines) if (line.l === 'new' && model.kinds.get(line.instance.kind)?.tag === 'world') {
     report('error', lineOf(story, line.instance.loc), `${line.instance.kind} is the world: there is one, and it is there from the start`);
   }
+  checkLists(model, (subject, detail) => report('error', subject, detail));
   checkCalculated(model, (subject, detail) => report('error', subject, detail));
   checkGiven(model, (subject, detail) => report('error', subject, detail));
   checkCircles(model, (subject, detail) => report('error', subject, detail));
@@ -1026,12 +1032,27 @@ export function issueFor(model: Model, reader: string, readerKind: string | unde
   }));
 }
 
+/** `= [ … ]` is for a thing that is a list, and the only way to give it one. */
+function checkLists(model: Model, report: (subject: string, detail: string) => void): void {
+  const check = (where: string, thing: Instance) => {
+    const kind = model.kinds.get(thing.kind);
+    if (!kind) return;
+    if (thing.listed && !kind.list) report(where, `${kind.name} is not a list (entity ${kind.name} = List<…>;): give its fields, { field: value; }`);
+    if (!thing.listed && kind.list && thing.fields.some((f) => f.name === 'list')) report(where, `${thing.name} is a list itself: ${thing.name} = [ … ];`);
+  };
+  for (const instance of model.instances) check(instance.name, instance);
+  for (const story of model.scenario.stories) for (const line of story.lines) {
+    const thing = givenIn(model, line);
+    if (thing) check(lineOf(story, thing.loc), thing);
+  }
+}
+
 /** A calculated field is worked out; nobody gives it a value. */
 function checkCalculated(model: Model, report: (subject: string, detail: string) => void): void {
   const told = model.scenario.stories.flatMap((story) => story.lines.flatMap((line) => givenIn(model, line) ?? []));
   // In a story, the line itself is reported.
   for (const { name, kind, fields } of model.instances) for (const field of fields) {
-    if (model.kinds.has(kind) && !fieldType(model, kind, field.name)) report(name, `${kind} has no ${field.name}`);
+    if (model.kinds.has(kind) && !fieldType(model, kind, field.name) && field.name !== 'list') report(name, `${kind} has no ${field.name}`);
   }
   for (const instance of [...model.instances, ...told]) for (const given of instance.fields) {
     const field = model.kinds.get(instance.kind)?.fields.find((f) => f.name === given.name);
@@ -1045,6 +1066,20 @@ function checkCalculated(model: Model, report: (subject: string, detail: string)
 
 /** `limit: self.twice`, where `twice` is worked out from `limit`: there is nothing to begin with. In a `new` line, what it gives is worked out before. */
 function checkCircles(model: Model, report: (subject: string, detail: string) => void): void {
+  // `type Order { a: MW = b; b: MW = a; }`: a record is worked out whenever it is read, and would never end.
+  for (const type of model.types.values()) if (type.d === 'type') {
+    const calculated = new Map((type.fields ?? []).filter((f) => f.init).map((f) => [f.name, ownFields(model, type.name, f.init!, true)]));
+    const reported = new Set<string>();
+    const follow = (path: string[]): void => {
+      for (const next of calculated.get(path.at(-1)!) ?? []) {
+        if (next === path[0] && !path.some((field) => reported.has(field))) {
+          report(`${type.name}.${next}`, `is worked out from itself: ${[...path, next].join(' from ')}`);
+          path.forEach((field) => reported.add(field));
+        } else if (!path.includes(next)) follow([...path, next]);
+      }
+    };
+    for (const name of calculated.keys()) follow([name]);
+  }
   const check = (where: string, { name, kind, fields }: Instance, isNew: boolean) => {
     const def = model.kinds.get(kind);
     const from = (field: string): string[] => {
@@ -1076,7 +1111,8 @@ function checkGiven(model: Model, report: (subject: string, detail: string) => v
     const def = model.kinds.get(kind);
     if (def?.tag !== 'entity') return;
     for (const field of def.fields) if (mustBeGiven(field) && !fields.some((f) => f.name === field.name)) {
-      report(where, `${name} has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
+      if (def.list && field.name === 'list') report(where, `${name} is a list, and is not given one: ${name} = [ … ];, or = [];`);
+      else report(where, `${name} has no ${field.name}: give it one, or put a ? after its type if it can be missing`);
     }
   };
   for (const instance of model.instances) check(instance.name, instance);
@@ -1200,7 +1236,7 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
       report('error', lineOf(story, loc), `${name}.${field.name}: ${field.value.src} uses ${missing}, which has no value yet: only this line gives it one`);
     }
     for (const { name: field } of fields) {
-      if (!model.kinds.get(kind)?.fields.some((f) => f.name === field)) report('error', lineOf(story, loc), `${kind} has no ${field}`);
+      if (!(thing.listed && field === 'list') && !model.kinds.get(kind)?.fields.some((f) => f.name === field)) report('error', lineOf(story, loc), `${kind} has no ${field}`);
     }
     if (changes || either) {
       // `AddProduct` does not say which product: it can only make a new one.
@@ -1235,9 +1271,11 @@ function checkMakers(model: Model, report: (kind: Problem['kind'], subject: stri
 
 /** The fields of the thing itself that a value uses: `self.traded`, and in the system file (`bare`) also `traded`. */
 function ownFields(model: Model, kind: string, e: Expr, bare: boolean, bound: string[] = []): string[] {
-  const has = (name: string) => !bound.includes(name) && Boolean(model.kinds.get(kind)?.fields.some((f) => f.name === name));
+  const record = model.types.get(kind);
+  const fields = model.kinds.get(kind)?.fields ?? (record?.d === 'type' ? record.fields : undefined);
+  const has = (name: string) => !bound.includes(name) && Boolean(fields?.some((f) => f.name === name));
   if (e.k === 'name') return bare && has(e.name) ? [e.name] : [];
-  if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self') return model.kinds.get(kind)?.fields.some((f) => f.name === e.field) ? [e.field] : [];
+  if (e.k === 'member' && e.target.k === 'name' && e.target.name === 'self') return fields?.some((f) => f.name === e.field) ? [e.field] : [];
   if (e.k === 'record') return e.fields.flatMap((field) => ownFields(model, kind, field.value, bare, bound));
   const names = e.k === 'let' ? [e.name] : e.k === 'quant' || e.k === 'count' || e.k === 'map' ? [e.name, ...(e.place ? [e.place] : [])] : [];
   const outside = e.k === 'let' ? e.value : 'source' in e ? e.source : undefined;
@@ -1382,31 +1420,44 @@ function checkFlows(model: Model, report: (subject: string, detail: string) => v
           default: return refersTo(type);
         }
       };
-      const check = (type: TypeRef, value: Expr, vars: Vars = new Map()): void => {
-        if (value.k === 'if') { check(type, value.then, vars); check(type, value.else, vars); return; }
-        if (value.k === 'let') { check(type, value.body, new Map([...vars, [value.name, valueType(model, value.value, vars)]])); return; }
-        if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value, vars); return; }
-        const wanted = `${line.message}.${field.name} is ${label(type)}`;
+      const check = (type: TypeRef, value: Expr, vars: Vars = new Map(), what = `${line.message}.${field.name}`): void => {
+        if (value.k === 'if') { check(type, value.then, vars, what); check(type, value.else, vars, what); return; }
+        if (value.k === 'let') { check(type, value.body, new Map([...vars, [value.name, valueType(model, value.value, vars)]]), what); return; }
+        if (type.t === 'optional') { if (value.k !== 'none') check(type.of, value, vars, what); return; }
+        const wanted = `${what} is ${label(type)}`;
         if (value.k === 'none') { report(where, `${wanted}; given none`); return; }
         // What is put into a list is checked one by one: `[lower, upper]`, `trades + [T2]`, `map(t in Trade: t)`.
         const item = listOf(model, type);
-        if (item && value.k === 'list') { value.items.forEach((one) => check(item, one, vars)); return; }
-        if (item && value.k === 'map' && !value.key) { check(item, value.body, itemVars(model, value, vars)); return; }
+        if (item && value.k === 'list') { value.items.forEach((one) => check(item, one, vars, what)); return; }
+        if (item && value.k === 'map' && !value.key) { check(item, value.body, itemVars(model, value, vars), what); return; }
         const isList = (e: Expr) => Boolean(listOf(model, valueType(model, e, vars)));
         if (item && value.k === 'binary' && value.op === '+' && isList(value)) {
-          for (const side of [value.left, value.right]) check({ t: 'optional', of: isList(side) ? type : item }, side, vars);
+          for (const side of [value.left, value.right]) check({ t: 'optional', of: isList(side) ? type : item }, side, vars, what);
           return;
         }
         // `{14:00: -1}`: each key and each value.
         const dict = behind(model, type);
-        if (dict.t === 'dict' && value.k === 'dict') { value.keys.forEach((key, k) => { check(dict.key, key, vars); check(dict.value, value.values[k], vars); }); return; }
-        if (dict.t === 'dict' && value.k === 'map' && value.key) { const inner = itemVars(model, value, vars); check(dict.key, value.key, inner); check(dict.value, value.body, inner); return; }
-        if (dict.t === 'dict' && value.k === 'binary' && ['+', '-'].includes(value.op)) { check(type, value.left, vars); check(type, value.right, vars); return; }
+        if (dict.t === 'dict' && value.k === 'dict') { value.keys.forEach((key, k) => { check(dict.key, key, vars, what); check(dict.value, value.values[k], vars, what); }); return; }
+        if (dict.t === 'dict' && value.k === 'map' && value.key) { const inner = itemVars(model, value, vars); check(dict.key, value.key, inner, what); check(dict.value, value.body, inner, what); return; }
+        if (dict.t === 'dict' && value.k === 'binary' && ['+', '-'].includes(value.op)) { check(type, value.left, vars, what); check(type, value.right, vars, what); return; }
         const choices = type.t === 'named' ? model.types.get(type.name) : undefined;
         if (choices?.d === 'enum' && value.k === 'name' && !vars.has(value.name)) {
-          if (!choices.values.includes(value.name)) report(where, `${line.message}.${field.name} is ${choices.values.join(', ')}; given ${value.name}`);
+          if (!choices.values.includes(value.name)) report(where, `${what} is ${choices.values.join(', ')}; given ${value.name}`);
           return;
         }
+        // `{ side: buy; power: 1; }`: each field. Which fields it has, and a record written with commas, are reported with the units.
+        const record = behind(model, type);
+        const decl = record.t === 'named' ? model.types.get(record.name) : undefined;
+        if (decl?.d === 'type' && decl.fields && value.k === 'dict') return;
+        if (decl?.d === 'type' && decl.fields && value.k === 'record') {
+          for (const given of value.fields) {
+            const own = decl.fields.find((f) => f.name === given.name);
+            if (own && !isCalculated(own)) check(own.type, given.value, vars, `${decl.name}.${own.name}`);
+          }
+          return;
+        }
+        if (record.t === 'named' && model.kinds.has(record.name) && value.k === 'record') { report(where, `${wanted}, a thing that somebody makes (new ${record.name} … by …), not a record: name it`); return; }
+        if (record.t === 'named' && model.kinds.get(record.name)?.list && listOf(model, valueType(model, value, vars))) { report(where, `${wanted}, a list that somebody makes and owns (new ${record.name} … by … = ${value.src};): name it`); return; }
         // From one quantity to another: its units are checked with the units.
         if (type.t === 'range' && value.k === 'range') return;
         const given = valueType(model, value, vars);

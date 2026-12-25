@@ -57,6 +57,7 @@ export const isCopy = (v: unknown): v is Copy => isObject(v) && typeof v.ref ===
 /** Is it the same thing? A copy of a product is still that product. */
 export const sameThing = (a: Value, b: Value): boolean => {
   if (isRef(a) && isRef(b)) return a.ref === b.ref;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, k) => sameThing(item, b[k]));
   return isDict(a) && isDict(b) ? !unlike(a, b).length : deepEqual(a, b);
 };
 /** The keys at which two dicts differ. A key that is missing reads as none. */

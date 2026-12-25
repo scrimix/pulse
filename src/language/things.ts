@@ -19,7 +19,7 @@ const inScenes = (code: string): string[] => [...code.matchAll(/\bplay\s+\w+\s*(
   .map((value) => value.replace(/^\w+\s*:\s*/, '')).filter((value) => /^[A-Z]\w*$/.test(value));
 
 const declared = (code: string): Set<string> =>
-  new Set([...code.matchAll(/(?:^|[{;}])\s*(?:new\s+)?[A-Z]\w*\s+([A-Za-z]\w*)(?=\s*(?:[{;]|(?:at|in|by)\b))/gm)].map((m) => m[1]));
+  new Set([...code.matchAll(/(?:^|[{;}])\s*(?:new\s+)?[A-Z]\w*\s+([A-Za-z]\w*)(?=\s*(?:[{;=]|(?:at|in|by)\b))/gm)].map((m) => m[1]));
 
 /** The names in the lists of loops, where the loop makes a thing with that name. */
 function inLoops(code: string): string[] {

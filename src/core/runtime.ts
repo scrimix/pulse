@@ -241,6 +241,8 @@ interface Env {
   told?: boolean;
   /** Working out a formula over a copy: its fields are the copy's. */
   copy?: Copy;
+  /** Working out a calculated field of a record (`cost: EUR = price * power` in a type): the names are its fields. */
+  record?: { of: string; value: Record<string, Value> };
   ctx?: Ctx;
   /** Why the steps that follow are done: the condition of the `if` they are in, as it was. */
   why?: string;
@@ -1110,10 +1112,18 @@ class Runtime {
     return k === 'num' || k === 'list' || k === 'dict' || k === 'put' ? value : `${src} = ${value}`;
   }
 
+  /** What a record says: what it was given, and what its type works out from that. */
+  private recordField(value: Record<string, Value>, of: string | undefined, name: string, env: Env): Value {
+    if (name in value) return value[name];
+    const type = of === undefined ? undefined : this.model.types.get(of);
+    const init = type?.d === 'type' ? type.fields?.find((f) => f.name === name)?.init : undefined;
+    return init ? this.eval(init, { ...env, vars: new Map(), self: undefined, copy: undefined, told: false, record: { of: of!, value } }) : null;
+  }
+
   /** What a copy says: what it was given, and what is calculated, worked out over it (`total` of a copy of a cart). */
   private copyField(copy: Copy, name: string, env: Env): Value {
     const field = this.model.kinds.get(this.state.get(copy.ref)?.kind ?? '')?.fields.find((f) => f.name === name);
-    if (field && isCalculated(field)) return this.eval(field.init!, { ...env, vars: new Map(), self: undefined, copy });
+    if (field && isCalculated(field)) return this.eval(field.init!, { ...env, vars: new Map(), self: undefined, record: undefined, copy });
     const value = copy.copy[name] ?? null;
     const kind = this.state.get(copy.ref)?.kind;
     if (this.using && this.followed.has(copy)) {
@@ -1165,6 +1175,10 @@ class Runtime {
     if (type.t === 'dict') return isDict(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.copyOf(item, type.value)])) : value;
     // An id is only which one: what a copy says is not kept.
     if (type.t === 'id') return isCopy(value) ? ref(value.ref) : value;
+    // A record holds copies too, and so does a type that is another name for one.
+    const decl = type.t === 'named' ? this.model.types.get(type.name) : undefined;
+    if (decl?.d === 'type' && decl.alias && !decl.split) return this.copyOf(value, decl.alias);
+    if (decl?.d === 'type' && decl.fields && isDict(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, this.copyOf(item, decl.fields!.find((f) => f.name === name)?.type)]));
     if (type.t !== 'named' || !this.model.kinds.has(type.name) || !isRef(value) || isCopy(value)) return value;
     const entity = this.state.get(value.ref);
     if (!entity || !this.copied(entity.kind)) return value;
@@ -2772,7 +2786,7 @@ class Runtime {
   /** A line works something out with a value that is none. What a copy or a calculated field works out says so itself, by its type. */
   private none(value: Value, e: Expr, env: Env): void {
     // Worked out itself: what it was missing is said already.
-    if (!this.using || value !== null || env.copy || (e.k === 'binary' && ['+', '-', '*', '/'].includes(e.op) && this.nothing.length)) return;
+    if (!this.using || value !== null || env.copy || env.record || (e.k === 'binary' && ['+', '-', '*', '/'].includes(e.op) && this.nothing.length)) return;
     this.nothing.push(e.src);
   }
 
@@ -2781,6 +2795,16 @@ class Runtime {
     if (env.copy && name !== 'self') {
       const field = this.model.kinds.get(this.state.get(env.copy.ref)?.kind ?? '')?.fields.find((f) => f.name === name);
       if (field) return this.copyField(env.copy, field.name, env);
+    }
+    if (name === 'self' && env.copy) return env.copy;
+    if (env.record && !env.copy && !env.self) {
+      if (name === 'self') return env.record.value;
+      const type = this.model.types.get(env.record.of);
+      if (type?.d === 'type' && type.fields?.some((f) => f.name === name)) {
+        const value = this.recordField(env.record.value, env.record.of, name, env);
+        this.mustBeCurrent(value, '');
+        return value;
+      }
     }
     if (name === 'self' && env.self) return ref(env.self);
     if (env.self) {
@@ -2884,8 +2908,10 @@ class Runtime {
         }
         if (isObject(target)) {
           // What a message said (`Told.trades`) is a copy too.
-          this.mustBeCurrent(target[e.field] ?? null, '');
-          return target[e.field] ?? null;
+          const as = this.model.measures.get(e.target);
+          const value = this.recordField(target, as && 'thing' in as ? as.thing : undefined, e.field, env);
+          this.mustBeCurrent(value, '');
+          return value;
         }
         throw new EvalError(`${e.target.src} = ${show(target)} has no field ${e.field}`);
       }

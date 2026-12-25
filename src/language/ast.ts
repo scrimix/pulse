@@ -119,7 +119,7 @@ export type Decl = ({ name: string; doc: string; at: SourceLocation }) & (
   | { d: 'enum'; values: string[] }
   /** `unit kW;`, or made of others: `unit kWh = kW * h;`, `unit MW = 1000 kW;` (`count` of them). */
   | { d: 'unit'; of?: TypeRef; count: number }
-  | { d: KindTag; located?: boolean; /** `object`: physical and the world's; its place is a point or a carrier, and its node is worked out from the layout. */ object?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; /** `object Package = Part | Shield | Stack;`: one of these object kinds, and nothing else. */ union?: string[]; /** A device's `knows: Storing, Arms;`, checked like a module's. */ knows?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
+  | { d: KindTag; located?: boolean; /** `object`: physical and the world's; its place is a point or a carrier, and its node is worked out from the layout. */ object?: boolean; carries?: string[] | 'many'; carryAt?: Expr; holds?: string[] | 'many'; /** `entity Command[battery: id Battery, slot: Number]`: the fields that say which one it is. */ per?: string[]; /** `object Package = Part | Shield | Stack;`: one of these object kinds, and nothing else. */ union?: string[]; /** `entity Orders[run: Time] = List<Order>;`: it is a list, kept in its field `list`. */ list?: boolean; /** A device's `knows: Storing, Arms;`, checked like a module's. */ knows?: string[]; fields: FieldDecl[]; nodes: DeviceNodeDecl[]; actions: ActionDecl[]; handlers: Handler[]; states: DeviceState[] }
   /** What there is to understand about a part of the domain: its types, states, messages and rules. */
   | { d: 'domain'; /** The other parts it rests on: it may use nothing else. */ knows: string[]; body: Decl[]; /** A module's own things (`module Warehouse { entity Plan { … } }`): known by that module only. */ of?: string }
   /** `per`: `module Monitor[site: id Site]` is one for each site, `Monitor[North]`. */
@@ -153,11 +153,13 @@ export interface Instance {
   /** The messages that its key, or that of what it is made from, comes from. */
   keyFrom?: string[];
   fields: { name: string; value: Expr }[];
+  /** `new Orders[13:02] by Agent = [ … ];`: the value of its `list` is given with `=`. */
+  listed?: boolean;
   loc: SourceLocation;
 }
 
 /** What a story says happens to a thing that is there. `by`, `from` and `fields` are as for a new one. */
-export interface Change { name: string; by: string; from?: string[]; keyFrom?: string[]; fields: { name: string; value: Expr }[]; loc: SourceLocation; /** `change Weather { … }`: a world changes by itself, and nobody is named. */ byItself?: boolean }
+export interface Change { name: string; by: string; from?: string[]; keyFrom?: string[]; fields: { name: string; value: Expr }[]; listed?: boolean; loc: SourceLocation; /** `change Weather { … }`: a world changes by itself, and nobody is named. */ byItself?: boolean }
 
 /** `a, b -> c, d by device;` in a layout `map`: device moves things from each `from` to each `to`. */
 export interface Edge { from: Expr[]; to: Expr[]; by: Expr; src: string; at: SourceLocation }
@@ -205,7 +207,7 @@ export type StoryLine =
 export interface Story { name: string; of?: string; doc: string; start?: Expr; after: string[]; every?: Expr; until?: Expr; lines: StoryLine[]; at: SourceLocation; /** Told in another file than the scenario that is played. */ file?: string }
 
 /** `start { change Bess { charge: 1.5; } }`: what is different from the start on, for something that is declared elsewhere. `in`: its place. */
-export interface StartChange { name: string; in?: Expr; fields: { name: string; value: Expr }[]; loc: SourceLocation; /** As for a story. */ file?: string }
+export interface StartChange { name: string; in?: Expr; fields: { name: string; value: Expr }[]; listed?: boolean; loc: SourceLocation; /** As for a story. */ file?: string }
 
 export interface Scenario {
   name: string;
